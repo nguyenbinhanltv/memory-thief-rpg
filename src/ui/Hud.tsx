@@ -13,12 +13,12 @@ export function StatusPanel({ state }: { state: UiState }) {
       </p>
       <p className="support">
         {npc.defeated
-          ? "Đã ngã xuống"
+          ? "He has fallen"
           : npc.buff
-            ? `Trợ lực: sát thương +20%, giảm đòn 20%${npc.hints ? ", nhắc đỡ đòn" : ""}`
+            ? `He helps you: you deal 20% more and take 20% less.${npc.hints ? " He calls out when to parry." : ""}`
             : npc.allegiance === "Stranger"
-              ? "Không còn trợ lực. Người ấy đang nhìn thanh kiếm của ngươi."
-              : "Không còn trợ lực"}
+              ? "He no longer helps you. He is looking at your sword."
+              : "He no longer helps you."}
       </p>
     </div>
   );
@@ -30,7 +30,7 @@ export function FoeName({ foe }: { foe: UiState["foe"] }) {
   let index = -1;
   const total = foe.name.replaceAll(" ", "").length;
   return (
-    <div className="foe" role="status" aria-label={`${foe.name}, đã xóa ${foe.erased} trên ${total} chữ`}>
+    <div className="foe" role="status" aria-label={`${foe.name}, ${foe.erased} of ${total} letters erased`}>
       <p className="foe-name" aria-hidden="true">
         {foe.name.split(" ").map((word, w) => (
           <span className="word" key={w}>
@@ -57,15 +57,15 @@ export function TopBar({ game }: { game: Game }) {
     run();
   };
   return (
-    <nav className="topbar" aria-label="Công cụ">
+    <nav className="topbar" aria-label="Menu">
       <button type="button" onClick={act(() => game.toggleLog())}>
-        Sổ ký ức <kbd>L</kbd>
+        Memory log <kbd>L</kbd>
       </button>
       <button type="button" onClick={act(() => game.togglePerf())}>
-        Hiệu năng <kbd>`</kbd>
+        Debug <kbd>`</kbd>
       </button>
       <button type="button" onClick={act(() => game.setPaused(true))}>
-        Tạm dừng <kbd>Esc</kbd>
+        Pause <kbd>Esc</kbd>
       </button>
     </nav>
   );
@@ -74,7 +74,7 @@ export function TopBar({ game }: { game: Game }) {
 export function ParryCue() {
   return (
     <p className="cue parry-cue" role="status">
-      <kbd>K</kbd> Đỡ!
+      <kbd>K</kbd> Parry!
     </p>
   );
 }
@@ -89,7 +89,7 @@ export function ExtractPrompt({ game, extract }: { game: Game; extract: NonNulla
         <circle cx="32" cy="32" r="28" className="time" pathLength="1" />
       </svg>
       <kbd>E</kbd>
-      <p>{extract.available ? `Đoạt ${extract.move}` : "Không còn đòn để đoạt"}</p>
+      <p>{extract.available ? `Steal ${extract.move}` : "Nothing left to steal"}</p>
     </div>
   );
 }

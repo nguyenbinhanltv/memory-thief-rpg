@@ -44,12 +44,14 @@ const SKILL_TONE: Record<SkillId, Tone> = {
 };
 
 const OBJECTIVES: Record<Stage, string> = {
-  prologue: "Nói chuyện với Sư phụ, rồi bước vào giữa sân",
-  wave: "Hạ những kẻ Vô Danh",
-  boss: "Hạ Kẻ Nuốt Tên",
-  aftermath: "Lắng nghe điều còn lại",
+  prologue: "Talk to your master, or walk to the gate to start the fight",
+  wave: "Defeat the Nameless",
+  boss: "Defeat the Name Eater",
+  aftermath: "Listen to what is left",
   ended: "",
 };
+
+const stealHint = (left: number) => (left ? `${left} ${left === 1 ? "move" : "moves"} left to steal` : "Nothing left to steal");
 
 export interface GameOptions {
   seed?: number;
@@ -151,7 +153,7 @@ export class Game {
       const assets = await Assets.load(this.registry, (progress) => {
         if (!this.disposed) this.ui.set({ progress });
       });
-      await Promise.all(["700 40px Phudu", "400 20px 'Be Vietnam Pro'"].map((font) => document.fonts.load(font, "Ký ức")));
+      await Promise.all(["700 40px Phudu", "400 20px 'Be Vietnam Pro'"].map((font) => document.fonts.load(font, "Memory")));
       if (this.disposed) return this.registry.disposeAll();
       this.assets = assets;
       this.build();
@@ -179,7 +181,7 @@ export class Game {
     this.arena = new Arena(this.scene, this.assets, this.materials, this.registry);
     const at = (name: string): Vec2 => {
       const p = this.arena.sockets.get(name);
-      if (!p) throw new Error(`Sân đấu thiếu điểm "${name}".`);
+      if (!p) throw new Error(`The courtyard has no point "${name}".`);
       return { x: p.x, z: p.z };
     };
     Object.assign(this.spawnPlayer, at("spawn_player"));
@@ -303,7 +305,7 @@ export class Game {
   }
 
   togglePin(id: string): void {
-    if (!this.memory.togglePin(id) && this.memory.state.anchors < 1) this.toast("Neo Thế Giới đã dùng rồi");
+    if (!this.memory.togglePin(id) && this.memory.state.anchors < 1) this.toast("Your anchor is already spent");
   }
 
   exportLog(): string {
@@ -532,12 +534,12 @@ export class Game {
       vfx.spray(at, 110, tone, 4.6, { homing: true, size: 1.25 });
       vfx.streak(at, Math.atan2(this.chest.x - at.x, this.chest.z - at.z), at.distanceTo(this.chest), 0.55, tone, 0.7);
       ui.set({ extract: null, blade: this.bladeView() });
-      this.toast(`Đã đoạt: ${move.name}`);
+      this.toast(`Stolen: ${move.name}`);
       npc.bark("steal");
     });
     c.on("extractFailed", () => {
       ui.set({ extract: null });
-      this.toast("Kẻ này không còn đòn nào để đoạt");
+      this.toast("This one has nothing left to steal");
     });
     c.on("lethal", ({ cause }) => {
       this.purgeCause = cause;
@@ -588,7 +590,7 @@ export class Game {
         break;
       case "goi_ten": {
         if (!answered) {
-          this.toast("Không ai thưa");
+          this.toast("No one answers");
           break;
         }
         const lamp = this.mentor.world("lantern_socket");
@@ -708,7 +710,7 @@ export class Game {
     }
     const letters = foe.def.name.replaceAll(" ", "").length;
     const erased = Math.min(letters, Math.floor((1 - foe.hp / foe.def.hp) * (letters + 0.999)));
-    const hint = foe.def.kind === "boss" ? `Còn ${foe.fragments().length} đòn có thể đoạt` : "Người từng dạy ngươi cầm kiếm";
+    const hint = foe.def.kind === "boss" ? stealHint(foe.fragments().length) : "He taught you to hold a sword";
     if (state.foe?.name !== foe.def.name || state.foe.erased !== erased || state.foe.hint !== hint) {
       ui.set({ foe: { name: foe.def.name, erased, hint } });
     }

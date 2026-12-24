@@ -27,7 +27,7 @@ export class Assets {
 
   static async load(registry: DisposalRegistry, onProgress: (ratio: number) => void): Promise<Assets> {
     const response = await fetch(`${base}manifest.json`);
-    if (!response.ok) throw new Error(`Không tải được manifest.json (${response.status}). Hãy chạy pnpm assets:build.`);
+    if (!response.ok) throw new Error(`The list of models did not load (${response.status}).`);
     const manifest = (await response.json()) as AssetManifest;
     const loader = new GLTFLoader();
     const scenes = new Map<AssetName, Object3D>();
@@ -35,7 +35,7 @@ export class Assets {
     await Promise.all(
       ASSET_NAMES.map(async (name) => {
         const entry = manifest.assets[name];
-        if (!entry) throw new Error(`manifest.json thiếu asset "${name}".`);
+        if (!entry) throw new Error(`The list of models has no "${name}".`);
         const gltf = await loader.loadAsync(base + entry.file);
         // Track what the loader allocated, including the placeholder materials we replace.
         registry.trackTree(gltf.scene);
@@ -49,7 +49,7 @@ export class Assets {
   /** The named node of an asset, cloned with fresh transforms and shared geometry. */
   clone(asset: AssetName, node: string = asset): Object3D {
     const source = this.scenes.get(asset)?.getObjectByName(node);
-    if (!source) throw new Error(`Asset "${asset}" không có node "${node}".`);
+    if (!source) throw new Error(`The model "${asset}" has no part "${node}".`);
     return source.clone(true);
   }
 }

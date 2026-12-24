@@ -315,7 +315,7 @@ export class CombatSystem {
     this.events.emit("playerHit", { enemy, damage });
     if (this.composure <= 0) {
       player.kneel();
-      this.events.emit("lethal", { cause: `${move.name} của ${enemy.def.name}` });
+      this.events.emit("lethal", { cause: `the ${enemy.def.name}'s ${move.name}` });
     }
   }
 

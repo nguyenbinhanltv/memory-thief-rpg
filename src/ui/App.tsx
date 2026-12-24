@@ -63,7 +63,7 @@ function PlayHud({ game, state, hidden }: { game: Game; state: UiState; hidden: 
       <div className="lower">
         {state.canTalk && !state.line && (
           <p className="talk-prompt">
-            <kbd>E</kbd> Nói chuyện với {state.speaker}
+            <kbd>E</kbd> Talk to {state.speaker}
           </p>
         )}
         {state.line && <DialogueBox game={game} line={state.line} />}

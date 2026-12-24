@@ -44,7 +44,7 @@ export interface DialogueLine {
   choices?: Choice[];
 }
 
-const LEAVE: Choice = { id: "leave", label: "Cúi đầu, rời đi" };
+const LEAVE: Choice = { id: "leave", label: "Bow and leave" };
 
 /**
  * The Mentor's whole script. Lines get shorter and darker as World memories go; hints exist only
@@ -55,7 +55,7 @@ export const DIALOGUE: DialogueLine[] = [
   {
     id: "start",
     trigger: "start",
-    text: "Con về rồi. Hoàng hôn Thanh Vân vẫn còn màu cũ, may thay. Lại đây, trước khi chúng kéo tới.",
+    text: "You are back. And dusk still has its colour. Come here, child, before they arrive.",
   },
 
   // Talking to an Ally
@@ -64,38 +64,38 @@ export const DIALOGUE: DialogueLine[] = [
     trigger: "talk",
     when: { allegiance: "Ally", combatLost: false, worldLost: [0, 0] },
     priority: 5,
-    text: "Kẻ Nuốt Tên không giết ai cả. Nó chỉ lấy đi lý do để người ta sống tiếp. Con muốn hỏi gì?",
+    text: "The Name Eater kills no one. It only takes away the reasons people have to go on living. What do you want to ask?",
     choices: [
-      { id: "parry", label: "Dạy con đỡ đòn", goto: "ally-parry" },
-      { id: "enemy", label: "Kẻ Nuốt Tên là ai?", goto: "ally-enemy" },
-      { id: "anchor", label: "Neo ký ức dùng thế nào?", goto: "ally-anchor" },
+      { id: "parry", label: "Teach me to parry", goto: "ally-parry" },
+      { id: "enemy", label: "Who is the Name Eater?", goto: "ally-enemy" },
+      { id: "anchor", label: "What does the anchor do?", goto: "ally-anchor" },
       LEAVE,
     ],
   },
   {
     id: "ally-parry",
     trigger: null,
-    text: "Đợi lưỡi đao lóe sáng rồi hãy đỡ [K]. Khi nó khựng lại, đoạt lấy đòn của nó bằng [E]. Đòn đã mất thì nó không còn nữa.",
-    choices: [{ id: "enemy", label: "Kẻ Nuốt Tên là ai?", goto: "ally-enemy" }, LEAVE],
+    text: "Wait until the blade flashes, then parry. While it staggers, steal the move. What you steal, it can never use again.",
+    choices: [{ id: "enemy", label: "Who is the Name Eater?", goto: "ally-enemy" }, LEAVE],
   },
   {
     id: "ally-enemy",
     trigger: null,
-    text: "Từng là một đệ tử của ta. Nó đốt hết ký ức để thắng một trận, rồi quên mất mình thắng vì ai.",
-    choices: [{ id: "parry", label: "Dạy con đỡ đòn", goto: "ally-parry" }, LEAVE],
+    text: "A student of mine, once. It burned every memory to win a single fight, then forgot who it was fighting for.",
+    choices: [{ id: "parry", label: "Teach me to parry", goto: "ally-parry" }, LEAVE],
   },
   {
     id: "ally-anchor",
     trigger: null,
-    text: "Con chỉ có một Neo. Ghim nó vào điều con không thể mất. Nó giữ được đúng một lần đốt.",
-    choices: [{ id: "parry", label: "Dạy con đỡ đòn", goto: "ally-parry" }, LEAVE],
+    text: "You have one anchor. Put it on the memory you cannot bear to lose. It will hold through one fire, and no more.",
+    choices: [{ id: "parry", label: "Teach me to parry", goto: "ally-parry" }, LEAVE],
   },
   {
     id: "ally-combat-lost",
     trigger: "talk",
     when: { allegiance: "Ally", combatLost: true, worldLost: [0, 0] },
     priority: 5,
-    text: "Tay con quên đường kiếm ta dạy rồi. Ta không nhắc nữa. Lời nhắc chỉ có ích cho người còn nhớ.",
+    text: "Your hands have forgotten what I taught them. I will not call out again. A reminder only helps those who remember.",
     choices: [LEAVE],
   },
   {
@@ -103,7 +103,7 @@ export const DIALOGUE: DialogueLine[] = [
     trigger: "talk",
     when: { allegiance: "Ally", worldLost: [1, 1] },
     priority: 6,
-    text: "Trời nhạt đi, con thấy không? Không phải trời. Là con.",
+    text: "The sky is paler. Do you see? It is not the sky. It is you.",
     choices: [LEAVE],
   },
   {
@@ -111,10 +111,10 @@ export const DIALOGUE: DialogueLine[] = [
     trigger: "talk",
     when: { allegiance: "Ally", worldLost: [2, 2] },
     priority: 7,
-    text: "Ít màu quá. Ta sắp không nhận ra chỗ này.",
+    text: "So little colour. Soon I will not know this place.",
     choices: [LEAVE],
   },
-  { id: "ally-world-3", trigger: "talk", when: { allegiance: "Ally", worldLost: [3, 9] }, priority: 8, text: "Tối.", choices: [LEAVE] },
+  { id: "ally-world-3", trigger: "talk", when: { allegiance: "Ally", worldLost: [3, 9] }, priority: 8, text: "Dark.", choices: [LEAVE] },
 
   // Talking to a Stranger
   {
@@ -122,22 +122,22 @@ export const DIALOGUE: DialogueLine[] = [
     trigger: "talk",
     when: { allegiance: "Stranger", worldLost: [0, 1] },
     priority: 5,
-    text: "Ngươi gọi ta là gì cơ? Ta không quen ai mang thanh kiếm ấy. Lùi lại.",
+    text: "What did you call me? I know no one who carries that sword. Step back.",
     choices: [
-      { id: "plead", label: "Người đã dạy con cầm kiếm", goto: "stranger-plead" },
+      { id: "plead", label: "You taught me to hold it", goto: "stranger-plead" },
       LEAVE,
     ],
   },
-  { id: "stranger-plead", trigger: null, text: "Người dạy ngươi hẳn đang buồn lắm. Ta thì không.", choices: [LEAVE] },
+  { id: "stranger-plead", trigger: null, text: "Then the man who taught you must be very sad. I am not.", choices: [LEAVE] },
   {
     id: "stranger-dark",
     trigger: "talk",
     when: { allegiance: "Stranger", worldLost: [2, 9] },
     priority: 6,
-    text: "Đừng lại gần đèn.",
+    text: "Stay away from the lantern.",
     choices: [LEAVE],
   },
-  { id: "hostile-talk", trigger: "talk", when: { allegiance: "Hostile" }, priority: 5, text: "Hết lời rồi.", choices: [LEAVE] },
+  { id: "hostile-talk", trigger: "talk", when: { allegiance: "Hostile" }, priority: 5, text: "No more words.", choices: [LEAVE] },
 
   // Reactions to a purge
   {
@@ -145,28 +145,28 @@ export const DIALOGUE: DialogueLine[] = [
     trigger: "purge",
     when: { allegiance: "Ally", burned: "Combat" },
     priority: 5,
-    text: "Con vừa đốt thứ ta mất mười năm để dạy. Từ giờ tự mình mà nhìn đòn.",
+    text: "You just burned what took me ten years to teach. From now on, watch the blade yourself.",
   },
   {
     id: "purge-combat-dark",
     trigger: "purge",
     when: { allegiance: "Ally", burned: "Combat", worldLost: [2, 9] },
     priority: 6,
-    text: "Lại một đường kiếm nữa. Thôi.",
+    text: "Another cut gone. Enough.",
   },
   {
     id: "purge-world-1",
     trigger: "purge",
     when: { allegiance: "Ally", burned: "World", worldLost: [0, 1] },
     priority: 5,
-    text: "Màu trời... con vừa ném đi cả một ngọn núi để giữ hơi thở.",
+    text: "The colour of the sky... You threw away a whole mountain for one more breath.",
   },
   {
     id: "purge-world-2",
     trigger: "purge",
     when: { allegiance: "Ally", burned: "World", worldLost: [2, 2] },
     priority: 6,
-    text: "Mờ quá. Con còn ở đó không?",
+    text: "So faint. Are you still there, child?",
   },
   { id: "purge-world-3", trigger: "purge", when: { allegiance: "Ally", burned: "World", worldLost: [3, 9] }, priority: 7, text: "..." },
   {
@@ -174,7 +174,7 @@ export const DIALOGUE: DialogueLine[] = [
     trigger: "purge",
     when: { allegiance: "Stranger", burned: "Combat" },
     priority: 5,
-    text: "Một kẻ tự đốt mình. Đáng sợ thật.",
+    text: "A man who burns himself. How frightening.",
   },
 
   // Allegiance changes
@@ -183,34 +183,34 @@ export const DIALOGUE: DialogueLine[] = [
     trigger: "turnStranger",
     when: { burnedCard: "ten-su-phu" },
     priority: 6,
-    text: "Ngươi... vừa gọi ta là gì? Không. Ngươi chẳng gọi gì cả. Ngươi là ai?",
+    text: "You... what did you just call me? No. You called me nothing. Who are you?",
   },
   {
     id: "turn-stranger-oath",
     trigger: "turnStranger",
     when: { burnedCard: "loi-the" },
     priority: 6,
-    text: "Lời thề tắt rồi. Vậy thanh kiếm kia không còn lý do gì để tha cho ta. Đứng yên đó.",
+    text: "The oath has gone out. So that sword has no reason left to spare me. Stay where you are.",
   },
-  { id: "turn-stranger", trigger: "turnStranger", priority: 1, text: "Ta có quen ngươi không?" },
+  { id: "turn-stranger", trigger: "turnStranger", priority: 1, text: "Do I know you?" },
   {
     id: "turn-hostile",
     trigger: "turnHostile",
     when: { worldLost: [0, 1] },
     priority: 2,
-    text: "Kẻ không tên, cầm kiếm của môn phái ta. Ta biết loại đó. Ta từng dạy ra một đứa.",
+    text: "No name, and a sword from my own school. I know your kind. I taught one, once.",
   },
-  { id: "turn-hostile-dark", trigger: "turnHostile", when: { worldLost: [2, 9] }, priority: 3, text: "Thêm một kẻ nuốt tên." },
-  { id: "engage-boss", trigger: "engage", when: { bossDown: false }, priority: 2, text: "Hai con quỷ. Ta tiễn cả hai." },
-  { id: "engage-after", trigger: "engage", when: { bossDown: true }, priority: 2, text: "Nó chết rồi. Còn ngươi." },
-  { id: "defeated", trigger: "defeated", text: "Đèn... giữ lấy đèn. Dù ngươi là ai." },
+  { id: "turn-hostile-dark", trigger: "turnHostile", when: { worldLost: [2, 9] }, priority: 3, text: "One more eater of names." },
+  { id: "engage-boss", trigger: "engage", when: { bossDown: false }, priority: 2, text: "Two demons. I will put you both to rest." },
+  { id: "engage-after", trigger: "engage", when: { bossDown: true }, priority: 2, text: "It is dead. Now you." },
+  { id: "defeated", trigger: "defeated", text: "The lantern... keep the lantern lit. Whoever you are." },
 
   // Story beats
-  { id: "steal-ally", trigger: "steal", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Con lấy được đòn của nó rồi. Cẩn thận, ký ức của kẻ khác nặng lắm." },
-  { id: "wave-ally", trigger: "waveClear", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Lặng rồi. Dưới cổng núi có thứ đang đọc tên con. Đừng thưa." },
-  { id: "wave-dark", trigger: "waveClear", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 3, text: "Nó tới." },
-  { id: "boss-ally", trigger: "bossIntro", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Tuyết Hành... không, nó không còn thưa cái tên ấy nữa. Kết thúc cho nó đi." },
-  { id: "boss-stranger", trigger: "bossIntro", when: { allegiance: "Stranger" }, priority: 2, text: "Các ngươi trông giống nhau quá." },
-  { id: "down-ally", trigger: "bossDown", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Nghe không? Những cái tên đang bay về. Cả tên con nữa. Về thôi, đồ nhi." },
-  { id: "down-ally-dark", trigger: "bossDown", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 3, text: "Xong rồi. Đưa tay đây. Ta dắt con về, con không cần thấy đường." },
+  { id: "steal-ally", trigger: "steal", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "You have taken its move. Be careful: other people's memories are heavy." },
+  { id: "wave-ally", trigger: "waveClear", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Quiet now. Something under the gate is reading your name aloud. Do not answer." },
+  { id: "wave-dark", trigger: "waveClear", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 3, text: "It is coming." },
+  { id: "boss-ally", trigger: "bossIntro", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Snowstep... no. It no longer answers to that name. End it, child." },
+  { id: "boss-stranger", trigger: "bossIntro", when: { allegiance: "Stranger" }, priority: 2, text: "You two look so much alike." },
+  { id: "down-ally", trigger: "bossDown", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Do you hear? The names are flying home. Yours too. Let us go home, child." },
+  { id: "down-ally-dark", trigger: "bossDown", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 3, text: "It is over. Give me your hand. I will lead you home. You do not need to see the way." },
 ];

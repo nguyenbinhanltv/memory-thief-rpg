@@ -48,7 +48,7 @@ describe("Mentor", () => {
     const { memory, npc, last } = setup();
     memory.purge("ten-su-phu");
     expect(npc.state).toMatchObject({ allegiance: "Stranger", buff: null, hints: false });
-    expect(last()).toMatchObject({ id: "turn-stranger-name", speaker: "Người cầm đèn" });
+    expect(last()).toMatchObject({ id: "turn-stranger-name", speaker: "The lantern bearer" });
     npc.update(HOSTILE_DELAY - 0.1);
     expect(npc.state.allegiance).toBe("Stranger");
     npc.update(0.2);
@@ -79,10 +79,10 @@ describe("Mentor", () => {
 
   it("previews the consequence before the player confirms", () => {
     const { memory, npc } = setup();
-    expect(npc.preview("Bond").join(" ")).toContain("Người lạ");
-    expect(npc.preview("Combat").join(" ")).toContain("lời nhắc");
+    expect(npc.preview("Bond").join(" ")).toContain("Stranger");
+    expect(npc.preview("Combat").join(" ")).toContain("when to parry");
     memory.purge("ten-su-phu");
-    expect(npc.preview("Bond").join(" ")).toContain("ngay lập tức");
+    expect(npc.preview("Bond").join(" ")).toContain("at once");
   });
 
   it("only links to lines that exist", () => {
@@ -100,7 +100,7 @@ describe("Endings", () => {
     expect(decideEnding(memory)).toBe("remembered");
   });
 
-  it("reaches No-Self only when every World and Bond memory is gone", () => {
+  it("reaches No Self only when every World and Bond memory is gone", () => {
     const memory = new MemoryEngine();
     memory.purge("ten-su-phu");
     expect(decideEnding(memory)).toBe("fragment");

@@ -8,11 +8,11 @@ import { DOMAIN_LABEL } from "../game/types";
 type DebugCamera = Exclude<CameraMode, "title">;
 
 const CAMERA_LABEL: Record<DebugCamera, string> = {
-  follow: "Theo sau",
-  duel: "Đối đầu",
-  mentor: "Sư phụ",
-  overview: "Toàn cảnh",
-  pond: "Mặt hồ",
+  follow: "Follow",
+  duel: "Duel",
+  mentor: "Mentor",
+  overview: "Overview",
+  pond: "Pond",
 };
 
 /** Debug panel. Numbers are written straight to the DOM twice a second. */
@@ -29,7 +29,7 @@ export function PerfOverlay({ game }: { game: Game }) {
           `FPS        ${p.fps.toFixed(0).padStart(6)}`,
           `CPU ms max ${p.frameMs.toFixed(1).padStart(6)}`,
           `Draw calls ${String(p.calls).padStart(6)}`,
-          `Tam giác   ${(p.triangles / 1000).toFixed(0).padStart(5)}k`,
+          `Triangles  ${(p.triangles / 1000).toFixed(0).padStart(5)}k`,
           `Geometry   ${String(p.geometries).padStart(6)}`,
           `Texture    ${String(p.textures).padStart(6)}`,
           `Program    ${String(p.programs).padStart(6)}`,
@@ -47,10 +47,10 @@ export function PerfOverlay({ game }: { game: Game }) {
   };
 
   return (
-    <aside className="perf" aria-label="Hiệu năng và gỡ lỗi">
-      <pre ref={out}>Đang đo...</pre>
+    <aside className="perf" aria-label="Debug panel">
+      <pre ref={out}>Measuring...</pre>
       <label>
-        Góc máy
+        Camera
         <select
           value={camera}
           onChange={(event) => {
@@ -68,16 +68,16 @@ export function PerfOverlay({ game }: { game: Game }) {
         </select>
       </label>
       <label>
-        uProgress {scrub === null ? "tự chạy" : scrub.toFixed(2)}
+        uProgress {scrub === null ? "live" : scrub.toFixed(2)}
         <input type="range" min="0" max="1" step="0.01" value={scrub ?? 0} onChange={(event) => erode(Number(event.target.value))} />
       </label>
       <button type="button" onClick={() => erode(null)} disabled={scrub === null}>
-        Thả uProgress
+        Release uProgress
       </button>
       <div className="perf-burn">
         {(["Combat", "World", "Bond"] as Domain[]).map((domain) => (
           <button type="button" key={domain} onClick={() => game.forcePurge(domain)}>
-            Đốt {DOMAIN_LABEL[domain]}
+            Burn {DOMAIN_LABEL[domain]}
           </button>
         ))}
       </div>

@@ -84,7 +84,7 @@ export function createDebugApi(game: Game) {
     lethal() {
       game.combat.composure = 0;
       game.combat.player.kneel();
-      game.combat.events.emit("lethal", { cause: "một đòn thử" });
+      game.combat.events.emit("lethal", { cause: "a test blow" });
     },
 
     /** Pin every erosion shader to one uProgress value (0-1); null gives it back to the game. */

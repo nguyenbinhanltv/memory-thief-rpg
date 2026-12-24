@@ -98,7 +98,7 @@ async function playToEnding(prefer) {
 
 try {
   // ---------------------------------------------------------------- real time and real keys
-  await page.getByRole("button", { name: "Bước vào sân" }).click();
+  await page.getByRole("button", { name: "Play", exact: true }).click();
   await page.waitForTimeout(500);
   const live0 = await state();
   await page.keyboard.down("KeyW");
@@ -124,7 +124,7 @@ try {
   check("intact: Mentor is an Ally with hints and a buff", intact.npc.allegiance === "Ally" && intact.npc.hints && intact.npc.buff);
   check("intact: deck has 5 active and 3 passive slots", (await page.locator(".deck ol").nth(1).locator("li").count()) === 5 && (await page.locator(".deck ol").nth(0).locator("li").count()) === 3);
   check("intact: pond reflects", intact.world.reflecting && intact.world.reflection === 1);
-  check("intact: dialogue box shows the Ally badge", (await page.locator(".dialogue .badge").textContent()) === "Đồng minh");
+  check("intact: dialogue box shows the Ally badge", (await page.locator(".dialogue .badge").textContent()) === "Ally");
 
   await run(() => {
     const m = window.__MEMORY_THIEF__;
@@ -191,7 +191,7 @@ try {
   await page.locator('dialog.purge input[value="hoang-hon"]').check({ force: true });
   await shot("purge-choice");
   const price = await page.locator("dialog.purge .price").innerText();
-  check("the dialog names the price", price.includes("Tà Dương") && price.includes("mất màu") && price.includes("nói ít đi") && price.includes("Hồ Soi Trăng"));
+  check("the dialog names the price", price.includes("Long Dusk") && price.includes("loses its colour") && price.includes("speaks less") && price.includes("Moonlit Pond"));
   await page.locator("dialog.purge button[type=submit]").click();
   await step(40);
   await shot("memory-burning");
@@ -228,7 +228,7 @@ try {
   const stranger = await state();
   await shot("bond-stranger");
   check("bond: Ally -> Stranger at once, buff and hints revoked", stranger.npc.allegiance === "Stranger" && !stranger.npc.buff && !stranger.npc.hints);
-  check("bond: his name is gone", stranger.npc.speaker === "Người cầm đèn" && (await page.locator(".dialogue h2").textContent()) === "Người cầm đèn");
+  check("bond: his name is gone", stranger.npc.speaker === "The lantern bearer" && (await page.locator(".dialogue h2").textContent()) === "The lantern bearer");
   await until((s) => s.npc.allegiance === "Hostile", 700);
   check("bond: Stranger -> Hostile", (await state()).npc.allegiance === "Hostile");
   await run(() => {
@@ -241,14 +241,14 @@ try {
   const hostile = await state();
   await shot("bond-purged");
   check("bond: the Mentor joins the boss fight", hostile.npc.engaged && hostile.enemies.some((e) => e.kind === "mentor") && hostile.enemies.some((e) => e.kind === "boss"));
-  check("bond: dialogue shows the Hostile badge", (await page.locator(".dialogue .badge").textContent()) === "Thù địch", hostile.npc.line);
+  check("bond: dialogue shows the Hostile badge", (await page.locator(".dialogue .badge").textContent()) === "Hostile", hostile.npc.line);
 
   // ---------------------------------------------------------------- log
   await page.keyboard.press("KeyL");
   await shot("memory-log");
   check("the log drawer records burned memories", (await page.locator(".drawer li").count()) === hostile.log.length && hostile.log.length === 2);
   const markdown = await run(() => window.__MEMORY_THIEF__.exportLog());
-  check("the log exports as Markdown", markdown.startsWith("# Kẻ Đánh Cắp Ký Ức") && markdown.includes("**Đốt** Tên Sư Phụ"));
+  check("the log exports as Markdown", markdown.startsWith("# Memory Thief") && markdown.includes("**Burned** Master's Name"));
   await page.keyboard.press("KeyL");
 
   // ---------------------------------------------------------------- whole runs, both named endings
@@ -263,7 +263,7 @@ try {
   await shot("ending-remembered");
   check("a run ends in Remembered Self when the Bonds are kept", won.summary.ending === "remembered" && won.summary.survived, `${won.summary.time.toFixed(0)} s, ${won.purges} purges`);
 
-  await page.getByRole("button", { name: "Chơi lại" }).click();
+  await page.getByRole("button", { name: "Play again" }).click();
   await run(() => {
     const m = window.__MEMORY_THIEF__;
     for (const id of ["hoang-hon", "ho-soi-trang", "den-long"]) m.forcePurge("World", id);
@@ -273,7 +273,7 @@ try {
   const empty = await playToEnding([]);
   await step(200);
   await shot("ending-no-self");
-  check("burning every World and Bond memory ends in No-Self", empty.summary.ending === "no-self", `mentor ${empty.summary.mentor}, defeated ${empty.summary.mentorDefeated}`);
+  check("burning every World and Bond memory ends in No Self", empty.summary.ending === "no-self", `mentor ${empty.summary.mentor}, defeated ${empty.summary.mentorDefeated}`);
 
   // ---------------------------------------------------------------- resources
   const counts = [];

@@ -31,9 +31,9 @@ export function MemoryDeck({ game, memory, blade }: DeckProps) {
   );
 
   return (
-    <section className="deck" aria-label="Bộ ký ức">
+    <section className="deck" aria-label="Your memories">
       <div className="deck-group">
-        <h2>Ký ức nền</h2>
+        <h2>Quiet memories</h2>
         <ol>
           {memory.passive.map((card, i) => (
             <Slot key={i} card={card} small canPin={memory.anchors > 0} onPin={(id) => game.togglePin(id)} />
@@ -41,7 +41,7 @@ export function MemoryDeck({ game, memory, blade }: DeckProps) {
         </ol>
       </div>
       <div className="deck-group">
-        <h2>Ký ức đang mang</h2>
+        <h2>Skill memories</h2>
         <ol ref={active}>
           {memory.active.map((card, i) => (
             <Slot key={i} card={card} hotkey={i + 1} canPin={memory.anchors > 0} onPin={(id) => game.togglePin(id)} />
@@ -51,7 +51,7 @@ export function MemoryDeck({ game, memory, blade }: DeckProps) {
       <div className="deck-side">
         <p className="anchor-count" data-spent={memory.anchors === 0 || undefined}>
           <AnchorIcon />
-          {memory.anchors > 0 ? "Còn 1 Neo Thế Giới" : "Neo đã dùng"}
+          {memory.anchors > 0 ? "1 anchor: protects a memory" : "Anchor used"}
         </p>
         <p className="blade">
           {blade.count > 1 && <kbd>Q</kbd>}
@@ -75,7 +75,7 @@ function Slot({ card, hotkey, small, canPin, onPin }: SlotProps) {
     return (
       <li className="card" data-empty data-small={small || undefined}>
         {hotkey && <kbd>{hotkey}</kbd>}
-        <span className="card-name">Ô trống: đoạt một đòn</span>
+        <span className="card-name">Empty: steal a move</span>
       </li>
     );
   }
@@ -105,7 +105,7 @@ function Slot({ card, hotkey, small, canPin, onPin }: SlotProps) {
           type="button"
           className="pin"
           aria-pressed={card.pinned}
-          aria-label={card.pinned ? `Gỡ neo khỏi ${card.name}` : `Neo ${card.name}`}
+          aria-label={card.pinned ? `Take the anchor off ${card.name}` : `Anchor ${card.name}`}
           onClick={(event) => {
             onPin(card.id);
             // Give the keyboard back to the game.
