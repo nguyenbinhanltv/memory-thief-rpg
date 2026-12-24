@@ -205,9 +205,10 @@ export class Vfx {
     erosionShared.uScrub.value = value ?? -1;
   }
 
-  slash(at: Vector3, yaw: number, options: { radius: number; pitch?: number; roll?: number; mirror?: boolean; tone?: Tone; life?: number; strength?: number; wide?: boolean }): void {
-    const { radius, pitch = 0, roll = 0, mirror = false, tone = "moon", life = 0.42, strength = 1, wide = false } = options;
+  slash(at: Vector3, yaw: number, options: { radius: number; pitch?: number; roll?: number; mirror?: boolean; tone?: Tone; life?: number; strength?: number; wide?: boolean; dry?: boolean }): void {
+    const { radius, pitch = 0, roll = 0, mirror = false, tone = "moon", life = 0.42, strength = 1, wide = false, dry = false } = options;
     const effect = this.take("ribbon", life, tone, 0.35 + 0.65 * strength);
+    effect.mesh.material.uniforms.uDry.value = dry ? 1 : 0;
     effect.mesh.geometry = wide ? this.shapes.wide : this.shapes.arc;
     effect.mesh.position.copy(at);
     effect.mesh.rotation.set(pitch, yaw, roll);
@@ -300,7 +301,7 @@ export class Vfx {
   }
 
   /** Calls back once per attack when the parry window is about to open. */
-  update(dt: number, home: Vector3, onGlint: (enemy: EnemyAI, move: MoveDef) => void): void {
+  update(dt: number, home: Vector3, lead: number, onGlint: (enemy: EnemyAI, move: MoveDef) => void): void {
     this.home.copy(home);
     for (let i = this.telegraphs.length - 1; i >= 0; i--) {
       const t = this.telegraphs[i]!;
@@ -315,7 +316,7 @@ export class Vfx {
         const late = 0.4 * (1 - t.light);
         effect.mesh.material.uniforms.uOpacity.value = enemy.phase < late ? 0 : Math.min(1, (enemy.phase - late) * 9) * MathUtils.lerp(0.6 + 0.4 * t.light, 1, erosionShared.uInk.value);
         effect.age = 0;
-        if (!t.glinted && (enemy.strikeIn ?? 1) < 0.27) {
+        if (!t.glinted && (enemy.strikeIn ?? 1) < lead) {
           t.glinted = true;
           onGlint(enemy, move);
         }
@@ -399,6 +400,7 @@ export class Vfx {
     const { uniforms } = effect.mesh.material;
     uniforms.uProgress.value = 0;
     uniforms.uFill.value = 0;
+    uniforms.uDry.value = 0;
     uniforms.uSeed.value = this.next() * 60;
     uniforms.uOpacity.value = opacity;
     uniforms.uColor.value.set(TONES[tone].color).multiplyScalar(0.82);

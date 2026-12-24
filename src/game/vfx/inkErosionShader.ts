@@ -53,6 +53,7 @@ uniform float uSeed;
 uniform float uOpacity;
 uniform float uFill;      // telegraph charge 0..1
 uniform float uArc;       // telegraph half angle, radians
+uniform float uDry;       // 1 = a stroke whose memory is gone: a few stray hairs and falling ash
 uniform vec2 uAspect;
 uniform vec3 uColor;
 uniform vec3 uEdge;
@@ -86,8 +87,16 @@ void main() {
   // Hairs of the brush stay visible even in a fresh stroke: dense at the tip, dry towards the hilt.
   float hairs = smoothstep(0.30, 0.58, bristle + 0.26 * vUv.y - 0.05);
   body = laid * smoothstep(need, need + 0.10, density) * step(0.001, shape) * mix(0.16, 0.94, hairs) * mix(0.45, 1.0, vUv.y);
+  if (uDry > 0.0) {
+    // The hand makes the cut and the brush has no ink. Lone hairs drag, break up and drift inward.
+    float drift = vUv.y + p * 0.35;
+    float hair = smoothstep(0.80, 0.90, ink_noise(vec2(vUv.x * 5.0 + uSeed, drift * 46.0)));
+    float broken = smoothstep(0.46, 0.60, ink_noise(vec2(vUv.x * 38.0 - p * 9.0, drift * 30.0 + uSeed)));
+    float ash = smoothstep(0.86, 0.93, ink_noise(vec2(vUv.x * 60.0, drift * 42.0 - uSeed)));
+    body = mix(body, laid * shape * max(hair * broken, ash) * (1.0 - eat) * 0.85, uDry);
+  }
   rim = laid * smoothstep(0.20, 0.0, density - need) * body;
-  rim = max(rim, smoothstep(0.84, 0.955, vUv.y) * laid * (1.0 - eat));
+  rim = max(rim, smoothstep(0.84, 0.955, vUv.y) * laid * (1.0 - eat)) * (1.0 - uDry);
 #elif KIND == 1
   // Ground shock ring.
   float radius = 0.96 * (1.0 - pow(1.0 - p, 3.0));
@@ -200,6 +209,7 @@ export type ErosionMaterial = ShaderMaterial & {
     uOpacity: { value: number };
     uFill: { value: number };
     uArc: { value: number };
+    uDry: { value: number };
     uAspect: { value: Vector2 };
     uColor: { value: Color };
     uEdge: { value: Color };
@@ -219,6 +229,7 @@ export function createErosionMaterial(kind: ErosionKind, options: ErosionOptions
       uOpacity: { value: 1 },
       uFill: { value: 0 },
       uArc: { value: Math.PI },
+      uDry: { value: 0 },
       uAspect: { value: options.aspect ?? new Vector2(1, 1) },
       uColor: { value: options.color ?? new Color("#dfe8f2") },
       uEdge: { value: options.edge ?? new Color("#ffb45e") },
