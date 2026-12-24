@@ -22,6 +22,7 @@ export interface CombatEvents {
   extractFailed: { enemy: EnemyAI };
   /** A Bond was stolen back from the Mentor. */
   reclaim: { enemy: EnemyAI; card: MemoryCard };
+  brace: { enemy: EnemyAI };
   spawn: { enemy: EnemyAI };
   lethal: { cause: string };
   projectile: Projectile;
@@ -103,6 +104,7 @@ export class CombatSystem {
     const enemy = new EnemyAI(kind, at, {
       windup: (e, move) => this.events.emit("windup", { enemy: e, move }),
       strike: (e, move) => this.enemyStrike(e, move),
+      brace: (e) => this.events.emit("brace", { enemy: e }),
     });
     this.enemies.push(enemy);
     this.events.emit("spawn", { enemy });

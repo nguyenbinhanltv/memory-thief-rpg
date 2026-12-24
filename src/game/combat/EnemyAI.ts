@@ -25,10 +25,15 @@ export interface AIContext {
 export interface AIEvents {
   windup?(enemy: EnemyAI, move: MoveDef): void;
   strike?(enemy: EnemyAI, move: MoveDef): void;
+  /** A light enemy stops flinching and answers. */
+  brace?(enemy: EnemyAI): void;
 }
 
 const SPAWN_TIME = 1.4;
 export const EXTRACT_WINDOW = 1.2;
+/** Flinches a light enemy takes before it braces, and how long it then stands its ground. */
+const FLINCH_LIMIT = 2;
+const POISE_TIME = 1.2;
 
 /**
  * Telegraphed melee AI without any rendering: approach, wind up, strike, recover. A parry drops it
@@ -55,6 +60,8 @@ export class EnemyAI {
   private orbit = 1;
   private hurtFor = 0;
   private pace = 1;
+  private flinches = 0;
+  private poise = 0;
   private knockX = 0;
   private knockZ = 0;
 
@@ -114,6 +121,7 @@ export class EnemyAI {
     this.pace = ctx.pace;
     const step = dt * (this.state === "stagger" ? 1 : ctx.pace);
     this.time += step;
+    this.poise = Math.max(0, this.poise - step);
     for (const [id, left] of this.cooldowns) this.cooldowns.set(id, left - step);
     this.pos.x += this.knockX * dt;
     this.pos.z += this.knockZ * dt;
@@ -196,8 +204,9 @@ export class EnemyAI {
       this.enter("dead");
       return true;
     }
-    // Light enemies flinch out of anything but a committed strike.
-    if (this.def.kind === "grunt" && (this.state === "approach" || this.state === "recover")) {
+    // Light enemies flinch out of anything but a committed strike, until they have had enough.
+    if (this.def.kind === "grunt" && this.poise <= 0 && (this.state === "approach" || this.state === "recover")) {
+      this.flinches += 1;
       this.hurtFor = 0.28;
       this.enter("hurt");
     }
@@ -240,6 +249,12 @@ export class EnemyAI {
     this.enter("approach");
     this.think = 0.12 + random() * (this.enraged ? 0.25 : 0.6);
     if (random() < 0.5) this.orbit = -this.orbit;
+    if (this.flinches >= FLINCH_LIMIT) {
+      this.flinches = 0;
+      this.poise = POISE_TIME;
+      this.think = 0;
+      this.events.brace?.(this);
+    }
   }
 
   private begin(move: MoveDef): void {

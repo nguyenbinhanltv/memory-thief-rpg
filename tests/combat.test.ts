@@ -157,6 +157,33 @@ describe("Stealing yourself back", () => {
   });
 });
 
+describe("Poise", () => {
+  it("makes a mashed grunt stand its ground and answer", () => {
+    let windups = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const { combat, encounter } = createRun(seed);
+      let answered = false;
+      let braced = false;
+      combat.events.on("windup", () => (answered = true));
+      combat.events.on("brace", () => (braced = true));
+      encounter.begin();
+      const grunt = combat.enemies[0]!;
+      for (let t = 0; t < 40 && grunt.alive; t += FIXED_STEP) {
+        const { pos } = combat.player;
+        const dx = grunt.pos.x - pos.x;
+        const dz = grunt.pos.z - pos.z;
+        const d = Math.hypot(dx, dz);
+        combat.player.press("attack");
+        combat.update(FIXED_STEP, d > 1.6 ? { x: dx / d, z: dz / d } : still);
+      }
+      expect(grunt.alive).toBe(false);
+      expect(braced || answered, `seed ${seed}`).toBe(true);
+      if (answered) windups += 1;
+    }
+    expect(windups).toBe(20);
+  });
+});
+
 describe("Lethal damage", () => {
   it("asks for a memory instead of ending the run, then restores the player", () => {
     const run = duel("boss");
