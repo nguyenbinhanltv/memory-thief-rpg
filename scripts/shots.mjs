@@ -121,6 +121,18 @@ const SCENES = {
     for (let i = 0; i < 120 && m.snapshot().enemies[0].strikeIn !== null; i++) m.advance(1);
     m.step(12);
   },
+  "robbed"(m) {
+    m.place(0, 0, Math.PI);
+    m.begin();
+    m.step(100);
+    m.setCamera("duel");
+    m.force("g_lunge");
+    while ((m.snapshot().enemies[0].strikeIn ?? 1) > 0.13) m.advance(1);
+    m.parry();
+    for (let i = 0; i < 30 && !m.snapshot().extract; i++) m.advance(1);
+    m.extract();
+    m.step(110);
+  },
   "boss-called"(m) {
     m.step(30);
     m.place(0.6, -1.2, Math.PI);

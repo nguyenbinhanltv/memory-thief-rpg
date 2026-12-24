@@ -76,16 +76,23 @@ describe("Memory Deck", () => {
 });
 
 describe("Stealing the same move twice", () => {
-  it("makes a faded or burned fragment whole again, in its own slot", () => {
+  it("makes a faded fragment whole, but a burned one comes back weaker each time, and then never", () => {
     const memory = new MemoryEngine();
     memory.steal(STOLEN_CARDS.thich_hon!);
     memory.purge("nhat-thiem");
     expect(memory.find("manh-thich-hon")?.decay).toBe("Faded");
     expect(memory.steal(STOLEN_CARDS.thich_hon!)).toMatchObject({ slot: 4, replaced: null });
     expect(memory.find("manh-thich-hon")?.decay).toBe("Intact");
+    for (const left of ["Faded", "Fractured"]) {
+      memory.purge("manh-thich-hon");
+      expect(memory.steal(STOLEN_CARDS.thich_hon!)?.slot).toBe(4);
+      expect(memory.find("manh-thich-hon")?.decay).toBe(left);
+    }
     memory.purge("manh-thich-hon");
-    expect(memory.steal(STOLEN_CARDS.thich_hon!)?.slot).toBe(4);
-    expect(memory.find("manh-thich-hon")?.decay).toBe("Intact");
+    expect(memory.burns("manh-thich-hon")).toBe(3);
+    expect(memory.steal(STOLEN_CARDS.thich_hon!)).toBeNull();
+    // Another man's memory is another matter.
+    expect(memory.steal(STOLEN_CARDS.van_danh!)).not.toBeNull();
   });
 
   it("leaves a burned Bond its place while anything else can go", () => {

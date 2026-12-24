@@ -50,6 +50,7 @@ export type DenyReason = "empty" | "burned" | "held" | "cooling" | "anchored";
 
 export interface Projectile {
   readonly pos: Vec2;
+  readonly prev: Vec2;
   readonly yaw: number;
   readonly speed: number;
   life: number;
@@ -60,6 +61,8 @@ export interface Projectile {
 export interface ExtractState {
   enemy: EnemyAI;
   left: number;
+  /** He offered to end it when his blow was parried. Cuts that land after that do not take it back. */
+  mercy?: boolean;
 }
 
 /** Walkable radius: just inside the ring of stone lanterns. */
@@ -328,6 +331,7 @@ export class CombatSystem {
 
   /** Three parries, and nobody cut him down: he knows whose guard it is, and the sword can be lowered. */
   yields(enemy: EnemyAI): boolean {
+    if (this.extractState?.enemy === enemy && this.extractState.mercy) return true;
     return enemy.def.kind === "mentor" && this.npc.recognised && !this.reclaimable(enemy);
   }
 
@@ -350,9 +354,10 @@ export class CombatSystem {
     const open = this.extractState;
     if (!open) return false;
     const mine = this.inBelly;
+    const mercy = this.yields(open.enemy);
     this.extractState = null;
     this.player.extract(this.yawTo(open.enemy.pos));
-    const bond = this.reclaimable(open.enemy);
+    const bond = mercy ? null : this.reclaimable(open.enemy);
     const card = bond && this.memory.reclaim(bond.id);
     if (card) {
       open.enemy.leave();
@@ -360,7 +365,7 @@ export class CombatSystem {
       this.events.emit("reclaim", { enemy: open.enemy, card });
       return true;
     }
-    if (this.yields(open.enemy)) {
+    if (mercy) {
       this.lower(open.enemy);
       return true;
     }
@@ -448,8 +453,10 @@ export class CombatSystem {
   settle(): void {
     this.player.vel.x = this.player.vel.z = 0;
     Object.assign(this.player.prev, this.player.pos);
+    this.player.prevYaw = this.player.yaw;
     for (const enemy of this.enemies) {
       Object.assign(enemy.prev, enemy.pos);
+      enemy.prevYaw = enemy.yaw;
       enemy.speedNow = 0;
     }
   }
@@ -560,7 +567,7 @@ export class CombatSystem {
     };
     switch (skill.id) {
       case "nguyet_luan": {
-        const bolt: Projectile = { pos: origin, yaw, speed: 15, life: 0.8, damage, struck: new Set() };
+        const bolt: Projectile = { pos: origin, prev: { ...origin }, yaw, speed: 15, life: 0.8, damage, struck: new Set() };
         this.projectiles.push(bolt);
         this.events.emit("projectile", bolt);
         break;
@@ -597,8 +604,11 @@ export class CombatSystem {
       player.parryLanded = true;
       player.safe = Math.max(player.safe, 0.35);
       enemy.parried();
-      this.extractState = { enemy, left: EXTRACT_WINDOW };
+      const open: ExtractState = { enemy, left: EXTRACT_WINDOW };
+      this.extractState = open;
+      // The story counts the echo inside this event.
       this.events.emit("parry", { enemy, move });
+      open.mercy = this.yields(enemy);
       return;
     }
     if (player.invulnerable) {
@@ -626,6 +636,7 @@ export class CombatSystem {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const bolt = this.projectiles[i]!;
       bolt.life -= dt;
+      Object.assign(bolt.prev, bolt.pos);
       bolt.pos.x += Math.sin(bolt.yaw) * bolt.speed * dt;
       bolt.pos.z += Math.cos(bolt.yaw) * bolt.speed * dt;
       for (const enemy of [...this.enemies]) {

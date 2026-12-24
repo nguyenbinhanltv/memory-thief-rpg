@@ -29,6 +29,9 @@ const LAYER_LOSS: Record<WorldLayer, string[]> = {
   lantern: ["Đèn đá quanh sân tắt.", "Vệt báo đòn dưới đất hiện muộn và mờ."],
 };
 
+/** What a second, third or fourth theft of the same move would still bring. This burn is counted. */
+const AGAIN = ["", "Đoạt lại lần nữa cũng chỉ còn mảnh phai.", "Đoạt lại lần nữa cũng chỉ còn mảnh vỡ.", "Đốt lần này là hết: không đoạt lại được nữa."];
+
 /**
  * The exact price of burning one card, computed from the same rules that will apply it.
  */
@@ -39,7 +42,8 @@ export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSyst
     const skill = SKILLS[card.skill];
     body.push(`Mất kỹ năng ${skill.name}${slot >= 0 ? ` (phím ${slot + 1})` : ""}: ${skill.vfx}.`);
   }
-  if (fate.owner) body.push(`${fate.owner} lấy lại đòn này.`);
+  const again = AGAIN[Math.min(3, memory.burns(card.id) + 1)]!;
+  if (fate.owner) body.push(`${fate.owner} lấy lại đòn này.`, again);
   if (fate.inside) body.push(`Nó cháy trong bụng ${fate.inside}.`);
   if (card.blade) body.push(`${BLADES[card.blade].name} tan khỏi tay.`);
   if (card.domain === "Combat") body.push("Vệt chém thường mỏng và nhạt đi.");
@@ -52,7 +56,7 @@ export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSyst
   return {
     card,
     fate: [
-      ...(fate.owner ? [`${fate.owner} lấy lại đòn này.`] : []),
+      ...(fate.owner ? [`${fate.owner} lấy lại đòn này.`, again] : []),
       ...(card.skill === "goi_ten" && npc.state.allegiance !== "Ally" ? ["Gọi cũng không ai thưa."] : []),
       ...(fate.inside ? [`Không ra đòn: nó cháy trong bụng ${fate.inside}.`] : []),
     ],

@@ -5,6 +5,7 @@ import { inShape, PARRY_LEAD, STOLEN_CARDS } from "../src/game/combat/moves";
 import { CameraRig } from "../src/game/engine/CameraRig";
 import { FIXED_STEP, GameLoop } from "../src/game/engine/GameLoop";
 import { previewBurn } from "../src/game/narrative/consequences";
+import { lastWords } from "../src/game/narrative/lastWords";
 import { deathTime, dissolve } from "../src/game/world/dissolve";
 import { createRun, play } from "./helpers";
 
@@ -787,6 +788,30 @@ describe("Lowering the sword", () => {
     expect(memory.state.anchors).toBe(1);
   });
 
+  it("keeps its word when cuts land after the offer", () => {
+    const run = duelToRecognition();
+    const { combat, enemy, npc, parry } = run;
+    parry();
+    parry();
+    // A real parry: the offer is made when the blades meet.
+    combat.events.on("parry", () => npc.echo());
+    enemy.hp = enemy.def.hp * 0.55;
+    combat.player.stand(0);
+    combat.player.safe = 0;
+    enemy.pos.x = combat.player.pos.x;
+    enemy.pos.z = combat.player.pos.z - 1.6;
+    enemy.yaw = 0;
+    enemy.force("m_staff");
+    until(run, () => (enemy.strikeIn ?? 1) < 0.12);
+    combat.player.press("parry");
+    until(run, () => enemy.state === "stagger");
+    expect(combat.yields(enemy)).toBe(true);
+    enemy.hit(enemy.def.hp * 0.2, 0, 0);
+    expect(combat.yields(enemy)).toBe(true);
+    expect(combat.tryExtract()).toBe(true);
+    expect(npc.state).toMatchObject({ known: true, hollow: false });
+  });
+
   it("is still a theft once he has been cut below half", () => {
     const { combat, enemy, npc, parry } = duelToRecognition();
     parry();
@@ -796,6 +821,37 @@ describe("Lowering the sword", () => {
     expect(combat.yields(enemy)).toBe(false);
     expect(combat.tryExtract()).toBe(true);
     expect(npc.state).toMatchObject({ hollow: true, known: false });
+  });
+});
+
+describe("Soldiers", () => {
+  it("come one by one or together, from either side, and the story waits for the late one", () => {
+    const seen = new Set<string>();
+    for (const deal of [0, 1, 2, 3]) {
+      const { combat, encounter } = createRun();
+      encounter.reset(deal);
+      encounter.begin();
+      expect(combat.enemies).toHaveLength(1);
+      const first = combat.enemies[0]!;
+      first.hit(1e6, 0, 0);
+      let spawned = 1;
+      let together = 0;
+      combat.events.on("spawn", () => (spawned += 1));
+      for (let i = 0; i < 60 * 8 && spawned < 3; i++) {
+        encounter.update(FIXED_STEP);
+        if (spawned === 2 && !together) together = i;
+      }
+      expect(spawned, `deal ${deal}`).toBe(3);
+      expect(encounter.stage).toBe("wave");
+      seen.add(`${first.pos.x > 0} ${combat.enemies.length} ${together > 0}`);
+    }
+    expect(seen.size).toBe(4);
+  });
+
+  it("have a last word each, unless it was taken from them", () => {
+    expect(new Set([0, 1, 2, 3, 4, 5].map((n) => lastWords(n, false))).size).toBe(6);
+    expect(lastWords(7, false)).toBe(lastWords(1, false));
+    expect(lastWords(1, true)).toBe("...");
   });
 });
 

@@ -640,6 +640,29 @@ try {
   await step(200);
   check("called: and then the bar goes", (await page.locator(".foe").count()) === 0);
 
+  // ---------------------------------------------------------------- between two ticks
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.setCamera("follow");
+    m.step(30);
+    m.place(0, 3, Math.PI);
+  });
+  await page.keyboard.down("KeyD");
+  await step(3);
+  await run(() => window.__MEMORY_THIEF__.lethal());
+  await until((s) => s.phase === "purge", 120);
+  await run(() => window.__MEMORY_THIEF__.confirmPurge("ho-soi-trang"));
+  const turning = [];
+  for (let i = 0; i < 40; i++) {
+    await step(1);
+    turning.push((await state()).player.facing);
+  }
+  await page.keyboard.up("KeyD");
+  // Slow motion runs five ticks a second here. The turn has to be drawn in every frame anyway.
+  const drawn = new Set(turning.map((yaw) => yaw.toFixed(4))).size;
+  check("a turn in slow motion is drawn in every frame", drawn >= 24, `${drawn} different facings in 40 frames`);
+
   // ---------------------------------------------------------------- the last picture
   await run(() => {
     const m = window.__MEMORY_THIEF__;
@@ -702,8 +725,14 @@ try {
   await page.locator(".seen").waitFor();
   check("the title remembers the endings already seen", (await page.locator(".seen li[data-seen]").count()) === 4, await page.locator(".seen h2").innerText());
 
+  const blank = await shot("title-blank", { x: 0.55, y: 0, width: 0.4, height: 0.35 });
+  check("after No-Self the title is a blank page", blank.saturation < 0.12, `saturation ${blank.saturation.toFixed(2)}`);
+
   // ---------------------------------------------------------------- the GPU goes away
   await page.getByRole("button", { name: "Bước vào sân" }).click();
+  await page.waitForFunction(() => window.__MEMORY_THIEF__.snapshot().world.ink < 0.01, null, { timeout: 15000 });
+  const welcome = await state();
+  check("and colour and a word about it come back with the first step", welcome.npc.line === "start-no-self", welcome.npc.line);
   await page.waitForTimeout(300);
   await run(() => {
     const canvas = document.querySelector("canvas.stage");

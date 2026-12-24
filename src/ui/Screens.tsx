@@ -5,7 +5,7 @@ import { formatTime } from "../game/engine/MemoryEngine";
 import type { MemoryCard } from "../game/engine/MemoryEngine";
 import { ENDINGS } from "../game/narrative/endings";
 import type { EndingId, RunSummary } from "../game/narrative/endings";
-import { seenEndings } from "../game/narrative/seenEndings";
+import { lastEnding, seenEndings } from "../game/narrative/seenEndings";
 import { DECAY_LABEL } from "../game/types";
 import type { UiState } from "../game/UiBridge";
 import { AllegianceBadge } from "./DialogueBox";
@@ -86,7 +86,7 @@ function EndingsSeen({ latest }: { latest?: EndingId }) {
 
 export function TitleScreen({ game }: { game: Game }) {
   return (
-    <div className="screen title">
+    <div className="screen title" data-blank={lastEnding() === "no-self" || undefined}>
       <h1>
         <span>Kẻ Đánh Cắp</span>
         <span>Ký Ức</span>

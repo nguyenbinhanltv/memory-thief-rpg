@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type { Game } from "../game/Game";
 import type { MemoryState } from "../game/engine/MemoryEngine";
 import type { BurnPreview } from "../game/narrative/consequences";
-import type { UiState } from "../game/UiBridge";
+import type { UiState, Voice } from "../game/UiBridge";
 import { AllegianceBadge } from "./DialogueBox";
 
 export function StatusPanel({ state }: { state: UiState }) {
@@ -129,10 +129,10 @@ export function BurnPrices({ options, memory }: { options: BurnPreview[]; memory
   );
 }
 
-export function Toast({ text, voice }: { text: string; voice?: "boss" }) {
+export function Toast({ text, voice }: { text: string; voice?: Voice }) {
   return (
     <p className="toast" role="status" data-voice={voice}>
-      {voice === "boss" && <span className="sr-only">Kẻ Nuốt Tên: </span>}
+      {voice && <span className="sr-only">{voice === "boss" ? "Kẻ Nuốt Tên: " : "Kẻ Vô Danh: "}</span>}
       {text}
     </p>
   );

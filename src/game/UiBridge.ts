@@ -7,6 +7,9 @@ import type { NPCState, SpokenLine } from "./narrative/NPCSystem";
 export type Phase = "loading" | "title" | "playing" | "paused" | "purge" | "ended" | "error";
 
 /** Everything React may show. It changes only on discrete events, never per frame. */
+/** Who is speaking in a toast, when it is not the narrator. */
+export type Voice = "boss" | "soldier";
+
 export interface UiState {
   phase: Phase;
   progress: number;
@@ -29,7 +32,7 @@ export interface UiState {
   foe: { name: string; erased: number; hint: string } | null;
   objective: string;
   blade: { id: BladeId; name: string; count: number };
-  toast: { key: number; text: string; voice?: "boss" } | null;
+  toast: { key: number; text: string; voice?: Voice } | null;
   logOpen: boolean;
   perfOpen: boolean;
   summary: RunSummary | null;

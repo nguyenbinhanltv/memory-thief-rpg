@@ -146,6 +146,9 @@ const initialState = (): MemoryState => ({
   log: [],
 });
 
+/** What is left of a stolen move that was burned 0, 1 or 2 times. After that nothing can be taken back. */
+export const STOLEN_DECAY: readonly Decay[] = ["Intact", "Faded", "Fractured"];
+
 /**
  * The player's Memory Deck: health bar, skill bar and story state in one place.
  * State is immutable, so the UI can compare snapshots by reference.
@@ -269,6 +272,8 @@ export class MemoryEngine {
    * its place as long as it can: somebody may still remember it.
    */
   steal(seed: CardSeed): { slot: number; replaced: MemoryCard | null } | null {
+    const decay = STOLEN_DECAY[this.burns(seed.id)];
+    if (!decay) return null;
     const active = this.current.active;
     const again = active.findIndex((card) => card?.id === seed.id);
     let slot = again;
@@ -278,9 +283,9 @@ export class MemoryEngine {
     if (slot < 0) slot = active.findIndex((card) => card?.decay === "Voided");
     if (slot < 0) return null;
     const replaced = again < 0 ? active[slot] : null;
-    const card: MemoryCard = { ...seed, decay: "Intact", pinned: again >= 0 && active[again]!.pinned, origin: "stolen" };
+    const card: MemoryCard = { ...seed, decay, pinned: again >= 0 && active[again]!.pinned, origin: "stolen" };
     const log = [...this.current.log];
-    const note = again >= 0 ? "Đoạt lần nữa, nguyên vẹn trở lại" : replaced ? `Thay cho “${replaced.name}”` : `Vào ô ${slot + 1}`;
+    const note = again >= 0 ? `Đoạt lần nữa: ${DECAY_LABEL[decay]}` : replaced ? `Thay cho “${replaced.name}”` : `Vào ô ${slot + 1}`;
     this.write(log, "stolen", card, note);
     this.set({ active: active.map((c, i) => (i === slot ? card : c)), log });
     this.events.emit("steal", { card, slot, replaced });
@@ -304,6 +309,11 @@ export class MemoryEngine {
     this.set({ log });
     this.events.emit("reclaim", { card: back });
     return back;
+  }
+
+  /** How often a card has been burned in this run. The log knows, even when the card lost its slot since. */
+  burns(id: string): number {
+    return this.current.log.filter((entry) => entry.kind === "purged" && entry.cardId === id).length;
   }
 
   /** Lay down every stolen move that is still alive. Returns the cards that went. */

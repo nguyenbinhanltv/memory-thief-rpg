@@ -42,6 +42,7 @@ export function createDebugApi(game: Game) {
           blade: combat.player.blade.id,
           composure: combat.composure,
           view: game.roninAt,
+          facing: game.roninFacing,
           /** Where he is in the picture, -1..1. */
           frame: framed(game),
         },
@@ -129,7 +130,7 @@ export function createDebugApi(game: Game) {
       const { player } = game.combat;
       player.pos.x = player.prev.x = x;
       player.pos.z = player.prev.z = z;
-      if (yaw !== undefined) player.yaw = yaw;
+      if (yaw !== undefined) player.yaw = player.prevYaw = yaw;
     },
     /** Make the nearest enemy start a move now. */
     force: (move: MoveId) => target()?.force(move),

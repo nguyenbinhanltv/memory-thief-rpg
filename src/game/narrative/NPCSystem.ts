@@ -3,6 +3,7 @@ import type { MemoryCard, MemoryEngine, PurgeEvent } from "../engine/MemoryEngin
 import type { Allegiance } from "../types";
 import { DIALOGUE } from "./dialogue";
 import type { Choice, DialogueLine, LineCondition, Trigger } from "./dialogue";
+import type { EndingId } from "./endings";
 
 /** Seconds a Stranger waits before he makes up his mind. */
 export const HOSTILE_DELAY = 9;
@@ -67,6 +68,8 @@ export class NPCSystem {
   readonly events = new Emitter<NPCEvents>();
   private readonly memory: MemoryEngine;
   private current: NPCState = START;
+  /** How the run before this one ended. He does not know why it weighs on him. */
+  last: EndingId | null = null;
   private stage: Stage = "prologue";
   private combatLost = false;
   /** How many of his own lessons have been burned. */
@@ -319,6 +322,7 @@ export class NPCSystem {
       (when.combatLost === undefined || this.combatLost === when.combatLost) &&
       (when.hollow ?? false) === this.current.hollow &&
       (when.known === undefined || when.known === this.current.known) &&
+      (when.last === undefined || when.last === this.last) &&
       (when.name === undefined || when.name === this.memory.bondStrength("name") > 0) &&
       (when.bossDown === undefined || (this.stage === "aftermath") === when.bossDown)
     );

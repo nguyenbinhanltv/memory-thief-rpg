@@ -384,6 +384,20 @@ describe("The Name Eater", () => {
   });
 });
 
+describe("The last run", () => {
+  it("is still in the air when the next one begins", () => {
+    const { npc, last } = setup();
+    npc.bark("start");
+    expect(last().id).toBe("start");
+    for (const id of Object.keys(ENDINGS) as (keyof typeof ENDINGS)[]) {
+      npc.last = id;
+      npc.reset();
+      npc.bark("start");
+      expect(last().id).toBe(`start-${id}`);
+    }
+  });
+});
+
 describe("Endings seen", () => {
   it("are remembered once each, and survive broken storage", () => {
     const store = new Map<string, string>();

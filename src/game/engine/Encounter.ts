@@ -21,6 +21,8 @@ export interface SpawnPoints {
 
 /** Seconds between the last blow and the ending screen. */
 export const FAREWELL = 9;
+/** How much later the second soldier of a pair arrives, when he does. */
+const STRAGGLE = 1.8;
 
 /** The order of the vertical slice: talk, two waves, the boss, whatever the Mentor became, an ending. */
 export class Encounter {
@@ -38,6 +40,9 @@ export class Encounter {
   private readonly points: SpawnPoints;
   private rest = 0;
 
+  private deal = 0;
+  /** Seconds until the late one of the pair arrives. */
+  private straggler: number | null = null;
   /** The master has seen the boss use one of his lessons. */
   private lessonLost = false;
 
@@ -76,7 +81,13 @@ export class Encounter {
         if (!this.npc.inConversation && player.pos.z < 0.6) this.begin();
         break;
       case "wave":
-        if (!quiet) this.rest = 0;
+        if (this.straggler !== null) {
+          this.rest = 0;
+          if ((this.straggler -= dt) <= 0) {
+            this.straggler = null;
+            this.combat.spawn("grunt", this.places()[1]);
+          }
+        } else if (!quiet) this.rest = 0;
         else if ((this.rest += calm) > (this.wave === 1 ? 1.6 : 3.4)) {
           if (this.wave === 1) this.spawnWave(2);
           else this.startBoss();
@@ -130,7 +141,10 @@ export class Encounter {
     });
   }
 
-  reset(): void {
+  /** `deal` 0-3 picks who stands where, and whether the second soldier of a pair comes late. */
+  reset(deal = 0): void {
+    this.deal = deal;
+    this.straggler = null;
     this.lessonLost = false;
     this.stage = "prologue";
     this.wave = 0;
@@ -145,12 +159,18 @@ export class Encounter {
     if (this.mentorFoe?.state === "dead" && !this.npc.state.defeated) this.npc.defeat();
   }
 
+  private places(): [Vec2, Vec2] {
+    const [a, b] = this.points.grunts;
+    return this.deal % 2 ? [b, a] : [a, b];
+  }
+
   private spawnWave(n: number): void {
     this.wave = n;
     this.rest = 0;
-    const [a, b] = this.points.grunts;
-    this.combat.spawn("grunt", a);
-    if (n > 1) this.combat.spawn("grunt", b);
+    const [first, second] = this.places();
+    this.combat.spawn("grunt", first);
+    if (n > 1 && this.deal >= 2) this.straggler = STRAGGLE;
+    else if (n > 1) this.combat.spawn("grunt", second);
     this.events.emit("stage", this.stage);
   }
 

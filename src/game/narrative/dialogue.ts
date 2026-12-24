@@ -1,4 +1,5 @@
 import type { Allegiance, Domain } from "../types";
+import type { EndingId } from "./endings";
 
 export type Trigger =
   | "start"
@@ -47,6 +48,8 @@ export interface LineCondition {
   pond?: boolean;
   /** The Mentor recognised the ronin and the sword was lowered. */
   known?: boolean;
+  /** How the run before this one ended. */
+  last?: EndingId;
   /** Does the ronin still hold his name? */
   name?: boolean;
   /** The memory was burned by choice, and it was this many times: [min, max]. */
@@ -84,6 +87,13 @@ export const DIALOGUE: DialogueLine[] = [
     trigger: "start",
     text: "Con về rồi. Hoàng hôn Thanh Vân vẫn còn màu cũ, may thay. Lại đây, trước khi chúng kéo tới.",
   },
+
+  // Something of the last run is still in the air
+  { id: "start-remembered", trigger: "start", when: { last: "remembered" }, priority: 5, text: "Con về rồi. Lần này con nhớ cả đường. Hoàng hôn vẫn còn màu cũ. Lại đây, trước khi chúng kéo tới." },
+  { id: "start-known", trigger: "start", when: { last: "known" }, priority: 5, text: "Con về rồi. Ta nhớ cả phần con, không nặng lắm đâu. Lại đây, trước khi chúng kéo tới." },
+  { id: "start-no-self", trigger: "start", when: { last: "no-self" }, priority: 5, text: "Ai đấy? À. Con đây mà. Ta cứ ngỡ chỗ này để trống lâu rồi. Lại đây, trước khi chúng kéo tới." },
+  { id: "start-thief", trigger: "start", when: { last: "thief" }, priority: 5, text: "Lạ thật. Sáng nay ta quên mất một điều, mà không nhớ là điều gì. Con về rồi đấy à? Lại đây." },
+  { id: "start-fragment", trigger: "start", when: { last: "fragment" }, priority: 5, text: "Con về rồi. Ta vừa gọi tên con, hình như không ai thưa. Lại đây, trước khi chúng kéo tới." },
 
   // Talking to an Ally
   {
