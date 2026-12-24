@@ -132,6 +132,12 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
 };
 
 /**
+ * The blow that would end him does not: he goes down on his knees and asks for a name. Seconds he asks, seconds in
+ * which neither a mashed `J` nor a mashed `E` is an answer, when the master speaks up for him, and when he greets him.
+ */
+export const PLEA = { time: 7, deaf: 1.4, master: 2, welcome: 3 } as const;
+
+/**
  * The boss cannot hold a name for long. After this much damage he melts away, comes back far off and reads
  * himself aloud: `gone` and `time` in seconds, `heal` what a finished reading gives back, `reach` how far he
  * goes, `edge` how close to the rim, `most` how often in one fight.

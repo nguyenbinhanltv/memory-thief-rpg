@@ -5,7 +5,7 @@ import { formatTime } from "../game/engine/MemoryEngine";
 import type { LogKind, MemoryState } from "../game/engine/MemoryEngine";
 import { DOMAIN_LABEL } from "../game/types";
 
-const KIND: Record<LogKind, string> = { stolen: "Đoạt", purged: "Đốt", decayed: "Phai", anchored: "Neo", released: "Gỡ" };
+const KIND: Record<LogKind, string> = { given: "Trao", stolen: "Đoạt", purged: "Đốt", decayed: "Phai", anchored: "Neo", released: "Gỡ" };
 
 export function downloadLog(game: Game): void {
   const url = URL.createObjectURL(new Blob([game.exportLog()], { type: "text/markdown;charset=utf-8" }));

@@ -5,7 +5,7 @@ import type { NPCSystem } from "../narrative/NPCSystem";
 import type { SkillId, Vec2 } from "../types";
 import { EnemyAI, EXTRACT_WINDOW } from "./EnemyAI";
 import type { Reading } from "./EnemyAI";
-import { BLADES, inShape, MOVES, SKILLS, STOLEN_CARDS, SWALLOWED_MOVE } from "./moves";
+import { BLADES, inShape, MOVES, PLEA, SKILLS, STOLEN_CARDS, SWALLOWED_MOVE } from "./moves";
 import type { AttackDef, EnemyKind, MoveDef, SkillDef } from "./moves";
 import { Player } from "./Player";
 import type { MoveIntent } from "./Player";
@@ -42,6 +42,10 @@ export interface CombatEvents {
   swallow: { enemy: EnemyAI; card: MemoryCard };
   /** A memory caught fire in his belly. Sent before the damage, so his last words can win. */
   innerFire: { enemy: EnemyAI; card: MemoryCard };
+  /** He is on his knees and asks for a name. */
+  begging: { enemy: EnemyAI };
+  /** `kept`: how whole the name still was, 0..1. */
+  given: { enemy: EnemyAI; card: MemoryCard; kept: number };
   /** Somebody called the master's name, and an old pupil stopped to listen. */
   startled: { enemy: EnemyAI };
   /** A swallowed memory came back: torn out by an extract, or freed by the boss's death. */
@@ -62,6 +66,9 @@ export interface Projectile {
   readonly damage: number;
   readonly struck: Set<EnemyAI>;
 }
+
+/** He was given the name, was cut down while he asked, was left to ask until he remembered, or saw it burn. */
+export type PleaAnswer = "given" | "refused" | "waited" | "burned";
 
 export interface ExtractState {
   enemy: EnemyAI;
@@ -111,6 +118,8 @@ export class CombatSystem {
   frayed = false;
   /** The boss has heard the master's name. From now on it is what he hungers for. */
   heardName = false;
+  /** What the boss got for an answer when he asked for a name. `null`: he never asked. */
+  answer: PleaAnswer | null = null;
   private waiting: { index: number; left: number; burn: boolean } | null = null;
   /** Card being burned by the cast in progress. */
   private blaze: string | null = null;
@@ -133,6 +142,8 @@ export class CombatSystem {
     // Before the master hears of it: a fire in the boss's belly may be the end of him.
     memory.events.on("purge", ({ card, willing }) => {
       this.burnInside(card);
+      const { plea } = this;
+      if (plea && card.bond === "name") this.endPlea(plea, "burned");
       // A move thrown into the fire by choice is gone for both of them. Only a fall hands it back.
       const owner = willing ? null : this.ownerOf(card);
       const move = card.skill && owner?.recall(card.skill);
@@ -246,6 +257,8 @@ export class CombatSystem {
         pace,
       });
     }
+    const { plea } = this;
+    if (plea && plea.time >= PLEA.time) this.endPlea(plea, "waited");
     this.collide();
     this.fly(dt);
     for (let i = this.later.length - 1; i >= 0; i--) {
@@ -294,7 +307,6 @@ export class CombatSystem {
     return true;
   }
 
-  /** A memory is on fire right now. The story waits for what its loss does. */
   /** Would stealing this move push a living memory out? The one that burns right now is ash by then. */
   forgets(skill: SkillId): MemoryCard | null {
     const id = STOLEN_CARDS[skill]?.id;
@@ -304,6 +316,7 @@ export class CombatSystem {
     return card && card.id !== id && card.decay !== "Voided" && !ash.has(card.id) ? card : null;
   }
 
+  /** A memory is on fire right now. The story waits for what its loss does. */
   get burning(): boolean {
     return this.blaze !== null || this.spent.size > 0;
   }
@@ -373,8 +386,42 @@ export class CombatSystem {
     this.events.emit("lowered", { enemy });
   }
 
+  /** The boss on his knees, asking for a name. */
+  get plea(): EnemyAI | null {
+    return this.enemies.find((e) => e.state === "begging") ?? null;
+  }
+
+  /** Would this blow end him, and is there still a name to ask for? Only somebody whose master stands beside him has one to give. */
+  private begs(enemy: EnemyAI, damage: number): boolean {
+    if (enemy.def.kind !== "boss" || enemy.state === "begging" || enemy.hp > damage || this.npc.state.allegiance !== "Ally") return false;
+    return this.memory.cards().some((card) => card.bond === "name" && card.decay !== "Voided" && !this.spent.has(card.id));
+  }
+
+  /** He dies without the name: cut down, or at the end of his breath, or because it burned before his eyes. */
+  private endPlea(enemy: EnemyAI, answer: PleaAnswer): void {
+    enemy.time = Math.max(enemy.time, PLEA.deaf);
+    this.answer = answer;
+    this.damageEnemy(enemy, enemy.def.hp, 0, false);
+  }
+
+  /** [E] while he asks. It is handed over, not burned. */
+  private give(enemy: EnemyAI): boolean {
+    if (enemy.time < PLEA.deaf) return false;
+    const name = this.memory.cards().find((card) => card.bond === "name");
+    const card = name && this.memory.give(name.id);
+    if (!card) return false;
+    this.answer = "given";
+    this.player.extract(this.yawTo(enemy.pos));
+    enemy.receive();
+    this.npc.receive();
+    this.events.emit("given", { enemy, card, kept: this.memory.strength(name) });
+    return true;
+  }
+
   /** [E] inside the window: take the move. Returns false when there is nothing to take. */
   tryExtract(): boolean {
+    const { plea } = this;
+    if (plea) return this.give(plea);
     const open = this.extractState;
     if (!open) return false;
     const mine = this.inBelly;
@@ -500,6 +547,7 @@ export class CombatSystem {
     this.waiting = null;
     this.blaze = null;
     this.heardName = false;
+    this.answer = null;
     this.spent.clear();
     this.slowed = 0;
     this.sinceHit = this.sinceAttack = 99;
@@ -527,14 +575,23 @@ export class CombatSystem {
     const support = this.npc.state.buff?.damage ?? 1;
     const open = enemy.state === "stagger" ? 1.35 : 1;
     const damage = amount * support * open;
+    if (enemy.state === "begging") {
+      // A key that was already being mashed is no answer.
+      if (enemy.time < PLEA.deaf) return;
+      this.answer ??= "refused";
+    } else if (this.begs(enemy, damage)) {
+      enemy.beg();
+      this.extractState = null;
+      this.events.emit("enemyHit", { enemy, damage, killed: false, heavy });
+      this.spill(enemy);
+      this.events.emit("begging", { enemy });
+      return;
+    }
     const whole = !enemy.enraged;
     const killed = enemy.hit(damage, this.yawTo(enemy.pos), knock, inner);
     this.events.emit("enemyHit", { enemy, damage, killed, heavy });
-    if (killed && enemy.def.kind === "boss") {
-      const cards = this.swallowed.splice(0).map((id) => this.memory.find(id)).filter((card) => card !== null);
-      this.arm();
-      if (cards.length) this.events.emit("regurgitate", { enemy, cards, torn: false });
-    } else if (whole && enemy.enraged) this.events.emit("halved", { enemy });
+    if (killed && enemy.def.kind === "boss") this.spill(enemy);
+    else if (whole && enemy.enraged) this.events.emit("halved", { enemy });
   }
 
   /** A hit from the halved boss swallows one living skill, the ronin's own lessons first. */
@@ -555,6 +612,13 @@ export class CombatSystem {
   }
 
   /** Burning a memory the boss has swallowed burns him too. */
+  /** Whatever he has swallowed goes back to whom it belongs to. */
+  private spill(enemy: EnemyAI): void {
+    const cards = this.swallowed.splice(0).map((id) => this.memory.find(id)).filter((card) => card !== null);
+    this.arm();
+    if (cards.length) this.events.emit("regurgitate", { enemy, cards, torn: false });
+  }
+
   private burnInside(card: MemoryCard): void {
     if (!this.swallowed.includes(card.id)) return;
     this.forgetSwallowed(card.id);
@@ -615,7 +679,8 @@ export class CombatSystem {
         if (!answered) break;
         this.composure = Math.min(100, this.composure + 40 * strength);
         const target = this.target;
-        if (target) this.later.push({ left: 0.35, run: () => this.damageEnemy(target, damage, 3, true) });
+        // The lamp does not strike a man on his knees.
+        if (target && target.state !== "begging") this.later.push({ left: 0.35, run: () => this.damageEnemy(target, damage, 3, true) });
         break;
       }
       case "thon_danh":
@@ -718,7 +783,7 @@ export class CombatSystem {
     const passing = player.state === "dodge" || (player.state === "skill" && player.skill?.id === "nhat_thiem");
     const alive = this.enemies.filter((e) => e.alive && e.state !== "fading");
     // The falling boss stays solid until he has burned away: nobody stands inside his robe.
-    const falling = this.enemies.find((e) => e.state === "dead" && e.def.kind === "boss");
+    const falling = this.enemies.find((e) => (e.state === "dead" || e.state === "pupil") && e.def.kind === "boss");
     if (falling && !passing) push(player.pos, falling.pos, player.radius + falling.def.radius, 1);
     alive.forEach((enemy, i) => {
       if (!passing) push(player.pos, enemy.pos, player.radius + enemy.def.radius, enemy.def.kind === "boss" ? 0.95 : 0.6);

@@ -237,6 +237,33 @@ try {
     await step(90);
     const burned = await state();
     check("the next card burns, and only that one", burned.deck.filter((c) => c.decay === "Voided").length === 1 && !(await page.locator(".prices").isVisible()), JSON.stringify(burned.log.at(-1)));
+    // The Name Eater asks for a name, and one thumb can give it.
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.step(30);
+      m.boss();
+      m.step(150);
+      const { x, z } = m.snapshot().enemies[0];
+      m.place(x, z + 2.4, Math.PI);
+      m.rest();
+      m.hurt(m.snapshot().enemies[0].hp - 20);
+      m.step(2);
+      m.skill(0);
+      for (let i = 0; i < 90 && m.snapshot().plea === null; i++) m.advance(1);
+      for (let i = 0; i < 400 && m.snapshot().plea < 2.6; i++) m.advance(1);
+      m.step(1);
+    });
+    await page.waitForTimeout(2300);
+    await page.screenshot({ path: join(out, "844x390-plea.png") });
+    const words = await page.locator('.toast[data-voice="boss"]').innerText();
+    check("the Name Eater speaks the language of the player", words.includes("Give me a name"), words);
+    check("both answers to the Name Eater fit", (await page.locator(".plea button").count()) === 2 && (await run(inspect)).length === 0, (await run(inspect)).join(" | "));
+    await tap(1, ".plea li:first-child button");
+    await step(70);
+    const handed = await state();
+    check("one thumb gives the name away", handed.enemies[0].state === "pupil" && handed.deck.find((c) => c.id === "ten-su-phu").given, handed.enemies[0].state);
+    await page.waitForTimeout(300);
     await page.getByRole("button", { name: "Memory log" }).tap();
     check("the log opens", await page.locator(".drawer").isVisible());
     await page.waitForTimeout(400);

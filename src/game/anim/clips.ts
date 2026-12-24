@@ -188,6 +188,16 @@ export const SKILL_CLIPS: Record<SkillId, Clip> = {
 };
 
 export const HELD = {
+  /** The boss on his knees, both hands open. */
+  beg: {
+    hips: [4, 0, 0], torso: [20, 0, 0], head: [-30, 0, 0], arm_upper_L: [-46, -14, 12], arm_lower_L: [-34, 0, 0], arm_upper_R: [-46, 14, -12], arm_lower_R: [-34, 0, 0],
+    weapon_grip: [96, 0, 0], leg_upper_L: [-62, 8, 6], leg_lower_L: [118, 0, 0], leg_upper_R: [8, -8, -6], leg_lower_R: [84, 0, 0], lift: -0.52,
+  },
+  /** Standing as pupils stand, sword down, head bowed. */
+  pupil: {
+    hips: [0, 0, 0], torso: [9, 0, 0], head: [16, 0, 0], arm_upper_L: [-10, -6, 6], arm_lower_L: [-26, -20, 0], arm_upper_R: [-6, 6, -6], arm_lower_R: [-12, 0, 0],
+    weapon_grip: [150, 0, 0], leg_upper_L: [0, 6, 3], leg_lower_L: [4, 0, 0], leg_upper_R: [0, -6, -3], leg_lower_R: [4, 0, 0], lift: 0,
+  },
   parry: {
     torso: [2, -24, 0], head: [0, 20, 0], arm_upper_R: [-66, 34, 0], arm_lower_R: [-62, 0, 22], weapon_grip: [12, 0, 0],
     arm_upper_L: [-60, -26, 0], arm_lower_L: [-66, 0, 0], lift: -0.11, leg_upper_L: [-34, 8, 4], leg_lower_L: [44, 0, 0],

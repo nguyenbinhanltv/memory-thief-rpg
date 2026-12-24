@@ -13,7 +13,7 @@ import type { InkMaterial, InkMaterials } from "../vfx/inkMaterial";
 import type { Allegiance, BladeId, Vec2 } from "../types";
 import { createDress, dress } from "./Assets";
 import type { AssetName, Assets, Dress } from "./Assets";
-import { deathTime, dissolve } from "./dissolve";
+import { deathTime, dissolve, mended } from "./dissolve";
 import { WITNESS } from "../narrative/witness";
 import { Eyes } from "./Eyes";
 import type { EyeParts } from "./Eyes";
@@ -91,6 +91,12 @@ class Actor {
     this.dress.glow.color.copy(this.glowColor).multiplyScalar(glow);
     // An unlit light is not a black stone hanging in the air.
     this.dress.glow.visible = glow > 0.05;
+  }
+
+  /** The seams of what has closed again, and the light inside turning from one colour to another. */
+  protected mend(k: number, from: Color, to: Color): void {
+    for (const m of [this.dress.ink, this.dress.steel]) m.ink.uMend.value = k;
+    this.glowColor.lerpColors(from, to, k);
   }
 
   setGlow(color: string, power: number): void {
@@ -258,6 +264,9 @@ export class RoninView extends Actor {
 export class EnemyView extends Actor {
   readonly enemy: EnemyAI;
   private readonly halo: Object3D | undefined;
+  /** The light inside the boss before and after somebody gave him a name. */
+  private readonly cold = new Color(SPECIES.boss.glow[0]).multiplyScalar(SPECIES.boss.glow[1]);
+  private readonly warm = new Color("#ffb45e").multiplyScalar(2.6);
 
   constructor(enemy: EnemyAI, scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry, phase: number, parts: EyeParts) {
     super(enemy.def.kind, assets, materials, registry, phase);
@@ -270,6 +279,11 @@ export class EnemyView extends Actor {
     this.puppet.settle(this.pose());
   }
 
+  /** How bright the seams are, for checks. */
+  get seams(): number {
+    return this.dress.ink.ink.uMend.value;
+  }
+
   get deathTime(): number {
     return deathTime(this.enemy);
   }
@@ -279,9 +293,11 @@ export class EnemyView extends Actor {
     this.place(enemy.prev, enemy.pos, enemy.prevYaw, enemy.yaw, alpha);
     this.puppet.update(simDt, this.pose());
     const robbed = enemy.stolen.size;
-    this.tear(!robbed ? 0 : enemy.def.kind === "boss" ? 0.09 + 0.06 * robbed : 0.105, realDt);
+    this.tear(!robbed || enemy.state === "pupil" ? 0 : enemy.def.kind === "boss" ? 0.09 + 0.06 * robbed : 0.105, realDt);
     if (this.halo) this.halo.rotation.z += simDt * (enemy.state === "spawn" || enemy.state === "fading" || enemy.state === "recite" ? 3.4 : enemy.attacking ? 1.5 : 0.35);
     // Written in on arrival, scarred at half, erased on death.
+    const mend = mended(enemy);
+    if (mend > 0) this.mend(mend, this.cold, this.warm);
     const gone = dissolve(enemy);
     if (gone) this.setErode(gone.body, gone.glow);
     else this.setErode(0);
@@ -294,6 +310,8 @@ export class EnemyView extends Actor {
     if (enemy.state === "stagger") held = HELD.stagger;
     else if (enemy.state === "hurt") held = HELD.hurt;
     else if (enemy.state === "recite") held = HELD.read;
+    else if (enemy.state === "begging") held = HELD.beg;
+    else if (enemy.state === "pupil") held = enemy.time < STANDS_UP ? HELD.beg : HELD.pupil;
     else if (enemy.state === "dead") held = enemy.def.kind === "boss" ? HELD.stagger : HELD.kneel;
     // Circling enemies move sideways, closing ones forward.
     return {
@@ -307,6 +325,8 @@ export class EnemyView extends Actor {
   }
 }
 
+/** Seconds until the one who was given a name gets up from his knees: the master has greeted him by then. */
+const STANDS_UP = 3.6;
 /** The hand that was held out comes down. */
 const FORGETS: Pose = { hips: [0, -8, 0], torso: [-2, -4, 0], head: [-3, 12, 5], arm_upper_L: [-2, 0, 4], arm_lower_L: [-8, 0, 0] };
 

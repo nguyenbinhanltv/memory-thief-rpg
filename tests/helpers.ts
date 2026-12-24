@@ -32,6 +32,8 @@ export interface BotSkill {
   extract: boolean;
   /** When it throws its memories: now and then (default), never, or only at a boss who is reading. */
   skills?: "never" | "reading";
+  /** What it does when the boss asks for a name. Without a habit it goes on hitting, like somebody who has not noticed. */
+  plea?: "give" | "wait";
   /** Picks the card to burn from the burnable list. */
   burn?: (ids: string[]) => string;
 }
@@ -61,6 +63,8 @@ export function play(seed: number, bot: BotSkill, maxSeconds = 600, watch?: (run
     const { player } = combat;
     const target = combat.target;
     let intent = { x: 0, z: 0 };
+    const { plea } = combat;
+    if (plea && bot.plea === "give" && plea.time > 2) combat.tryExtract();
     if (combat.extractState && bot.extract && combat.extractState.left < 0.9) combat.tryExtract();
     const threat = combat.enemies.find((e) => e.state === "windup");
     if (threat) {
@@ -72,7 +76,7 @@ export function play(seed: number, bot: BotSkill, maxSeconds = 600, watch?: (run
     } else decided = null;
     // Somebody who has just seen him vanish needs a moment to see where he went.
     const lost = target?.state === "recite" && target.time < 0.35;
-    if (target && !lost && !(threat && threat.strikeIn! < 0.45)) {
+    if (target && !lost && !(plea && bot.plea) && !(threat && threat.strikeIn! < 0.45)) {
       const dx = target.pos.x - player.pos.x;
       const dz = target.pos.z - player.pos.z;
       const d = Math.hypot(dx, dz);

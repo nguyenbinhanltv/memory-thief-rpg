@@ -1136,6 +1136,10 @@ try {
   await page.keyboard.down("KeyF");
   await step(2);
   await page.keyboard.press("Digit1");
+  // Beside the master no blow ends him at once. He asks, and the second burning memory is the answer.
+  await until((s) => s.plea !== null, 200);
+  await until((s) => s.plea > 1.6 && s.player.state === "move", 300);
+  await page.keyboard.press("Digit2");
   await until((s) => s.stage === "aftermath", 200);
   await page.keyboard.up("KeyF");
   // Notes already on their way may still start. After that there is nothing but his own voice.
@@ -1168,7 +1172,7 @@ try {
   const askedAgain = (await state()).npc.line;
   await run(() => window.__MEMORY_THIEF__.choose("honest"));
   await step(2);
-  check("a question closed by mistake can be asked again", question === "ask-nhat-thiem" && stillThere === "playing" && askedAgain === question && (await state()).npc.line === "told-nhat-thiem", `${question}, ${stillThere}, ${askedAgain}`);
+  check("a question closed by mistake can be asked again", question === "ask-nguyet-luan" && stillThere === "playing" && askedAgain === question && (await state()).npc.line === "told-nguyet-luan", `${question}, ${stillThere}, ${askedAgain}`);
 
   // ---------------------------------------------------------------- the card is a window
   await run(() => window.__MEMORY_THIEF__.restart());
@@ -1212,6 +1216,83 @@ try {
   const cost = (await state()).render;
   check("and costs no shader and leaves nothing behind", cost.programs === base.programs && cost.tracked === base.tracked, `${base.programs}/${base.tracked} -> ${cost.programs}/${cost.tracked}`);
 
+  // ---------------------------------------------------------------- he asks for a name
+  const beg = async () => {
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.setCamera("follow");
+      m.restart();
+      m.step(30);
+      m.boss();
+      m.step(150);
+      const { x, z } = m.snapshot().enemies[0];
+      m.place(x, z + 2.4, Math.PI);
+      m.rest();
+      m.hurt(m.snapshot().enemies[0].hp - 20);
+      m.step(2);
+      m.skill(0);
+    });
+    await until((s) => s.plea !== null, 120);
+    await step(30);
+    await page.waitForTimeout(80);
+  };
+  await beg();
+  const begging = await state();
+  const keys0 = await page.locator(".plea li").allInnerTexts();
+  const wish = await page.locator(".status .objective").innerText();
+  await page.keyboard.press("KeyE");
+  await step(4);
+  const deaf = await state();
+  await until((s) => s.plea > 3, 400);
+  await step(2);
+  await shot("plea");
+  const speaksUp = (await state()).npc.line;
+  check(
+    "at his last letter he asks for a name, and a mashed key is no answer",
+    begging.enemies[0].state === "begging" && keys0.length === 2 && keys0[0].includes("Trao “Tên Sư Phụ”") && keys0[1].includes("Kết thúc") && wish.includes("xin ngươi một cái tên") && deaf.plea !== null && speaksUp === "plea-ally",
+    `${keys0.join(" / ")}; ${speaksUp}`,
+  );
+  await page.keyboard.press("KeyE");
+  await step(70);
+  await page.waitForTimeout(80);
+  const handed = await state();
+  const onCard = await page.locator('.card[data-card="ten-su-phu"]').evaluate((n) => [n.dataset.given, n.querySelector(".decay").textContent, getComputedStyle(n).clipPath, n.dataset.burning ?? ""].join("|"));
+  check(
+    "E hands the name over: nothing burns, and the ronin no longer knows it",
+    handed.enemies[0].state === "pupil" && handed.stage === "aftermath" && handed.purges === 0 && handed.deck.find((c) => c.id === "ten-su-phu").given && onCard === "true|Đã trao|none|" && handed.npc.speaker === "Người cầm đèn" && handed.npc.allegiance === "Ally",
+    `${handed.enemies[0].state}, ${onCard}, ${handed.npc.speaker}`,
+  );
+  await step(190);
+  await page.waitForTimeout(1000);
+  const greeted = await state();
+  const bar = await page.locator(".foe").getAttribute("aria-label");
+  await shot("given");
+  check("the master greets him, the bar writes his name, and the burns close with gold", greeted.npc.line === "given-ally" && bar.startsWith("Tuyết Hành, đã xóa 0") && greeted.pupil?.mended > 0.95, `${greeted.npc.line}, ${bar}, ${greeted.pupil?.mended.toFixed(2)}`);
+  await until((s) => s.phase === "ended", 900);
+  await step(240);
+  const three = await state();
+  await shot("ending-given");
+  check(
+    "three of them are in the last picture of Nhường Tên",
+    three.summary.ending === "given" && (await page.locator(".ending h1").innerText()).toLowerCase() === "nhường tên" && three.pupil !== null && three.pupil.x > -0.15 && three.pupil.x < 0.9 && three.last.ronin,
+    `${three.summary.ending}, ${JSON.stringify(three.pupil)}`,
+  );
+  // Cut down while he asks, he goes without one.
+  await beg();
+  await until((s) => s.plea > 1.6 && s.player.state === "move", 300);
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    const { x, z } = m.snapshot().enemies[0];
+    m.place(x, z + 1.9, Math.PI);
+  });
+  await page.keyboard.press("KeyJ");
+  await until((s) => s.stage === "aftermath", 120);
+  await step(40);
+  await page.waitForTimeout(80);
+  const without = await page.locator(".foe").getAttribute("aria-label");
+  const farewell = await page.locator('.toast[data-voice="boss"]').innerText();
+  check("whoever is cut down while he asks goes without a name", without.startsWith("Kẻ Nuốt Tên, đã xóa 9") && farewell.includes("Giữ lấy") && (await page.locator(".foe-hint").innerText()).includes("không có tên"), `${without}; ${farewell}`);
+
   // ---------------------------------------------------------------- the name he used to have
   await run(() => {
     const m = window.__MEMORY_THIEF__;
@@ -1229,9 +1310,10 @@ try {
   await run(() => {
     const m = window.__MEMORY_THIEF__;
     m.hurt(1499);
-    for (let i = 0; i < 300 && m.snapshot().enemies[0].hp > 0; i++) {
+    // On his knees he is left alone until he remembers by himself.
+    for (let i = 0; i < 900 && m.snapshot().enemies[0].hp > 0; i++) {
       m.rest();
-      m.attack();
+      if (m.snapshot().plea === null) m.attack();
       m.advance(1);
     }
     m.step(50);
@@ -1496,7 +1578,7 @@ try {
 
   await page.reload();
   await page.locator(".seen").waitFor();
-  check("the title remembers the endings already seen", (await page.locator(".seen li[data-seen]").count()) === 5, await page.locator(".seen h2").innerText());
+  check("the title remembers the endings already seen", (await page.locator(".seen li[data-seen]").count()) === 6, await page.locator(".seen h2").innerText());
 
   const blank = await shot("title-blank", { x: 0.55, y: 0, width: 0.4, height: 0.35 });
   check("after No-Self the title is a blank page", blank.saturation < 0.12, `saturation ${blank.saturation.toFixed(2)}`);

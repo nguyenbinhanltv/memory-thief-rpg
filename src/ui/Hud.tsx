@@ -5,6 +5,7 @@ import type { MemoryState } from "../game/engine/MemoryEngine";
 import type { BurnPreview } from "../game/narrative/consequences";
 import type { UiState, Voice } from "../game/UiBridge";
 import { AllegianceBadge } from "./DialogueBox";
+import { press } from "./press";
 
 export function StatusPanel({ state }: { state: UiState }) {
   const { npc, speaker, objective } = state;
@@ -95,6 +96,32 @@ export function ParryCue({ lesson }: { lesson: boolean }) {
       <kbd>K</kbd> {t("Đỡ!")}
       {lesson && <small>{t("Bấm khi lưỡi đao vừa lóe")}</small>}
     </p>
+  );
+}
+
+/** He asks for a name. Both answers are dim at first: a key that was already being mashed is no answer. */
+export function PleaPrompt({ game }: { game: Game }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => game.ui.onHud((frame) => ref.current?.style.setProperty("--left", frame.extract.toFixed(3))), [game]);
+  return (
+    <div className="cue extract plea" role="status" ref={ref}>
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <circle cx="32" cy="32" r="28" className="track" />
+        <circle cx="32" cy="32" r="28" className="time" pathLength="1" />
+      </svg>
+      <ul>
+        <li>
+          <button type="button" tabIndex={-1} {...press(() => game.command("extract"))}>
+            <kbd>E</kbd> {t("Trao “Tên Sư Phụ” cho nó")}
+          </button>
+        </li>
+        <li>
+          <button type="button" tabIndex={-1} {...press(() => game.command("attack"))}>
+            <kbd>J</kbd> {t("Không. Kết thúc cho nó")}
+          </button>
+        </li>
+      </ul>
+    </div>
   );
 }
 

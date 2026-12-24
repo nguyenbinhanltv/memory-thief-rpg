@@ -5,7 +5,7 @@ import type { Allegiance } from "../types";
 import { carriedWords } from "./lastWords";
 import { t, tr } from "../../i18n";
 
-export type EndingId = "remembered" | "known" | "no-self" | "thief" | "fragment";
+export type EndingId = "given" | "remembered" | "known" | "no-self" | "thief" | "fragment";
 
 export interface Ending {
   id: EndingId;
@@ -39,6 +39,12 @@ export const ENDINGS: Record<EndingId, Ending> = {
     subtitle: "Memory Thief",
     text: "Ngươi nhớ người. Người không còn nhớ ngươi. Suốt đường xuống núi, ngươi kể lại từng chuyện cho chính người đã dạy ngươi, và lần nào người cũng cười như mới nghe lần đầu.",
   },
+  given: {
+    id: "given",
+    title: "Nhường Tên",
+    subtitle: "The Name Given Away",
+    text: "Tuyết Hành gọi được tên người. Ngươi thì không. Ba người cùng xuống núi, và suốt đường ngươi cứ hỏi nhỏ hắn: ông lão cầm đèn kia tên là gì?",
+  },
   fragment: {
     id: "fragment",
     title: "Kẻ Mảnh Vỡ",
@@ -50,10 +56,11 @@ export const ENDINGS: Record<EndingId, Ending> = {
 /**
  * Both Bond memories kept: Remembered Self. Every World and Bond memory burned: No-Self.
  * A Bond taken back out of the Mentor's own head: Memory Thief. Its mirror, when he knew the ronin and
- * the sword was lowered (`known`): Someone Remembers. Anything between is a partial
+ * the sword was lowered (`known`): Someone Remembers. The name handed to the other pupil: The Name Given Away. Anything between is a partial
  * ending, because the rules allow burning only some of them.
  */
 export function decideEnding(memory: MemoryEngine, known = false): EndingId {
+  if (known && memory.gave) return "given";
   if (memory.cards().some((c) => c.domain === "Bond" && c.origin === "stolen" && c.decay !== "Voided")) return "thief";
   if (known) return "known";
   if (memory.bondStrength("name") > 0 && memory.bondStrength("oath") > 0) return "remembered";

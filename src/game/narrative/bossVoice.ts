@@ -1,6 +1,6 @@
 import type { SkillId } from "../types";
 
-export type BossMoment = "swallow" | "torn" | "burned" | "called" | "read" | "cut" | "dying";
+export type BossMoment = "swallow" | "torn" | "burned" | "called" | "read" | "cut" | "begs" | "given" | "dying";
 
 export interface BossFacts {
   /** The skill in the memory he has just taken. */
@@ -12,6 +12,10 @@ export interface BossFacts {
   answered?: boolean;
   /** How often he has read his own name, this time included. */
   reading?: number;
+  /** How whole the name was that he got, 0..1. */
+  kept?: number;
+  /** He asked for a name and was cut down for it. */
+  refused?: boolean;
 }
 
 /** He was a pupil once, so every memory he eats tastes of something. */
@@ -43,7 +47,12 @@ export function bossSays(moment: BossMoment, facts: BossFacts = {}): string {
       return READINGS[Math.min(facts.reading ?? 1, READINGS.length) - 1]!;
     case "cut":
       return "Ta đang đọc dở...";
+    case "begs":
+      return "Đừng... Cho ta một cái tên. Một cái thôi.";
+    case "given":
+      return (facts.kept ?? 1) > 0.5 ? "Vô Trần... Sư phụ. Con về trễ." : "Vô... Vô gì? Thôi. Chừng ấy cũng đủ ấm.";
     case "dying":
+      if (facts.refused) return "Ừ. Giữ lấy. Đừng làm như ta.";
       if (facts.mentorDown) return "Sư phụ đâu?";
       if (facts.answered) return "Người nói... cả hai đứa.";
       if ((facts.worldLost ?? 0) >= 2) return "Trắng quá... Tuyết rơi rồi à?";

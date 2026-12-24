@@ -150,6 +150,15 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 .extract kbd { position: absolute; top: 23px; font-size: 24px; border: 0; }
 .extract p { padding: 0.15rem 0.7rem; background: var(--panel); border-radius: 3px; font-weight: 600; white-space: nowrap; }
 .extract[data-empty] { opacity: 0.75; }
+.plea { gap: 0.5rem; }
+.plea svg { width: 54px; }
+.plea .time { stroke: var(--lamp); }
+/* As long as he is deaf to a mashed key. */
+.plea ul { display: grid; gap: 0.35rem; padding: 0; list-style: none; animation: plea-in 0.4s 1.8s both; }
+.plea button { width: 100%; padding: 0.35rem 0.9rem; font-weight: 600; text-align: left; white-space: nowrap; background: var(--panel); }
+.plea kbd { position: static; margin-right: 0.35rem; font-size: 14px; border: 1px solid var(--line); }
+@keyframes plea-in { from { opacity: 0.3; } }
+
 
 .toast {
   pointer-events: none;
@@ -318,6 +327,13 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 .card[data-decay="Voided"] .card-name { text-decoration: line-through; }
 .card[data-decay="Voided"] .decay { translate: 0 -76px; }
 .card[data-small][data-decay="Voided"] .decay { translate: 0 -62px; }
+/* Given away: nothing burned. An empty frame, and somebody else has what was in it. */
+.card[data-given][data-decay="Voided"] { background: rgb(15 17 16 / 0.7); border: 1px dotted var(--lamp); clip-path: none; }
+.card[data-given][data-decay="Voided"]::before { content: none; }
+.card[data-given][data-decay="Voided"] .card-name { text-decoration: none; opacity: 0.55; }
+.card[data-given][data-decay="Voided"] .decay { translate: none; color: var(--lamp); }
+:is(.carried, .remains) [data-given][data-decay] :is(strong, span) { text-decoration: none; }
+:is(.carried, .remains) [data-given][data-decay] small { color: var(--lamp); }
 @keyframes burn {
   0% { clip-path: polygon(0 0, 100% 0, 100% 100%, 93% 100%, 88% 100%, 79% 100%, 70% 100%, 61% 100%, 52% 100%, 43% 100%, 34% 100%, 24% 100%, 15% 100%, 8% 100%, 0 100%); background: var(--lamp); }
   35% { background: var(--seal-deep); }

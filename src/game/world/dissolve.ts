@@ -1,14 +1,16 @@
 import { MathUtils } from "three";
 import type { EnemyAI } from "../combat/EnemyAI";
 import { RECITE } from "../combat/moves";
+import { SCAR } from "../vfx/inkMaterial";
 
-/** How far the halved boss is burned away while he still stands. */
-const SCAR = 0.12;
 const WRITE_IN = 1.25;
 /** Seconds in which he is back after he has melted away. */
 const RETURN = 0.35;
 
 export const deathTime = (enemy: EnemyAI): number => (enemy.def.kind === "boss" ? 3.4 : 1.6);
+
+/** How much of him has closed since he was given a name, 0..1. */
+export const mended = (enemy: EnemyAI): number => (enemy.state === "pupil" ? MathUtils.smoothstep(enemy.time, 0.5, 3.2) : 0);
 
 /** How much of an enemy is missing, and how strongly he glows. `null`: whole and ordinary. */
 export function dissolve(enemy: EnemyAI): { body: number; glow: number } | null {
@@ -16,6 +18,11 @@ export function dissolve(enemy: EnemyAI): { body: number; glow: number } | null 
     // Eyes and mouth first, then the body around them.
     const body = MathUtils.clamp(1 - enemy.time / WRITE_IN, 0, 1);
     return { body, glow: MathUtils.clamp((1 - body) * 5, 0, 1) };
+  }
+  if (enemy.state === "pupil") {
+    // Somebody said his name: what was burned closes again, slowly.
+    const mend = mended(enemy);
+    return { body: SCAR * (1 - mend), glow: 1.45 };
   }
   const from = enemy.enraged ? SCAR : 0;
   const light = enemy.enraged ? 1.45 : 1;

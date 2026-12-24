@@ -21,6 +21,8 @@ export interface UiState {
   line: SpokenLine | null;
   purge: { cause: string; options: BurnPreview[] } | null;
   extract: { key: number; label: string; available: boolean } | null;
+  /** The boss is asking for a name. */
+  plea: { key: number } | null;
   /** `lesson` marks the first call ever, which also explains itself. */
   parryCue: { key: number; lesson: boolean } | null;
   /** `F` is held: the price of burning each active card, before it is paid. */

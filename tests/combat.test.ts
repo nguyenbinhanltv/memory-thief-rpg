@@ -1,14 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 import { BLAZE, INNER_FIRE } from "../src/game/combat/CombatSystem";
 import { EXTRACT_WINDOW } from "../src/game/combat/EnemyAI";
-import { inShape, PARRY_LEAD, RECITE, STOLEN_CARDS } from "../src/game/combat/moves";
+import { inShape, PARRY_LEAD, PLEA, RECITE, STOLEN_CARDS } from "../src/game/combat/moves";
 import { CameraRig } from "../src/game/engine/CameraRig";
 import { Emitter } from "../src/game/engine/Emitter";
 import { EULOGY } from "../src/game/engine/Encounter";
 import { FIXED_STEP, GameLoop } from "../src/game/engine/GameLoop";
+import { bossSays } from "../src/game/narrative/bossVoice";
 import { previewBurn } from "../src/game/narrative/consequences";
 import { endingText } from "../src/game/narrative/endings";
 import { carriedWords, lastWords } from "../src/game/narrative/lastWords";
+import { recall } from "../src/game/narrative/recall";
 import { deathTime, dissolve } from "../src/game/world/dissolve";
 import { createRun, play } from "./helpers";
 
@@ -364,7 +366,8 @@ describe("The boss's second half", () => {
     enemy.hp = 1;
     combat.player.stand(1);
     combat.player.press("attack");
-    until({ combat, enemy, memory, npc } as ReturnType<typeof duel>, () => !enemy.alive);
+    // On his knees he has already given everything back.
+    until({ combat, enemy, memory, npc } as ReturnType<typeof duel>, () => enemy.state === "begging");
     expect(back.mock.calls[0]![0].torn).toBe(false);
     expect(combat.swallowed).toEqual([]);
   });
@@ -1063,11 +1066,158 @@ describe("Lethal damage", () => {
   });
 });
 
+describe("A name for the one who eats them", () => {
+  /** The boss on his knees, with the master on the ronin's side. */
+  function knees(prepare: (run: ReturnType<typeof duel>) => void = () => {}) {
+    const run = duel("boss");
+    prepare(run);
+    run.encounter.boss = run.enemy;
+    run.encounter.stage = "boss";
+    run.enemy.hp = 20;
+    run.combat.useSlot(0);
+    until(run, () => run.enemy.state === "begging", 1);
+    return run;
+  }
+  const wait = ({ combat, encounter }: ReturnType<typeof duel>, seconds: number) => {
+    for (let t = 0; t < seconds; t += FIXED_STEP) combat.update(FIXED_STEP, still), encounter.update(FIXED_STEP);
+  };
+
+  /** Forty fights of one answer. */
+  function answers(bot: Partial<Parameters<typeof play>[1]>, prepare: string[] = []) {
+    const sum = { begged: 0, given: 0, remembered: 0, ended: 0, soonest: Infinity, latest: 0 };
+    const said: Record<string, number> = {};
+    for (let seed = 1; seed <= 40; seed++) {
+      const run = play(seed, { parry: 0.4, extract: true, ...bot }, 600, ({ combat, memory }) => {
+        for (const id of prepare) memory.purge(id);
+        let asked = 0;
+        combat.events.on("begging", () => (sum.begged += 1));
+        combat.events.on("enemyHit", ({ enemy, killed }) => {
+          if (killed && enemy.def.kind === "boss") [sum.soonest, sum.latest] = [Math.min(sum.soonest, asked), Math.max(sum.latest, asked)];
+        });
+        const { update } = combat;
+        combat.update = (dt, intent) => {
+          if (combat.plea) asked = combat.plea.time + dt;
+          update.call(combat, dt, intent);
+        };
+      });
+      sum.ended += run.summary ? 1 : 0;
+      if (run.summary?.ending === "given") sum.given += 1;
+      if (run.summary?.ending === "remembered") sum.remembered += 1;
+      said[String(run.combat.answer)] = (said[String(run.combat.answer)] ?? 0) + 1;
+    }
+    return { ...sum, said };
+  }
+
+  // With 40 % parries some of them have burned the master's name or their oath on the way.
+  const loyal = { burn: (ids: string[]) => ids.find((id) => id !== "ten-su-phu" && id !== "loi-the") ?? ids[0]! };
+
+  it("is asked for in every fight that is won beside the master, and every answer ends the story", () => {
+    const give = answers({ ...loyal, plea: "give" });
+    expect(give).toMatchObject({ begged: 40, given: 40, ended: 40, said: { given: 40 } });
+    const mash = answers(loyal);
+    expect(mash).toMatchObject({ begged: 40, given: 0, remembered: 40, ended: 40, said: { refused: 40 } });
+    // Nobody can cut him down by going on with what he was doing.
+    expect(mash.soonest).toBeGreaterThanOrEqual(PLEA.deaf);
+    const silent = answers({ ...loyal, plea: "wait" });
+    expect(silent).toMatchObject({ begged: 40, given: 0, remembered: 40, ended: 40, said: { waited: 40 } });
+    expect(silent.soonest).toBeGreaterThanOrEqual(PLEA.time);
+    expect(silent.latest).toBeLessThan(PLEA.time + 0.1);
+  });
+
+  it("is not asked for when there is none to give", () => {
+    // Without a hand held out the sword is never lowered, so nobody becomes an ally again on the way.
+    for (const burned of [["ten-su-phu"], ["loi-the"]]) {
+      const run = answers({ ...loyal, extract: false }, burned);
+      expect(run, burned.join()).toMatchObject({ begged: 0, given: 0, ended: 40 });
+    }
+  });
+
+  it("costs nothing but the name", () => {
+    const run = knees(({ memory }) => memory.togglePin("ten-su-phu"));
+    const { combat, encounter, enemy, memory, npc } = run;
+    expect(memory.state.anchors).toBe(0);
+    // A mashed key is no answer.
+    expect(combat.tryExtract()).toBe(false);
+    expect(enemy.state).toBe("begging");
+    wait(run, PLEA.deaf + 0.1);
+    expect(combat.tryExtract()).toBe(true);
+    expect(enemy).toMatchObject({ state: "pupil", alive: false });
+    expect(memory.find("ten-su-phu")).toMatchObject({ decay: "Voided", given: true, pinned: false });
+    expect(memory.find("loi-the")!.decay).toBe("Intact");
+    expect(memory.state).toMatchObject({ purges: 0, anchors: 1 });
+    expect(memory.lostBond()).toBeNull();
+    expect(recall(memory.find("ten-su-phu")!)).toContain("Có người khác");
+    expect(npc.speaker).toBe("Người cầm đèn");
+    // The master saw who gave it. Whatever burns now, he does not turn.
+    memory.purge("loi-the");
+    expect(npc.state.allegiance).toBe("Ally");
+    expect(encounter.hushed).toBe(false);
+    const said: string[] = [];
+    npc.events.on("line", (line) => said.push(line.id));
+    wait(run, PLEA.welcome + 0.1);
+    expect(said).toContain("given-ally");
+    npc.talk();
+    expect(said.at(-1)).toBe("given-talk");
+    npc.choose("who");
+    expect(said.at(-1)).toBe("given-who");
+  });
+
+  it("is still asked for after a purge has thrown everybody back, and does not hear a lamp", () => {
+    const run = knees();
+    const { combat, enemy } = run;
+    combat.recover();
+    enemy.falter();
+    enemy.interrupt(0, 5);
+    expect(enemy.state).toBe("begging");
+    wait(run, PLEA.deaf + 0.2);
+    combat.useSlot(3);
+    wait(run, 1);
+    expect(enemy.state).toBe("begging");
+  });
+
+  it("ends when the name burns before his eyes", () => {
+    const run = knees();
+    const { combat, enemy, memory, npc } = run;
+    const said: string[] = [];
+    npc.events.on("line", (line) => said.push(line.id));
+    memory.purge("ten-su-phu", true);
+    expect(enemy.state).toBe("dead");
+    expect(combat.answer).toBe("burned");
+    // Nobody talks over him. The master forgets afterwards.
+    expect(said).toEqual([]);
+    wait(run, EULOGY + 0.3);
+    expect(said[0]).toBe("turn-stranger-name");
+  });
+
+  it("is spoken by the whole name, or by what is left of it", () => {
+    expect(bossSays("given", { kept: 1 })).toContain("Vô Trần");
+    expect(bossSays("given", { kept: 0.33 })).toContain("Vô gì");
+    expect(bossSays("dying", { refused: true })).toContain("Giữ lấy");
+    const after = (answer: "refused" | "waited") => {
+      const run = knees();
+      const said: string[] = [];
+      run.npc.events.on("line", (line) => said.push(line.id));
+      wait(run, answer === "waited" ? PLEA.time + 0.1 : PLEA.deaf + 0.1);
+      if (answer === "refused") {
+        Object.assign(run.combat.player.pos, { x: run.enemy.pos.x, z: run.enemy.pos.z + 1.9 });
+        run.combat.player.press("attack");
+        until(run, () => !run.enemy.alive, 2);
+      }
+      wait(run, EULOGY + 0.3);
+      return said.at(-1);
+    };
+    expect(after("refused")).toBe("down-refused");
+    expect(after("waited")).toBe("down-waited");
+  });
+});
+
 describe("The last blow from inside", () => {
   it("leaves the dead man the floor", () => {
     for (const id of ["nhat-thiem", "ten-su-phu"]) {
       const run = createRun();
       const { combat, encounter, memory, npc } = run;
+      // A Stranger has no name to give: nobody is asked for one.
+      if (id === "nhat-thiem") memory.purge("loi-the");
       encounter.startBoss();
       const boss = encounter.boss!;
       boss.state = "approach";
@@ -1077,9 +1227,9 @@ describe("The last blow from inside", () => {
       boss.hit(boss.hp - 100, 0, 0);
       combat.swallowed.push(id);
       memory.purge(id, true);
-      expect(log.filter((entry) => entry !== "boss-ally"), id).toEqual(["dies"]);
+      expect(log.filter((entry) => !entry.startsWith("boss-")), id).toEqual(["dies"]);
       for (let t = 0; t < EULOGY + 0.2; t += FIXED_STEP) encounter.update(FIXED_STEP);
-      expect(log.at(-1), id).toBe(id === "nhat-thiem" ? "purge-willing" : "turn-stranger-name");
+      expect(log.at(-1), id).toMatch(id === "nhat-thiem" ? /^(purge|down)-stranger/ : /^turn-stranger-name$/);
     }
   });
 });

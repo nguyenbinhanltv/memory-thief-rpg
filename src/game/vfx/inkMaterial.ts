@@ -29,8 +29,13 @@ float ink_blocks(vec3 at, vec3 goal) {
 `;
 const CUTAWAY_TEST = "if (vInkWorld.y > 0.12 && (max(ink_blocks(vInkWorld, uSeeA), ink_blocks(vInkWorld, uSeeB)) > 0.5 || distance(vInkWorld, cameraPosition) < 1.6 + 0.6 * ink_noise(vInkWorld.xy * 3.1))) discard;";
 
+/** How far the halved boss is burned away while he still stands, and where the seams run once he is whole again. */
+export const SCAR = 0.12;
+
 export interface InkUniforms {
   uErode: { value: number };
+  /** 0..1: burned places that have closed again, with gold in the seams. */
+  uMend: { value: number };
   uFlash: { value: number };
   uFlashColor: { value: Color };
   /** Radius of the hole a theft has left, in metres, its middle, and the way it goes through the body. */
@@ -83,12 +88,13 @@ export class InkMaterials {
   surface(kind: Surface, body?: InkUniforms): InkMaterial {
     const uniforms: InkUniforms = {
       uErode: { value: 0 },
+      uMend: { value: 0 },
       uFlash: { value: 0 },
       uFlashColor: { value: new Color("#ffffff") },
       uTorn: { value: 0 },
       uTornAt: { value: new Vector3() },
       uTornDir: { value: new Vector3(0, 0, 1) },
-      ...(body && { uErode: body.uErode, uFlash: body.uFlash, uFlashColor: body.uFlashColor }),
+      ...(body && { uErode: body.uErode, uMend: body.uMend, uFlash: body.uFlash, uFlashColor: body.uFlashColor }),
     };
     const material = new MeshToonMaterial({
       vertexColors: true,
@@ -119,7 +125,7 @@ export class InkMaterials {
         .replace(
           "#include <common>",
           /* glsl */ `#include <common>
-          uniform float uErode, uFlash, uInk, uTime, uTorn;
+          uniform float uErode, uMend, uFlash, uInk, uTime, uTorn;
           uniform vec3 uFlashColor, uRim, uTornAt, uTornDir;
           varying vec3 vInkWorld;
           varying vec3 vInkLocal;
@@ -144,7 +150,15 @@ export class InkMaterials {
             float inkChar = smoothstep(line + 0.20, line + 0.045, eaten) * smoothstep(0.0, 0.08, uErode);
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.011, 0.012), inkChar * 0.9);
           }
+          float inkSeam = 0.0;
           #if !defined(INK_SCENERY) && !defined(INK_FOLIAGE)
+          if (uMend > 0.0) {
+            // What had burned away has closed again. Like a mended bowl: the break stays, and it is the brightest part.
+            float scar = ink_eaten(vInkLocal) - ink_line(${SCAR.toFixed(2)});
+            float vein = ink_noise(vInkLocal.xy * 31.0 + vInkLocal.z * 17.0);
+            inkSeam = uMend * smoothstep(0.020 + 0.012 * vein, 0.004, abs(scar));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.36, 0.09), inkSeam);
+          }
           if (uTorn > 0.0) {
             // Somebody took a memory out of here. The hole goes right through, and its edge never stops smouldering.
             vec3 to = vInkWorld - uTornAt;
@@ -194,6 +208,7 @@ export class InkMaterials {
           outgoingLight = mix(outgoingLight, uFlashColor, uFlash * 0.9 * hot * hot);
           outgoingLight += uFlashColor * uFlash * smoothstep(0.72, 0.96, grazing) * 1.4;
           outgoingLight += vec3(2.3, 0.50, 0.09) * inkEmber * (1.0 - 0.6 * uInk);
+          outgoingLight += vec3(1.25, 0.62, 0.16) * inkSeam * (0.75 + 0.25 * sin(uTime * 1.7 + vInkLocal.y * 5.0));
           #include <opaque_fragment>`,
         );
     };

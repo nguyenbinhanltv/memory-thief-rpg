@@ -7,7 +7,7 @@ import { DialogueBox } from "./DialogueBox";
 import { EndingScreen, FailureScreen, LoadingScreen, PauseMenu, TitleScreen } from "./Screens";
 import { RotateScreen, TouchControls } from "./TouchControls";
 import { useMedia } from "./useMedia";
-import { BurnPrices, ExtractPrompt, FoeName, ParryCue, StatusPanel, Toast, TopBar } from "./Hud";
+import { BurnPrices, ExtractPrompt, FoeName, ParryCue, PleaPrompt, StatusPanel, Toast, TopBar } from "./Hud";
 import { MemoryDeck } from "./MemoryDeck";
 import { MemoryLog } from "./MemoryLog";
 import { PerfOverlay } from "./PerfOverlay";
@@ -92,6 +92,7 @@ function PlayHud({ game, state, touch, hidden, covered }: PlayHudProps) {
       <TopBar game={game} muted={state.sound.muted} />
       {state.parryCue !== null && !state.extract && <ParryCue key={state.parryCue.key} lesson={state.parryCue.lesson} />}
       {state.extract && <ExtractPrompt key={state.extract.key} game={game} extract={state.extract} />}
+      {state.plea && <PleaPrompt key={state.plea.key} game={game} />}
       {state.voice && <Toast key={state.voice.key} text={state.voice.text} voice={state.voice.who} />}
       <div className="lower">
         {state.canTalk && state.line?.mode !== "talk" && (

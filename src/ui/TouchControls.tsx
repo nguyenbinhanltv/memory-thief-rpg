@@ -67,7 +67,9 @@ export function TouchControls({ game, state }: { game: Game; state: UiState }) {
       <div className="pads" ref={pads}>
         {state.blade.count > 1 && <Pad name="blade" label="Kiếm" run={() => game.command("blade")} />}
         <Pad name="burn" label="Tự đốt" run={() => game.holdBurn(!arming)} pressed={arming} />
-        {state.extract?.available ? (
+        {state.plea ? (
+          <Pad name="steal" label="Trao tên" run={() => game.command("extract")} lit />
+        ) : state.extract?.available ? (
           <Pad name="steal" label="Đoạt đòn" run={() => game.command("extract")} lit>
             <svg className="ring" viewBox="0 0 64 64" aria-hidden="true">
               <circle cx="32" cy="32" r="28" className="track" />

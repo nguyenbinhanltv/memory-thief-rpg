@@ -14,7 +14,10 @@ export type EnemyState =
   | "fading"
   | "recite"
   | "dead"
-  | "left";
+  | "left"
+  /** The boss on his knees, and after somebody gave him a name. */
+  | "begging"
+  | "pupil";
 
 export interface AIContext {
   target: Vec2;
@@ -98,7 +101,7 @@ export class EnemyAI {
   }
 
   get alive(): boolean {
-    return this.state !== "dead" && this.state !== "left";
+    return this.state !== "dead" && this.state !== "left" && this.state !== "pupil";
   }
 
   /** Half his name was gone at some point. Reading gives strength back, but not that. */
@@ -151,7 +154,7 @@ export class EnemyAI {
     }
     this.pace = ctx.pace;
     this.chew = Math.max(0, this.chew - dt);
-    const step = dt * (this.state === "stagger" ? 1 : ctx.pace);
+    const step = dt * (this.state === "stagger" || this.state === "begging" ? 1 : ctx.pace);
     this.time += step;
     this.poise = Math.max(0, this.poise - step);
     for (const [id, left] of this.cooldowns) this.cooldowns.set(id, left - step);
@@ -228,6 +231,9 @@ export class EnemyAI {
       case "stagger":
         if (this.time >= EXTRACT_WINDOW) this.rest(ctx.random);
         break;
+      case "begging":
+        this.turn(facing, step, 3);
+        break;
       case "hurt":
         if (this.time >= this.hurtFor) this.rest(ctx.random);
         break;
@@ -286,9 +292,22 @@ export class EnemyAI {
 
   /** Something stops him dead: open to blows, but nobody parried, so there is nothing to take. */
   falter(): void {
-    if (!this.alive || this.state === "spawn" || this.state === "stagger" || this.state === "fading") return;
+    if (!this.alive || this.state === "spawn" || this.state === "stagger" || this.state === "fading" || this.state === "begging") return;
     this.move = null;
     this.enter("stagger");
+  }
+
+  /** At his last letter he would rather have one name than live. */
+  beg(): void {
+    this.hp = 1;
+    this.move = null;
+    this.knockX = this.knockZ = 0;
+    this.enter("begging");
+  }
+
+  /** Somebody gave him one. He is nobody's enemy any more. */
+  receive(): void {
+    this.enter("pupil");
   }
 
   /** Walk out of the fight without dying. */
@@ -299,7 +318,7 @@ export class EnemyAI {
 
   /** Mercy after a purge: drop the attack and step back. */
   interrupt(fromYaw: number, knock: number): void {
-    if (!this.alive || this.state === "spawn" || this.state === "fading") return;
+    if (!this.alive || this.state === "spawn" || this.state === "fading" || this.state === "begging") return;
     if (this.state === "recite") return this.cutOff();
     // An open extract window survives being thrown around.
     if (this.state === "stagger") return this.push(fromYaw, knock);

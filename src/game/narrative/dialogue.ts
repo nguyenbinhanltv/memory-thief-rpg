@@ -1,4 +1,5 @@
 import type { Allegiance, BondKind, Domain } from "../types";
+import type { PleaAnswer } from "../combat/CombatSystem";
 import type { EndingId } from "./endings";
 
 export type Trigger =
@@ -18,6 +19,8 @@ export type Trigger =
   | "borrowed"
   | "pin"
   | "recite"
+  | "plea"
+  | "given"
   | "known"
   | "echo"
   | "bossHalf"
@@ -61,6 +64,8 @@ export interface LineCondition {
   willing?: [number, number];
   /** The ronin held this Bond over the fire for a while, and then burned something else. */
   weighed?: BondKind;
+  /** How the boss's question for a name was answered. */
+  plea?: PleaAnswer;
 }
 
 export interface Choice {
@@ -109,6 +114,7 @@ export const DIALOGUE: DialogueLine[] = [
   { id: "pin-hollow", trigger: "pin", when: { hollow: true }, priority: 3, text: "Cái gì mà quý thế?" },
 
   // Something of the last run is still in the air
+  { id: "start-given", trigger: "start", when: { last: "given" }, priority: 5, text: "Con về rồi. Đêm qua ta mơ có người gọi tên ta, giọng không phải của con. Lại đây, trước khi chúng kéo tới." },
   { id: "start-remembered", trigger: "start", when: { last: "remembered" }, priority: 5, text: "Con về rồi. Lần này con nhớ cả đường. Hoàng hôn vẫn còn màu cũ. Lại đây, trước khi chúng kéo tới." },
   { id: "start-known", trigger: "start", when: { last: "known" }, priority: 5, text: "Con về rồi. Ta nhớ cả phần con, không nặng lắm đâu. Lại đây, trước khi chúng kéo tới." },
   { id: "start-no-self", trigger: "start", when: { last: "no-self" }, priority: 5, text: "Ai đấy? À. Con đây mà. Ta cứ ngỡ chỗ này để trống lâu rồi. Lại đây, trước khi chúng kéo tới." },
@@ -205,6 +211,23 @@ export const DIALOGUE: DialogueLine[] = [
     choices: [LEAVE],
   },
   { id: "after-white", trigger: "talk", when: { allegiance: "Ally", bossDown: true, worldLost: [3, 9] }, priority: 10, text: "Đi thôi, con.", choices: [LEAVE] },
+
+  // His first pupil asks for a name, and gets one or not
+  { id: "plea-ally", trigger: "plea", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Nó xin con đấy. Cho hay không, ta không trách." },
+  { id: "plea-ally-dark", trigger: "plea", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 2, text: "Nó xin đấy." },
+  { id: "given-ally", trigger: "given", when: { worldLost: [0, 1] }, priority: 2, text: "Tuyết Hành đấy à. Vào đây cho ấm." },
+  { id: "given-dark", trigger: "given", when: { worldLost: [2, 9] }, priority: 2, text: "Tuyết Hành đấy à." },
+  {
+    id: "given-talk",
+    trigger: "talk",
+    when: { bossDown: true, plea: "given" },
+    priority: 14,
+    text: "Nó nhớ ra ta rồi, còn con thì quên. Ta có hai đứa học trò, mà chưa lúc nào đủ cả hai.",
+    choices: [{ id: "who", label: "Con từng biết người à?", goto: "given-who" }, LEAVE],
+  },
+  { id: "given-who", trigger: null, text: "Biết. Con gọi tên ta nghe hay lắm. Thôi, để nó gọi thay một lúc.", choices: [LEAVE] },
+  { id: "down-refused", trigger: "bossDown", when: { allegiance: "Ally", plea: "refused", worldLost: [0, 1] }, priority: 9, text: "Con giữ tên ta lại. Không sao. Ngày trước nó xin ở lại, ta cũng không cho." },
+  { id: "down-waited", trigger: "bossDown", when: { allegiance: "Ally", plea: "waited", worldLost: [0, 1] }, priority: 9, text: "Con chỉ đứng đợi, và nó tự nhớ ra. Ta chưa từng nghĩ tới cách ấy." },
 
   // He asks about what burned. The ronin cannot know. Whoever holds the keys may still remember the card.
   {

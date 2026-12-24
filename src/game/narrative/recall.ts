@@ -20,7 +20,8 @@ const HIS: Record<string, string> = {
 export const FORGOTTEN = "Ngươi không còn nhớ đây là gì.";
 
 /** The sentence on a card, as far as whoever holds it still knows it. */
-export function recall(card: Pick<MemoryCard, "id" | "decay" | "origin" | "text">): string {
+export function recall(card: Pick<MemoryCard, "id" | "decay" | "origin" | "text" | "given">): string {
+  if (card.given) return "Có người khác đang giữ nó thay ngươi.";
   if (card.decay === "Voided") return FORGOTTEN;
   if (card.origin === "stolen") return HIS[card.id] ?? card.text;
   const left = LEFT[card.id];

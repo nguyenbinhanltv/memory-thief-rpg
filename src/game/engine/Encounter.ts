@@ -1,4 +1,5 @@
 import type { CombatSystem } from "../combat/CombatSystem";
+import { PLEA } from "../combat/moves";
 import type { EnemyAI } from "../combat/EnemyAI";
 import { decideEnding, endingText } from "../narrative/endings";
 import type { RunSummary } from "../narrative/endings";
@@ -54,6 +55,10 @@ export class Encounter {
   private eulogy = 0;
   /** He had something else to say first. His word for the dead is still to come. */
   private owed = false;
+  /** Seconds the boss has been asking for a name. */
+  private asked = 0;
+  /** Seconds until the master greets the pupil who has come back. */
+  private welcome = 0;
   /** Seconds until the late one of the pair arrives. */
   private straggler: number | null = null;
   /** The master has seen the boss use one of his lessons. */
@@ -86,6 +91,11 @@ export class Encounter {
     npc.events.on("engage", () => {
       if (!this.mentorFoe) this.mentorFoe = combat.spawn("mentor", this.mentorAt);
     });
+  }
+
+  /** The master is about to greet the other pupil. */
+  get welcoming(): boolean {
+    return this.welcome > 0;
   }
 
   get hushed(): boolean {
@@ -130,9 +140,22 @@ export class Encounter {
         break;
       }
       case "boss":
-        if (this.boss && !this.boss.alive) {
+        if (this.boss?.state === "begging") {
+          const before = this.asked;
+          this.asked += dt;
+          if (before < PLEA.master && this.asked >= PLEA.master) this.npc.bark("plea");
+        }
+        if (this.boss?.state === "pupil") {
+          // Nobody has died. There is nothing to be silent about.
           this.stage = "aftermath";
           this.rest = 0;
+          this.welcome = PLEA.welcome;
+          this.npc.setStage("aftermath");
+          this.events.emit("stage", this.stage);
+        } else if (this.boss && !this.boss.alive) {
+          this.stage = "aftermath";
+          this.rest = 0;
+          this.npc.plea = this.combat.answer;
           this.eulogy = EULOGY;
           this.npc.hushed = this.hushed;
           this.events.emit("stage", this.stage);
@@ -140,6 +163,7 @@ export class Encounter {
         break;
       case "aftermath":
         this.mentorDown();
+        if (this.welcome > 0 && (this.welcome -= dt) <= 0) this.npc.bark("given");
         if (this.eulogy > 0) {
           // Recognised, or emptied, in the meantime? Those words are worth more than any about the dead.
           const reunion = (this.npc.state.known || this.npc.state.hollow) && this.sinceLine < HEARD + 1;
@@ -201,6 +225,7 @@ export class Encounter {
     this.deal = deal;
     this.eulogy = 0;
     this.owed = false;
+    this.asked = this.welcome = 0;
     this.sinceLine = 99;
     this.straggler = null;
     this.lessonLost = false;

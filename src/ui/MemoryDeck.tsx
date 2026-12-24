@@ -1,11 +1,12 @@
 import { t, tr } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { Game } from "../game/Game";
+import { stateLabel } from "../game/engine/MemoryEngine";
 import type { MemoryCard, MemoryState } from "../game/engine/MemoryEngine";
 import { skillHint } from "../game/combat/moves";
 import { recall } from "../game/narrative/recall";
 import type { UiState } from "../game/UiBridge";
-import { DECAY_LABEL, DOMAIN_LABEL } from "../game/types";
+import { DOMAIN_LABEL } from "../game/types";
 import type { Allegiance } from "../game/types";
 import { AnchorIcon, Cracks, Glyph } from "./Glyph";
 import { press } from "./press";
@@ -107,9 +108,10 @@ function Filled({ card, hotkey, small, held, canPin, allegiance, onPin, onUse }:
   return (
     <li
       className="card"
-      data-burning={(burned && !cold) || undefined}
+      data-burning={(burned && !cold && !card.given) || undefined}
       data-domain={card.domain}
       data-decay={card.decay}
+      data-given={card.given}
       data-pinned={card.pinned || undefined}
       data-stolen={card.origin === "stolen" || undefined}
       data-small={small || undefined}
@@ -121,7 +123,7 @@ function Filled({ card, hotkey, small, held, canPin, allegiance, onPin, onUse }:
       <span className="domain">{t(DOMAIN_LABEL[card.domain])}</span>
       <Glyph id={card.id} />
       <span className="card-name">{t(card.name)}</span>
-      <span className="decay">{t(held ? "Bị nuốt" : burned || card.decay !== "Intact" ? DECAY_LABEL[card.decay] : "")}</span>
+      <span className="decay">{t(held ? "Bị nuốt" : burned || card.decay !== "Intact" ? stateLabel(card) : "")}</span>
       {card.decay === "Fractured" && <Cracks />}
       {onUse && skill && <button type="button" className="card-act" aria-label={tr`Dùng “${card.name}”`} {...press(onUse)} />}
       {!burned && (canPin || card.pinned) && (

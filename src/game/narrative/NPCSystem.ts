@@ -1,4 +1,5 @@
 import { Emitter } from "../engine/Emitter";
+import type { PleaAnswer } from "../combat/CombatSystem";
 import type { MemoryCard, MemoryEngine, PurgeEvent } from "../engine/MemoryEngine";
 import type { Allegiance, BondKind } from "../types";
 import { DIALOGUE } from "./dialogue";
@@ -92,6 +93,8 @@ export class NPCSystem {
   /** Somebody has just died with his name on his lips. What the master has to say about anything else can wait. */
   hushed = false;
   private held: Trigger | null = null;
+  /** What became of the boss's question for a name. */
+  plea: PleaAnswer | null = null;
   private talking: DialogueLine | null = null;
   private drawIn: number | null = null;
   private readonly unsubscribe: () => void;
@@ -242,6 +245,15 @@ export class NPCSystem {
     this.bark("known");
   }
 
+  /** The ronin has given his name to the other pupil. He saw it, and nothing that burns can turn him any more. */
+  receive(): void {
+    const from = this.current.allegiance;
+    this.drawIn = null;
+    this.plea = "given";
+    this.patch({ allegiance: "Ally", hints: false, buff: null, turning: null, engaged: false, known: true });
+    if (from !== "Ally") this.events.emit("allegiance", { from, to: "Ally" });
+  }
+
   /** What burning a card would do to the Mentor. Shown before the player confirms. */
   preview({ domain, origin }: Pick<MemoryCard, "domain" | "origin">): string[] {
     const { allegiance, hints, buff } = this.current;
@@ -280,6 +292,7 @@ export class NPCSystem {
     this.told = false;
     this.hushed = false;
     this.held = null;
+    this.plea = null;
     this.drawIn = null;
     this.talking = null;
     this.events.emit("change", this.current);
@@ -383,6 +396,7 @@ export class NPCSystem {
       (when.willing === undefined ||
         (this.lastPurge?.willing === true && this.willing >= when.willing[0] && this.willing <= when.willing[1])) &&
       (when.weighed === undefined || when.weighed === this.weighed) &&
+      (when.plea === undefined || when.plea === this.plea) &&
       (when.lessons === undefined || (this.lessons >= when.lessons[0] && this.lessons <= when.lessons[1])) &&
       (when.burnedCard === undefined || this.lastPurge?.card.id === when.burnedCard) &&
       (when.worldLost === undefined || (lost >= when.worldLost[0] && lost <= when.worldLost[1])) &&

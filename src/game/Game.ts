@@ -6,7 +6,7 @@ import { CombatSystem, RECLAIM_BELOW } from "./combat/CombatSystem";
 import type { DenyReason } from "./combat/CombatSystem";
 import { SPAWN_TIME } from "./combat/EnemyAI";
 import type { EnemyAI } from "./combat/EnemyAI";
-import { angleDelta, BLADES, ENEMIES, PARRY_LEAD, SKILLS, STOLEN_CARDS, SWALLOWED_MOVE } from "./combat/moves";
+import { angleDelta, BLADES, ENEMIES, PARRY_LEAD, PLEA, SKILLS, STOLEN_CARDS, SWALLOWED_MOVE } from "./combat/moves";
 import type { MoveId, SkillDef } from "./combat/moves";
 import { CameraRig } from "./engine/CameraRig";
 import { DisposalRegistry } from "./engine/DisposalRegistry";
@@ -55,6 +55,8 @@ const PURGE_DELAY = 0.65;
 /** As long as the voice animation in styles.css. */
 const VOICE_TIME = 4.2;
 /** A fall gives time to look at what goes: seconds, and the share of them before the fire. */
+/** What the bar says over somebody who was refused a name. */
+const NAMELESS = "Nó đi mà không có tên";
 /** The world while the ronin goes down. */
 const FALLING = 0.12;
 /** How much of a loss is shown while it is only a thought. The rest belongs to the fire. */
@@ -177,7 +179,7 @@ export class Game {
     this.npc = new NPCSystem(this.memory);
     this.ui = new UiBridge({
       phase: "loading", progress: 0, error: null, memory: this.memory.state, npc: this.npc.state, speaker: this.npc.speaker,
-      line: null, purge: null, extract: null, parryCue: null, swallowed: [], canTalk: false, foe: null, objective: "",
+      line: null, purge: null, extract: null, plea: null, parryCue: null, swallowed: [], canTalk: false, foe: null, objective: "",
       blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, voice: null, witness: false, logOpen: false, perfOpen: false, summary: null, sound: { volume: this.sound.volume, muted: this.sound.muted }, firstTime: false, frayed: false, arming: null,
     });
 
@@ -357,7 +359,7 @@ export class Game {
     if (phase === "title") this.rig.mode = "title";
     this.rig.update(0, 0, this.subject(), true);
     this.ui.set({
-      phase, line: null, purge: null, extract: null, parryCue: null, swallowed: [], canTalk: false, foe: null, toast: null, voice: null, witness: false, summary: null,
+      phase, line: null, purge: null, extract: null, plea: null, parryCue: null, swallowed: [], canTalk: false, foe: null, toast: null, voice: null, witness: false, summary: null,
       logOpen: false, speaker: this.npc.speaker, blade: this.bladeView(), objective: this.objective(),
     });
     if (phase === "playing") this.npc.bark("start");
@@ -401,7 +403,7 @@ export class Game {
         player.press(command);
         break;
       case "extract":
-        if (this.combat.extractState) this.combat.tryExtract();
+        if (this.combat.extractState || this.combat.plea) this.combat.tryExtract();
         else if (this.ui.get().canTalk) this.npc.talk();
         break;
       case "blade":
@@ -566,6 +568,15 @@ export class Game {
     return { x: at.x, y: at.y, eyes: this.mentor.eyes.open, lamp: this.mentor.lamp.color.getHexString() };
   }
 
+  /** The one who was given a name: where he is in the picture, and how far he has mended. For checks. */
+  get pupil() {
+    const boss = this.encounter?.boss;
+    const view = boss?.state === "pupil" ? this.enemyViews.get(boss) : undefined;
+    if (!boss || !view?.root.visible) return null;
+    const at = this.rig.look3d(boss.pos.x, 1.6, boss.pos.z);
+    return { x: at.x, y: at.y, mended: view.seams };
+  }
+
   /** What the last page shows, for checks. */
   get lastPage() {
     const lamp = this.last?.lamp;
@@ -601,7 +612,7 @@ export class Game {
     this.encounter.update(dt);
     for (const enemy of this.combat.enemies.filter((e) => !e.alive)) {
       const view = this.enemyViews.get(enemy);
-      if (view && enemy.time > view.deathTime) {
+      if (view && enemy.state !== "pupil" && enemy.time > view.deathTime) {
         view.dispose();
         this.enemyViews.delete(enemy);
         this.combat.enemies.splice(this.combat.enemies.indexOf(enemy), 1);
@@ -687,7 +698,8 @@ export class Game {
       lantern: memory.layerStrength("lantern"),
       name: memory.bondStrength("name"),
       // Whoever won is still standing there on the last page. The drums are not.
-      fight: phase === "title" || phase === "ended" || !foes.length ? 0 : foes.some((e) => e.def.kind !== "grunt") ? 2 : 1,
+      // Nor for a man on his knees.
+      fight: phase === "title" || phase === "ended" || !foes.length || combat.plea ? 0 : foes.some((e) => e.def.kind !== "grunt") ? 2 : 1,
       hush: this.encounter.hushed || this.last.empty,
       frayed: combat.frayed && phase === "playing",
       pace: phase === "purge" ? 0.1 : this.loop.timeScale,
@@ -922,6 +934,15 @@ export class Game {
       combat.settle();
       this.ronin.snap(player);
       for (const view of this.enemyViews.values()) view.root.visible = false;
+      const { boss } = encounter;
+      if (summary.ending === "given" && boss?.state === "pupil") {
+        // Three of them go down the mountain. He walks behind, where there was nobody for so long.
+        Object.assign(boss.pos, { x: player.pos.x - 0.35, z: player.pos.z - 3 });
+        Object.assign(boss.prev, boss.pos);
+        boss.yaw = boss.prevYaw = 0;
+        const view = this.enemyViews.get(boss);
+        if (view) view.root.visible = true;
+      }
       this.last.begin(summary, player.blade.id, player.pos, this.rig.calm);
       const firstTime = rememberEnding(summary.ending);
       this.autoMentor = false;
@@ -935,7 +956,7 @@ export class Game {
       // A cut. Gliding here from the south would turn the view upside down on the way.
       this.rig.update(0, 0, this.cameraSubject(), true);
       this.loop.paused = false;
-      ui.set({ phase: "ended", summary, firstTime, line: null, foe: null, extract: null, canTalk: false });
+      ui.set({ phase: "ended", summary, firstTime, line: null, foe: null, extract: null, plea: null, canTalk: false });
     });
 
     c.on("spawn", ({ enemy }) => {
@@ -999,7 +1020,7 @@ export class Game {
         this.sound.say(words, THROATS.soldier);
       }
       if (killed && enemy.def.kind === "boss") {
-        this.bossSays("dying", { mentorDown: npc.state.defeated, answered: this.bothCalled, worldLost: npc.worldLost });
+        this.bossSays("dying", { refused: combat.answer === "refused", mentorDown: npc.state.defeated, answered: this.bothCalled, worldLost: npc.worldLost });
       }
       if (killed) {
         vfx.spray(at, 60, enemy.def.kind === "boss" ? "spirit" : "cinnabar", 5, { homing: enemy.def.kind === "boss", size: 1.3 });
@@ -1117,6 +1138,25 @@ export class Game {
         // A fire in his belly has just made him say something better.
         if (this.voiceLeft < VOICE_TIME) this.bossSays("cut");
       }
+    });
+    c.on("begging", ({ enemy }) => {
+      // The blow is still in the air when he is already on his knees. Give the hand time to stop.
+      this.loop.hitStop(160);
+      this.loop.timeScale = 0.35;
+      this.slowLeft = 1.3;
+      this.rig.punch(0.5);
+      vfx.ring(this.point(enemy), 5, "spirit", 1.2);
+      ui.set({ extract: null, parryCue: null, toast: null });
+      this.bossSays("begs");
+    });
+    c.on("given", ({ enemy, kept }) => {
+      const at = this.point(enemy, enemy.def.height * 0.45);
+      this.rig.punch(0.4);
+      vfx.streak(this.chest, Math.atan2(at.x - this.chest.x, at.z - this.chest.z), at.distanceTo(this.chest), 0.7, "lamp", 0.8);
+      vfx.spray(at, 60, "lamp", 1.6, { size: 1.1, dir: new Vector3(0, 0.6, 0) });
+      vfx.ring(this.point(enemy), 6, "lamp", 1.4);
+      this.bossSays("given", { kept });
+      ui.set({ speaker: npc.speaker, objective: this.objective() });
     });
     c.on("startled", ({ enemy }) => {
       this.enemyViews.get(enemy)?.hitFlash("#ffb45e", 1, 2);
@@ -1304,12 +1344,12 @@ export class Game {
     this.speak(words, "boss");
     if (!aloud) return;
     // Called by the voice he once obeyed, and dying with his name back, he sounds like a man again.
-    this.sound.say(words, { ...THROATS.boss, range: moment === "called" || moment === "dying" ? 1 : 0 }, undefined, moment === "called" ? CALL : 0);
+    this.sound.say(words, { ...THROATS.boss, range: moment === "called" || moment === "dying" || moment === "given" ? 1 : moment === "begs" ? 0.5 : 0 }, undefined, moment === "called" ? CALL : 0);
   }
 
   private speak(words: string, who: Voice): void {
     this.voiceLeft = VOICE_TIME;
-    this.ui.set({ voice: { key: ++this.key, text: `“${words}”`, who } });
+    this.ui.set({ voice: { key: ++this.key, text: tr`“${words}”`, who } });
   }
 
   private toast(text: string): void {
@@ -1317,7 +1357,7 @@ export class Game {
   }
 
   private objective(): string {
-    return objectiveFor(this.encounter.stage, this.npc.state, this.talked, this.npc.speaker);
+    return objectiveFor(this.encounter.stage, this.npc.state, this.talked, this.npc.speaker, this.combat.plea !== null);
   }
 
   private bladeView() {
@@ -1332,7 +1372,7 @@ export class Game {
     const near = Math.hypot(at.x - combat.player.pos.x, at.z - combat.player.pos.z) < TALK_RANGE;
     const calm = !combat.enemies.some((e) => e.alive);
     // While the picture holds on him, his line must be heard: a second tap of `E` is not a question.
-    const canTalk = near && calm && this.beatLeft <= 0 && !encounter.hushed && !npc.inConversation && !npc.state.defeated && !encounter.mentorFoe?.alive && encounter.stage !== "ended";
+    const canTalk = near && calm && this.beatLeft <= 0 && !encounter.hushed && !encounter.welcoming && !npc.inConversation && !npc.state.defeated && !encounter.mentorFoe?.alive && encounter.stage !== "ended";
     const state = ui.get();
     if (state.canTalk !== canTalk) ui.set({ canTalk });
     if (state.extract) {
@@ -1342,7 +1382,26 @@ export class Game {
     }
     if (state.parryCue !== null && !combat.enemies.some((e) => e.state === "windup")) ui.set({ parryCue: null });
 
+    const pleading = combat.plea !== null;
+    if (pleading !== (state.plea !== null)) ui.set({ plea: pleading ? { key: ++this.key } : null, objective: this.objective() });
+
     const { boss } = encounter;
+    if (boss?.state === "pupil") {
+      // Somebody has said his name, and there it stands.
+      const greeted = !encounter.welcoming && encounter.stage === "aftermath";
+      const name = greeted ? TRUE_NAME : t(boss.def.name);
+      const erased = greeted ? 0 : name.replaceAll(" ", "").length;
+      const hint = greeted ? "Nó có tên rồi" : "Nó đang gọi tên Sư phụ";
+      if (state.foe?.name !== name || state.foe.hint !== hint) ui.set({ foe: { name, erased, hint } });
+      return;
+    }
+    if (boss?.state === "dead" && combat.answer === "refused") {
+      // Nobody gave him one, and he had no time to remember.
+      const name = t(boss.def.name);
+      if (boss.time >= deathTime(boss)) ui.set({ foe: null });
+      else if (state.foe?.hint !== NAMELESS) ui.set({ foe: { name, erased: name.replaceAll(" ", "").length, hint: NAMELESS } });
+      return;
+    }
     if (boss?.state === "dead" && boss.time < deathTime(boss)) {
       // The bar writes his real name while the stolen ones leave him.
       if (state.foe?.name !== TRUE_NAME) ui.set({ foe: { name: TRUE_NAME, erased: 0, hint: "Nó nhớ ra rồi" } });
@@ -1362,7 +1421,7 @@ export class Game {
       .map((id) => memory.find(id))
       .filter((card) => card?.skill && foe.borrowed.has(SWALLOWED_MOVE[card.skill]!))
       .map((card) => card!.name);
-    const hint = foe.state === "recite" ? "Nó đang đọc lại tên mình: chém trúng là cắt ngang" : using.length ? tr`Nó đang dùng ${using.map(t).join(t(" và "))} của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" && held ? tr`Đang ngậm ${held} ký ức của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" ? tr`Còn ${foe.fragments().length} đòn có thể đoạt` : combat.reclaimable(foe) ? "Đỡ đòn để đoạt lại ký ức về mình" : "Người từng dạy ngươi cầm kiếm";
+    const hint = foe.state === "begging" ? "Chỉ còn một chữ" : foe.state === "recite" ? "Nó đang đọc lại tên mình: chém trúng là cắt ngang" : using.length ? tr`Nó đang dùng ${using.map(t).join(t(" và "))} của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" && held ? tr`Đang ngậm ${held} ký ức của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" ? tr`Còn ${foe.fragments().length} đòn có thể đoạt` : combat.reclaimable(foe) ? "Đỡ đòn để đoạt lại ký ức về mình" : "Người từng dạy ngươi cầm kiếm";
     const reading = foe.state === "recite";
     if (state.foe?.name !== name || state.foe.erased !== erased || state.foe.hint !== hint || (state.foe.reading ?? false) !== reading) {
       ui.set({ foe: { name, erased, hint, reading } });
@@ -1381,7 +1440,7 @@ export class Game {
       ),
       denied: this.denied.left > 0 ? this.denied.index : -1,
       seconds: memory.state.active.map((card) => (card?.skill ? Math.ceil(combat.cooldowns.get(card.skill) ?? 0) : 0)),
-      extract: combat.extractState ? combat.extractState.left / 1.2 : 0,
+      extract: combat.extractState ? combat.extractState.left / 1.2 : combat.plea ? Math.max(0, 1 - combat.plea.time / PLEA.time) : 0,
     });
   }
 
