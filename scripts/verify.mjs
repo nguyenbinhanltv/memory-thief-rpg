@@ -1322,7 +1322,12 @@ try {
     m.restart();
     m.step(70);
   });
-  const board = { x: 640, y: 135, width: 160, height: 70 };
+  // The fifth letter alone: it is the first to fall, and nothing else moves there.
+  const [hx, hy] = await run(() => {
+    const at = window.__MEMORY_THIEF__.project(0.06, 4.09, -13.1);
+    return [((at.x + 1) / 2) * innerWidth, ((1 - at.y) / 2) * innerHeight];
+  });
+  const board = { x: Math.round(hx - 7), y: Math.round(hy - 11), width: 14, height: 22 };
   const crop = async () => (await page.screenshot({ clip: board })).toString("base64");
   const named0 = (await state()).plaque;
   const full = await crop();
@@ -1346,8 +1351,8 @@ try {
   const fallen0 = await difference(full, less);
   check(
     "a letter falls from the gate with every memory, and a thought only makes it smoulder",
-    named0 === "THANHVÂN" && named1 === "THANVÂN" && thought.plaque === "THANVÂN" && thought.smoulder > 0.3 && thought.smoulder < 0.5 && named2 === "THANVÂ" && fallen0 > 0.03,
-    `${named0} ${named1} ${named2}, ${(fallen0 * 100).toFixed(0)}% of the board, ${thought.smoulder.toFixed(2)}`,
+    named0 === "THANHVÂN" && named1 === "THANVÂN" && thought.plaque === "THANVÂN" && thought.smoulder > 0.3 && thought.smoulder < 0.5 && named2 === "THANVÂ" && fallen0 > 0.3,
+    `${named0} ${named1} ${named2}, ${(fallen0 * 100).toFixed(0)}% of the letter, ${thought.smoulder.toFixed(2)}`,
   );
 
   // The trees flower as long as somebody remembers.
@@ -1459,7 +1464,7 @@ try {
   const onCard = await page.locator('.card[data-card="ten-su-phu"]').evaluate((n) => [n.dataset.given, n.querySelector(".decay").textContent, getComputedStyle(n).clipPath, n.dataset.burning ?? ""].join("|"));
   check(
     "E hands the name over: nothing burns, and the ronin no longer knows it",
-    handed.enemies[0].state === "pupil" && handed.stage === "aftermath" && handed.purges === 0 && handed.deck.find((c) => c.id === "ten-su-phu").given && onCard === "true|Đã trao|none|" && handed.npc.speaker === "Người cầm đèn" && handed.npc.allegiance === "Ally",
+    handed.enemies[0].state === "pupil" && handed.stage === "aftermath" && handed.purges === 0 && handed.deck.find((c) => c.id === "ten-su-phu").given && onCard === "true|Đã trao|none|" && handed.npc.speaker === "Người cầm đèn" && handed.npc.allegiance === "Ally" && handed.npc.line === null,
     `${handed.enemies[0].state}, ${onCard}, ${handed.npc.speaker}`,
   );
   await step(190);
