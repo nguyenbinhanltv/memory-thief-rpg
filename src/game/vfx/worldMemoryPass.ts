@@ -129,7 +129,10 @@ void main() {
   float tone = luma + fibre * 0.13;
   float washTone = 0.42 * smoothstep(0.05, 0.20, tone) + 0.33 * smoothstep(0.20, 0.42, tone) + 0.25 * smoothstep(0.42, 0.78, tone);
   vec3 painted = mix(INK, PAPER, washTone);
-  painted = mix(painted, vec3(0.42, 0.055, 0.034), cinnabar * 0.95);
+  // Seal red has as little green as blue. Skin under a lamp has clearly more green, and stays paper.
+  float orange = (hdr.g - hdr.b) / max(hdr.r - hdr.b, 1e-3);
+  float seal = cinnabar * (1.0 - smoothstep(0.14, 0.24, orange));
+  painted = mix(painted, vec3(0.42, 0.055, 0.034), seal * 0.95);
   color = mix(drained, painted, ink);
   // The edge of a wash dries darker than the wash.
   color = mix(color, INK, wet * 0.42);

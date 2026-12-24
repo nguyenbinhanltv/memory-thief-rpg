@@ -27,7 +27,7 @@ float ink_blocks(vec3 at, vec3 goal) {
   return step(along, reach - 1.1) * step(off, 0.95 + 0.7 * ink_noise(at.xy * 3.1 + at.z * 2.3));
 }
 `;
-const CUTAWAY_TEST = "if (vInkWorld.y > 0.12 && max(ink_blocks(vInkWorld, uSeeA), ink_blocks(vInkWorld, uSeeB)) > 0.5) discard;";
+const CUTAWAY_TEST = "if (vInkWorld.y > 0.12 && (max(ink_blocks(vInkWorld, uSeeA), ink_blocks(vInkWorld, uSeeB)) > 0.5 || distance(vInkWorld, cameraPosition) < 1.6 + 0.6 * ink_noise(vInkWorld.xy * 3.1))) discard;";
 
 export interface InkUniforms {
   uErode: { value: number };
@@ -156,7 +156,7 @@ export class InkMaterials {
           float rimBand = smoothstep(0.62, 0.92, 1.0 - facing);
           float upward = 0.35 + 0.65 * smoothstep(-0.2, 0.9, normal.y);
           #ifndef INK_FOLIAGE
-            outgoingLight += uRim * rimBand * upward * 0.34 * (1.0 - 0.8 * uInk) * (0.25 + diffuseColor.g);
+            outgoingLight += uRim * rimBand * upward * 0.34 * (1.0 + 2.0 * uFlash) * (1.0 - 0.8 * uInk) * (0.25 + diffuseColor.g);
           #endif
           #ifdef INK_STEEL
             vec3 bounce = reflect(-inkView, normal);
@@ -165,7 +165,8 @@ export class InkMaterials {
           #endif
           // The flash is a hot contour. The lacquer and lacing inside it stay as dark as they were.
           float grazing = 1.0 - facing;
-          outgoingLight = mix(outgoingLight, uFlashColor, uFlash * mix(0.03, 0.9, pow(grazing, 4.5)));
+          float hot = smoothstep(0.50, 0.92, grazing);
+          outgoingLight = mix(outgoingLight, uFlashColor, uFlash * 0.9 * hot * hot);
           outgoingLight += uFlashColor * uFlash * smoothstep(0.72, 0.96, grazing) * 1.4;
           outgoingLight += vec3(2.3, 0.50, 0.09) * inkEmber * (1.0 - 0.6 * uInk);
           #include <opaque_fragment>`,

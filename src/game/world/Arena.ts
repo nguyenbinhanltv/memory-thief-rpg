@@ -130,10 +130,25 @@ void main() {
   // Without the memory the pond is a dry wash: brush marks, no sky in it.
   float strokes = ink_fbm(vec2(vWorld.x * 0.22 + n1, vWorld.z * 1.5));
   vec3 dry = deep * (0.62 + 0.75 * strokes) + mix(vec3(0.012, 0.014, 0.020), vec3(0.0), ink);
+  float haze = 0.0;
+  if (ink > 0.0 && uMirror < 1.0) {
+    // On paper the forgotten water is drawn the way a brush does it: broken rings round the island,
+    // and one dark wash where the stone goes in.
+    float off = max(length(vWorld.xz) - 11.8, 0.0);
+    float wave = off * 2.6 / (1.0 + 0.10 * off) + 2.2 * ink_fbm(vWorld.xz * 0.22 + 3.0) - uTime * 0.05;
+    float ring = smoothstep(0.50, 0.92, sin(wave * 1.7));
+    ring *= smoothstep(0.40, 0.56, ink_fbm(vWorld.xz * 0.26 + 11.0)) * exp(-off * 0.028);
+    float pool = exp(-off * 0.75) * (0.7 + 0.7 * n1);
+    float drawn = ink * (1.0 - uMirror);
+    dry = mix(dry, vec3(0.160, 0.155, 0.145), clamp(pool, 0.0, 1.0) * drawn);
+    dry = mix(dry, vec3(0.050, 0.055, 0.053), ring * drawn);
+    haze = drawn;
+  }
   vec3 c = mix(dry, lit, uMirror);
   float glint = smoothstep(0.62, 0.72, n2) * smoothstep(34.0, 6.0, dist) * 0.05 * uMirror * (1.0 - ink);
   c += glint;
-  c = mix(c, uFog, smoothstep(20.0, 56.0, dist));
+  // Mist hides water. It would also hide a drawing of water, so it stands further off on paper.
+  c = mix(c, uFog, smoothstep(mix(20.0, 34.0, haze), mix(56.0, 84.0, haze), dist));
   gl_FragColor = vec4(c, 1.0);
 }
 `;

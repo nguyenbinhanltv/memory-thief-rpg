@@ -12,6 +12,7 @@ import type { InkMaterials } from "../vfx/inkMaterial";
 import type { Allegiance, BladeId, Vec2 } from "../types";
 import { createDress, dress } from "./Assets";
 import type { AssetName, Assets, Dress } from "./Assets";
+import { deathTime, dissolve } from "./dissolve";
 
 const SPECIES: Record<EnemyKind | "ronin", { asset: AssetName; base: BaseId; glow: [string, number]; blade: BladeId | null }> = {
   ronin: { asset: "ronin", base: "ronin", glow: ["#ffffff", 1], blade: null },
@@ -191,7 +192,7 @@ export class EnemyView extends Actor {
   }
 
   get deathTime(): number {
-    return this.enemy.def.kind === "boss" ? 3.4 : 1.6;
+    return deathTime(this.enemy);
   }
 
   update(simDt: number, realDt: number, alpha: number): void {
@@ -199,15 +200,9 @@ export class EnemyView extends Actor {
     this.place(enemy.prev, enemy.pos, enemy.yaw, alpha);
     this.puppet.update(simDt, this.pose());
     if (this.halo) this.halo.rotation.z += simDt * (enemy.state === "spawn" ? 3.4 : enemy.attacking ? 1.5 : 0.35);
-    // Written in on arrival, erased on death.
-    if (enemy.state === "spawn") {
-      // Eyes and mouth first, then the body around them.
-      const left = MathUtils.clamp(1 - enemy.time / 1.25, 0, 1);
-      this.setErode(left, MathUtils.clamp((1 - left) * 5, 0, 1));
-    }
-    else if (enemy.state === "dead") this.setErode(MathUtils.clamp((enemy.time - 0.15) / (this.deathTime - 0.3), 0, 1));
-    // Half a name leaves half a body: charred, with the light inside showing.
-    else if (enemy.enraged) this.setErode(0.12, 1.45);
+    // Written in on arrival, scarred at half, erased on death.
+    const gone = dissolve(enemy);
+    if (gone) this.setErode(gone.body, gone.glow);
     else if (this.dress.ink.ink.uErode.value > 0) this.setErode(0);
     this.fade(realDt);
   }
