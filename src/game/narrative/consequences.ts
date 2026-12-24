@@ -21,10 +21,10 @@ export interface BurnFate {
   inside?: string | null;
 }
 
-const LAYER_LOSS: Record<WorldLayer, string> = {
-  twilight: "Bầu trời mất màu, cảnh vật ngả về mực và giấy.",
-  reflection: "Mặt hồ thôi phản chiếu.",
-  lantern: "Đèn đá quanh sân tắt.",
+const LAYER_LOSS: Record<WorldLayer, string[]> = {
+  twilight: ["Bầu trời mất màu, cảnh vật ngả về mực và giấy."],
+  reflection: ["Mặt hồ thôi phản chiếu.", "Tâm không còn tự lành sau mỗi vết thương."],
+  lantern: ["Đèn đá quanh sân tắt.", "Vệt báo đòn dưới đất hiện muộn và mờ."],
 };
 
 /**
@@ -44,7 +44,7 @@ export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSyst
   if (card.bond === "oath" && npc.state.allegiance === "Ally" && memory.bondStrength("name") > 0) {
     body.push("Gọi Tên Người không còn được đáp lời.");
   }
-  if (card.layer) body.push(LAYER_LOSS[card.layer]);
+  if (card.layer) body.push(...LAYER_LOSS[card.layer]);
   if (card.bond === "oath") body.push("Áo choàng tông môn cháy thành tro.");
   if (card.bond === "name") body.push("Khung thoại không còn hiện tên người.");
   return {

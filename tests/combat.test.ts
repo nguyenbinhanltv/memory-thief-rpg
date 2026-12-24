@@ -266,6 +266,45 @@ describe("The boss's second half", () => {
   });
 });
 
+describe("What the quiet memories hold up", () => {
+  it("lets wounds close only while the pond is remembered", () => {
+    const healed = (...burned: string[]) => {
+      const { combat, memory } = createRun();
+      for (const id of burned) memory.purge(id);
+      combat.composure = 40;
+      for (let t = 0; t < 10; t += FIXED_STEP) combat.update(FIXED_STEP, still);
+      return combat.composure - 40;
+    };
+    expect(healed()).toBeGreaterThan(30);
+    expect(healed("hoang-hon")).toBeLessThan(healed());
+    expect(healed("hoang-hon")).toBeGreaterThan(15);
+    expect(healed("ho-soi-trang")).toBe(0);
+  });
+
+  it("makes a stolen blade as strong as the memory that carries it", () => {
+    const { combat, enemy, memory } = duel("grunt");
+    enemy.force("g_lunge");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    combat.tryExtract();
+    const whole = combat.bladePower;
+    expect(whole).toBeCloseTo(1.5);
+    memory.purge("nhat-thiem");
+    expect(combat.bladePower).toBeCloseTo(1.33);
+    memory.purge("nguyet-luan");
+    expect(combat.bladePower).toBeCloseTo(1.165);
+    combat.cycleBlade();
+    expect(combat.bladePower).toBe(1);
+  });
+
+  it("names the rule as well as the picture", () => {
+    const { memory, npc } = createRun();
+    const price = (id: string) => previewBurn(memory.find(id)!, memory, npc).body.join(" ");
+    expect(price("ho-soi-trang")).toContain("tự lành");
+    expect(price("den-long")).toContain("muộn và mờ");
+  });
+});
+
 describe("Poise", () => {
   it("makes a mashed grunt stand its ground and answer", () => {
     let windups = 0;

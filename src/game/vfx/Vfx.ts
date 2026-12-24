@@ -5,6 +5,7 @@ import {
   Color,
   Float32BufferAttribute,
   Group,
+  MathUtils,
   Mesh,
   PlaneGeometry,
   Points,
@@ -20,6 +21,7 @@ import type { DisposalRegistry } from "../engine/DisposalRegistry";
 import type { MemoryCard } from "../engine/MemoryEngine";
 import { DOMAIN_LABEL } from "../types";
 import { createErosionMaterial, erosionShared } from "./inkErosionShader";
+import { inkShared } from "./inkMaterial";
 import type { ErosionKind, ErosionMaterial } from "./inkErosionShader";
 
 export const TONES = {
@@ -48,6 +50,8 @@ interface Telegraph {
   move: MoveDef;
   effect: Effect;
   glinted: boolean;
+  /** Strength of the lantern memory: how early and how clearly the ground shows the blow. */
+  light: number;
 }
 
 const DROPLETS = 420;
@@ -55,13 +59,13 @@ const DROPLETS = 420;
 const dropletVertex = /* glsl */ `
 attribute vec4 aColor;
 attribute float aSize;
-uniform float uScale;
+uniform float uPixelHeight;
 varying vec4 vColor;
 void main() {
   vColor = aColor;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = aSize * uScale / max(0.6, -mv.z);
+  gl_PointSize = aSize * uPixelHeight * 1.15 / max(0.6, -mv.z);
 }
 `;
 
@@ -281,7 +285,7 @@ export class Vfx {
     geometry.getAttribute("aSize").needsUpdate = true;
   }
 
-  telegraph(enemy: EnemyAI, move: MoveDef): void {
+  telegraph(enemy: EnemyAI, move: MoveDef, light: number): void {
     const lane = move.shape.kind === "lane";
     const effect = this.take(lane ? "lane" : "sector", 99, "cinnabar");
     const { uniforms } = effect.mesh.material;
@@ -292,11 +296,11 @@ export class Vfx {
       effect.mesh.scale.set(move.shape.radius, 1, move.shape.radius);
       uniforms.uArc.value = move.shape.kind === "arc" ? (move.shape.angle * Math.PI) / 360 : Math.PI;
     }
-    this.telegraphs.push({ enemy, move, effect, glinted: false });
+    this.telegraphs.push({ enemy, move, effect, glinted: false, light });
   }
 
   /** Calls back once per attack when the parry window is about to open. */
-  update(dt: number, home: Vector3, pixelHeight: number, onGlint: (enemy: EnemyAI, move: MoveDef) => void): void {
+  update(dt: number, home: Vector3, onGlint: (enemy: EnemyAI, move: MoveDef) => void): void {
     this.home.copy(home);
     for (let i = this.telegraphs.length - 1; i >= 0; i--) {
       const t = this.telegraphs[i]!;
@@ -307,6 +311,9 @@ export class Vfx {
         effect.mesh.position.set(enemy.pos.x + Math.sin(enemy.yaw) * forward, 0.045, enemy.pos.z + Math.cos(enemy.yaw) * forward);
         effect.mesh.rotation.set(0, enemy.yaw, 0);
         effect.mesh.material.uniforms.uFill.value = enemy.phase;
+        // Dim lanterns: the mark comes late and faint. On paper only late, or it would be gone.
+        const late = 0.4 * (1 - t.light);
+        effect.mesh.material.uniforms.uOpacity.value = enemy.phase < late ? 0 : Math.min(1, (enemy.phase - late) * 9) * MathUtils.lerp(0.6 + 0.4 * t.light, 1, erosionShared.uInk.value);
         effect.age = 0;
         if (!t.glinted && (enemy.strikeIn ?? 1) < 0.27) {
           t.glinted = true;
@@ -320,7 +327,7 @@ export class Vfx {
       }
     }
     for (const pool of this.pools.values()) for (const effect of pool) if (effect.busy) this.advance(effect, dt);
-    this.moveDroplets(dt, pixelHeight);
+    this.moveDroplets(dt);
   }
 
   /** The burning card runs on real time, because the world is nearly stopped around it. */
@@ -405,7 +412,7 @@ export class Vfx {
     return this.seed / 2147483647;
   }
 
-  private moveDroplets(dt: number, pixelHeight: number): void {
+  private moveDroplets(dt: number): void {
     const { velocity, life, span, homing } = this.drop;
     const geometry = this.droplets.geometry;
     const position = geometry.getAttribute("position").array as Float32Array;
@@ -434,7 +441,6 @@ export class Vfx {
     if (!alive) return;
     geometry.getAttribute("position").needsUpdate = true;
     geometry.getAttribute("aColor").needsUpdate = true;
-    this.droplets.material.uniforms.uScale!.value = pixelHeight * 1.15;
   }
 
   private createDroplets(registry: DisposalRegistry): Points<BufferGeometry, ShaderMaterial> {
@@ -447,7 +453,7 @@ export class Vfx {
       registry.track(
         new ShaderMaterial({
           name: "ink-droplets",
-          uniforms: { uScale: { value: 600 }, uInk: erosionShared.uInk },
+          uniforms: { uPixelHeight: inkShared.uPixelHeight, uInk: erosionShared.uInk },
           vertexShader: dropletVertex,
           fragmentShader: dropletFragment,
           transparent: true,

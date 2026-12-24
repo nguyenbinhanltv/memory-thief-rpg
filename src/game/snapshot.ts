@@ -133,6 +133,10 @@ export function createDebugApi(game: Game) {
     confirmPurge: (id: string) => game.confirmPurge(id),
     exportLog: () => game.exportLog(),
 
+    /** Compiled shader programs: a new one in the middle of a fight is a hitch. */
+    programs: () =>
+      (game.renderer.info.programs ?? []).map((p) => ({ name: p.name, key: p.cacheKey, short: p.cacheKey.split(",").find((part) => part.startsWith("ink-")) ?? "" })),
+
     /** Tear everything down and report what the renderer still holds. */
     teardown() {
       const { info } = game.renderer;

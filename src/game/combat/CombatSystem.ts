@@ -144,7 +144,10 @@ export class CombatSystem {
       if (left - dt > 0) this.cooldowns.set(id, left - dt);
       else this.cooldowns.delete(id);
     }
-    if (this.sinceHit > REGEN_DELAY) this.composure = Math.min(100, this.composure + REGEN * dt);
+    if (this.sinceHit > REGEN_DELAY) {
+      // Calm comes from the pond. Without that memory no wound closes by itself.
+      this.composure = Math.min(100, this.composure + REGEN * this.memory.layerStrength("reflection") * dt);
+    }
 
     const target = this.target;
     const aim = target ? this.yawTo(target.pos) : null;
@@ -254,6 +257,14 @@ export class CombatSystem {
     return list;
   }
 
+  /** A stolen blade is only as strong as the memory that holds it. */
+  get bladePower(): number {
+    const { id, damage } = this.player.blade;
+    if (id === "katana") return damage;
+    const carriers = this.memory.state.active.filter((card) => card?.blade === id);
+    return 1 + (damage - 1) * Math.max(0, ...carriers.map((card) => this.memory.strength(card)));
+  }
+
   cycleBlade(): void {
     const list = this.blades();
     this.player.blade = BLADES[list[(list.indexOf(this.player.blade.id) + 1) % list.length]!];
@@ -348,7 +359,7 @@ export class CombatSystem {
     const shape = attack.shape.kind === "arc" ? { ...attack.shape, radius: attack.shape.radius * reach } : attack.shape;
     for (const enemy of [...this.enemies]) {
       if (inShape(player.pos, player.yaw, shape, enemy.pos, enemy.def.radius)) {
-        this.damageEnemy(enemy, attack.damage * player.blade.damage, combo === 2 ? 5 : 2.4, combo === 2);
+        this.damageEnemy(enemy, attack.damage * this.bladePower, combo === 2 ? 5 : 2.4, combo === 2);
       }
     }
   }

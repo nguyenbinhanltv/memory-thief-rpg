@@ -171,6 +171,12 @@ export class Game {
   private warm(): void {
     this.vfx.showAll(true);
     this.pass.render(this.renderer, this.scene, this.rig.camera);
+    // three keys shadow programs on the light setup of the previous frame, and the first frame has
+    // none. Compile them again now, in the form every later character will ask for.
+    this.scene.traverse((node) => {
+      if (node.customDepthMaterial) node.customDepthMaterial.needsUpdate = true;
+    });
+    this.pass.render(this.renderer, this.scene, this.rig.camera);
     this.vfx.showAll(false);
   }
 
@@ -385,11 +391,12 @@ export class Game {
     const flare = foe?.move?.id === "m_flare" && foe.state === "windup" ? foe.phase * 1.8 : 0;
     this.mentor.carry(fighter ?? (this.npc.state.defeated ? null : this.mentor), realDt, flare);
     this.chest.set(this.ronin.root.position.x, 1.2, this.ronin.root.position.z);
-    this.vfx.update(simDt, this.chest, this.height, (enemy) => this.glint(enemy));
+    this.vfx.update(simDt, this.chest, (enemy) => this.glint(enemy));
     this.vfx.updateCard(realDt);
     this.pass.update(realDt, this.loop.simTime);
     this.pass.wound = Math.max(0, this.combat.wound - 0.12) * 0.95;
-    this.arena.update(this.pass, this.loop.simTime, this.height);
+    inkShared.uPixelHeight.value = this.height;
+    this.arena.update(this.pass, this.loop.simTime);
     const subject = this.subject();
     this.rig.update(simDt, realDt, subject);
     inkShared.uSeeA.value.copy(this.chest);
@@ -510,7 +517,7 @@ export class Game {
       this.enemyViews.get(enemy)?.hitFlash("#ff4a28", 1);
       vfx.ring(this.point(enemy), 1.5, "cinnabar", 0.45);
     });
-    c.on("windup", ({ enemy, move }) => vfx.telegraph(enemy, move));
+    c.on("windup", ({ enemy, move }) => vfx.telegraph(enemy, move, memory.layerStrength("lantern")));
     c.on("strike", ({ enemy, move }) => this.enemyVfx(enemy, move.id));
     c.on("swing", ({ combo, yaw }) => {
       const { player } = combat;
