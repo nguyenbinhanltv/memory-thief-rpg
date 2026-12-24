@@ -133,9 +133,9 @@ void main() {
   #endif
   float wash = ink_fbm(vec2(vUv * 9.0 + uSeed));
   float filled = smoothstep(uFill + 0.02, uFill - 0.05, along + (wash - 0.5) * 0.10);
-  float line = smoothstep(0.035, 0.012, edge) * (0.55 + 0.45 * step(0.35, wash));
+  float line = smoothstep(0.035, 0.012, edge) * mix(0.55 + 0.45 * step(0.35, wash), 1.0, uInk);
   float charge = smoothstep(0.05, 0.0, abs(along - uFill)) * step(0.02, uFill);
-  body = inside * max(line, max(filled * (0.20 + 0.30 * wash), charge * 0.8));
+  body = inside * max(line, max(filled * (mix(0.20, 0.62, uInk) + 0.30 * wash), charge * 0.8));
   rim = inside * max(charge, line * smoothstep(0.7, 1.0, uFill));
   body *= 1.0 - smoothstep(0.0, 1.0, p);
 #elif KIND == 6
@@ -153,8 +153,13 @@ void main() {
 #if KIND == 3
   vec3 color = paint + uEdge * rim * 1.5;
 #else
-  // On paper the stroke is ink; in the dusk it is light.
-  paint = mix(paint, INK, uInk * 0.92);
+  #if KIND == 4 || KIND == 5
+    // Danger is the one thing that is never allowed to turn to ink: a seal stamped on the page.
+    paint = mix(paint, vec3(0.34, 0.014, 0.009), uInk);
+  #else
+    // On paper the stroke is ink; in the dusk it is light.
+    paint = mix(paint, INK, uInk * 0.92);
+  #endif
   vec3 color = mix(paint, uEdge, clamp(rim, 0.0, 1.0) * mix(1.0, 0.45, uInk));
 #endif
   gl_FragColor = vec4(color, clamp(body, 0.0, 1.0));

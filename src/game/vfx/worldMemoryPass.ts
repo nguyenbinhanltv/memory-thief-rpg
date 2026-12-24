@@ -94,7 +94,7 @@ void main() {
   float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
 
   // Drain the colour. Cinnabar holds on a little longer: it is the seal red that marks danger.
-  float cinnabar = smoothstep(0.22, 0.55, color.r - max(color.g, color.b));
+  float cinnabar = smoothstep(mix(0.22, 0.16, uInk), mix(0.55, 0.40, uInk), color.r - max(color.g, color.b));
   vec3 drained = mix(vec3(luma), color, max(uSaturation, cinnabar * 0.72));
 
   // Ink on parchment: tones pulled apart, with the wash edge broken by paper fibre.
@@ -102,7 +102,7 @@ void main() {
   float tone = luma + fibre * 0.13;
   float washTone = 0.42 * smoothstep(0.05, 0.20, tone) + 0.33 * smoothstep(0.20, 0.42, tone) + 0.25 * smoothstep(0.42, 0.78, tone);
   vec3 painted = mix(INK, PAPER, washTone);
-  painted = mix(painted, vec3(0.42, 0.055, 0.034), cinnabar * 0.85);
+  painted = mix(painted, vec3(0.42, 0.055, 0.034), cinnabar * 0.95);
   color = mix(drained, painted, smoothstep(0.0, 1.0, uInk));
 
   color = mix(color, mix(vec3(0.006, 0.007, 0.012), INK, uInk), line * mix(0.72, 0.94, uInk));

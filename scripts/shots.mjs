@@ -29,6 +29,16 @@ const SCENES = {
     m.forcePurge("World", "hoang-hon");
     m.step(300);
   },
+  "ink-danger"(m) {
+    m.step(30);
+    for (const id of ["hoang-hon", "ho-soi-trang", "den-long"]) m.forcePurge("World", id);
+    m.step(300);
+    m.place(0, 0, Math.PI);
+    m.begin();
+    m.step(100);
+    m.force("g_lunge");
+    m.step(38);
+  },
   "bond-purged"(m) {
     m.step(30);
     m.forcePurge("Bond", "ten-su-phu");

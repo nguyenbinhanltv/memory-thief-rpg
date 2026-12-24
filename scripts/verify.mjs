@@ -41,14 +41,16 @@ async function shot(name) {
     const { data: px } = c.getImageData(0, 0, 160, 90);
     let saturation = 0;
     let light = 0;
+    let red = 0;
     for (let i = 0; i < px.length; i += 4) {
       const hi = Math.max(px[i], px[i + 1], px[i + 2]);
       const lo = Math.min(px[i], px[i + 1], px[i + 2]);
       saturation += hi ? (hi - lo) / hi : 0;
       light += (px[i] + px[i + 1] + px[i + 2]) / 765;
+      if (px[i] - Math.max(px[i + 1], px[i + 2]) > 60) red += 1;
     }
     const n = px.length / 4;
-    return { saturation: saturation / n, light: light / n };
+    return { saturation: saturation / n, light: light / n, red: red / n };
   }, png);
 }
 
@@ -139,6 +141,13 @@ try {
   await page.keyboard.press("Digit1");
   check("number keys pick a choice", (await state()).npc.line === "ally-parry");
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("KeyL");
+  await page.keyboard.press("KeyL");
+  check("closing the log returns to the pause menu", (await state()).phase === "paused" && (await page.locator(".pause").isVisible()));
+  for (let i = 0; i < 12; i++) await page.keyboard.press("Tab");
+  check("Tab cannot reach the HUD behind the pause menu", await run(() => !document.activeElement.closest(".hud")));
+  await page.keyboard.press("Escape");
 
   // ---------------------------------------------------------------- 2. Parry-Extract
   await run(() => {
@@ -188,6 +197,9 @@ try {
   const ticksBefore = (await state()).tick;
   await step(30);
   check("the purge dialog pauses the simulation", (await state()).tick === ticksBefore);
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+  check("Escape cannot close the purge dialog", await run(() => document.querySelector("dialog.purge")?.open === true));
   await page.locator('dialog.purge input[value="hoang-hon"]').check({ force: true });
   await shot("purge-choice");
   const price = await page.locator("dialog.purge .price").innerText();
@@ -196,6 +208,21 @@ try {
   await step(40);
   await shot("memory-burning");
   await step(260);
+  const burning = () => run(() => document.getAnimations().filter((a) => a.animationName === "burn" && a.playState === "running").length);
+  await run(() => {
+    window.__MEMORY_THIEF__.talk();
+  });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(60);
+  check("a burned card does not burn again after a talk", (await burning()) === 0);
+  await run(() => {
+    // Bring the purge line back for the picture.
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(60);
+    m.forcePurge("World", "hoang-hon");
+    m.step(300);
+  });
   const world = await state();
   const worldLook = await shot("world-purged");
   check("world: card burned, domain weakened", world.deck.find((c) => c.id === "hoang-hon").decay === "Voided" && world.deck.find((c) => c.id === "ho-soi-trang").decay === "Faded");
@@ -216,6 +243,23 @@ try {
   check("ink: all layers gone, mirror pass off", ink.world.ink === 1 && ink.world.lantern === 0 && !ink.world.reflecting);
   check("ink: parchment, not darkness", inkLook.light > intactLook.light && inkLook.saturation < 0.16, `light ${inkLook.light.toFixed(2)}, saturation ${inkLook.saturation.toFixed(3)}`);
   check("ink: skipping the mirror saves draw calls", ink.render.calls < intact.render.calls, `${intact.render.calls} -> ${ink.render.calls}`);
+
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.place(0, 0, Math.PI);
+    m.begin();
+    m.setCamera("duel");
+    m.step(100);
+  });
+  const calm = await shot("ink-calm");
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.force("g_lunge");
+    m.step(38);
+  });
+  const danger = await shot("ink-danger");
+  check("ink: a telegraph is still red", danger.red > calm.red + 0.01, `${(calm.red * 100).toFixed(1)}% -> ${(danger.red * 100).toFixed(1)}% of the picture`);
 
   // ---------------------------------------------------------------- 4. Bond memory purged
   await run(() => {
@@ -298,6 +342,12 @@ try {
   const won = await playToEnding(["nhat-thiem", "nguyet-luan", "manh-thich-hon", "manh-van-danh", "manh-thon-danh", "ho-soi-trang", "den-long", "hoang-hon"]);
   await step(1);
   await shot("ending-remembered");
+  const stood = (await state()).player.view;
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Space");
+  await step(30);
+  const after = await state();
+  check("the ending waits: Space does not skip it, nobody runs on the spot", after.phase === "ended" && after.player.view.x === stood.x && after.player.view.z === stood.z);
   check("a run ends in Remembered Self when the Bonds are kept", won.summary.ending === "remembered" && won.summary.survived, `${won.summary.time.toFixed(0)} s, ${won.purges} purges`);
 
   await page.getByRole("button", { name: "Chơi lại" }).click();

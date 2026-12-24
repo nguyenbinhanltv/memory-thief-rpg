@@ -65,7 +65,7 @@ void main() {
   float craters = ink_fbm(d.xy * 26.0 + 3.0);
   vec3 moon = mix(vec3(1.55, 1.38, 1.12), vec3(1.05, 0.90, 0.80), smoothstep(0.42, 0.72, craters));
   moon = mix(moon, vec3(0.60, 0.075, 0.05), uInk);
-  color = mix(color, moon, disc * mix(1.0, 0.86, uInk));
+  color = mix(color, moon, disc);
   color += vec3(0.62, 0.40, 0.28) * exp(-m * 5.5) * 0.55 * (1.0 - uInk);
 
   // Cloud bands: broad horizontal strokes
