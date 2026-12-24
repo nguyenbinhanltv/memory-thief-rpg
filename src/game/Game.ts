@@ -6,7 +6,7 @@ import type { DenyReason } from "./combat/CombatSystem";
 import { SPAWN_TIME } from "./combat/EnemyAI";
 import type { EnemyAI } from "./combat/EnemyAI";
 import { angleDelta, BLADES, ENEMIES, PARRY_LEAD, SKILLS, STOLEN_CARDS, SWALLOWED_MOVE } from "./combat/moves";
-import type { SkillDef } from "./combat/moves";
+import type { MoveId, SkillDef } from "./combat/moves";
 import { CameraRig } from "./engine/CameraRig";
 import { DisposalRegistry } from "./engine/DisposalRegistry";
 import { Encounter } from "./engine/Encounter";
@@ -26,9 +26,10 @@ import { lastWords } from "./narrative/lastWords";
 import { NPCSystem } from "./narrative/NPCSystem";
 import { lastEnding, rememberEnding } from "./narrative/seenEndings";
 import { objectiveFor } from "./narrative/objective";
-import type { Domain, SkillId, Vec2 } from "./types";
+import type { Domain, Vec2 } from "./types";
 import { UiBridge } from "./UiBridge";
 import { InkMaterials, inkShared } from "./vfx/inkMaterial";
+import { lampFire, MOVE_STROKES, SKILL_STROKES, SKILL_TONE } from "./vfx/strokes";
 import { Vfx } from "./vfx/Vfx";
 import type { Tone } from "./vfx/Vfx";
 import { BLANK_WORLD, worldLayers } from "./vfx/worldLayers";
@@ -45,16 +46,6 @@ const BURN_TIME = 1.5;
 const HUD_INTERVAL = 1 / 20;
 /** What the boss was called before he ate everything, this name included. */
 const TRUE_NAME = "Tuyết Hành";
-
-const SKILL_TONE: Record<SkillId, Tone> = {
-  nhat_thiem: "moon",
-  nguyet_luan: "moon",
-  ta_duong: "dusk",
-  goi_ten: "lamp",
-  thich_hon: "cinnabar",
-  van_danh: "spirit",
-  thon_danh: "spirit",
-};
 
 export interface GameOptions {
   seed?: number;
@@ -978,118 +969,26 @@ export class Game {
     };
   }
 
-  private skillVfx(skill: SkillDef, yaw: number, answered: boolean, startled: boolean): void {
+  private skillVfx({ id }: SkillDef, yaw: number, answered: boolean, startled: boolean): void {
     const { vfx, combat } = this;
-    const { pos } = combat.player;
-    const tone = SKILL_TONE[skill.id];
-    const at = new Vector3(pos.x, 1.1, pos.z);
-    switch (skill.id) {
-      case "nhat_thiem":
-        vfx.streak(at, yaw, 6.6, 0.95, tone, 0.6, 0.5);
-        vfx.streak(at, yaw, 6.2, 0.5, "cinnabar", 0.72, 1.3);
-        this.rig.shake(0.25);
-        break;
-      case "nguyet_luan":
-        vfx.slash(at, yaw, { radius: 1.9, mirror: true, roll: 0.3, tone, life: 0.4 });
-        break;
-      case "ta_duong":
-        vfx.ring(at, 11, tone, 1.5);
-        vfx.vortex(at, 4, tone, 1.4);
-        break;
-      case "goi_ten": {
-        const heard = this.npc.bark(startled ? "calledBoth" : "called");
-        if (!answered) {
-          if (!heard && !startled) this.toast("Không ai thưa");
-          break;
-        }
-        const lamp = this.mentor.world("lantern_socket");
-        const target = combat.target;
-        vfx.splat(lamp, 1.1, tone, 0.6);
-        if (target) {
-          const to = this.point(target, 1.3);
-          const flat = Math.hypot(to.x - lamp.x, to.z - lamp.z);
-          const down = lamp.y - to.y;
-          vfx.streak(lamp, Math.atan2(to.x - lamp.x, to.z - lamp.z), Math.hypot(flat, down), 0.9, tone, 0.75, 0.9, { pitch: Math.atan2(down, flat) });
-        }
-        vfx.spray(lamp, 50, tone, 3, { homing: true });
-        break;
-      }
-      case "thich_hon":
-        vfx.streak(at, yaw, 4.8, 0.95, tone, 0.5);
-        vfx.streak(at, yaw, 4.8, 0.7, "dusk", 0.42, 1.57);
-        break;
-      case "van_danh": {
-        const front = new Vector3(pos.x + Math.sin(yaw) * 1.4, 0, pos.z + Math.cos(yaw) * 1.4);
-        vfx.slash(at, yaw, { radius: 2.9, roll: 1.4, tone, life: 0.6 });
-        vfx.ring(front, 4.8, tone, 0.9);
-        vfx.ring(front, 3.0, "ink", 0.7);
-        vfx.spray(front, 50, tone, 5.5);
-        this.rig.shake(0.8);
-        break;
-      }
-      case "thon_danh":
-        vfx.vortex(at, 5.6, tone, 1.0);
-        vfx.slash(at, yaw, { radius: 3.2, wide: true, tone, life: 0.7 });
-        vfx.slash(at, yaw + Math.PI, { radius: 3.2, wide: true, tone, life: 0.7 });
-        this.rig.shake(0.45);
-        break;
+    if (id !== "goi_ten") {
+      const { pos } = combat.player;
+      SKILL_STROKES[id]({ vfx, at: new Vector3(pos.x, 1.1, pos.z), yaw, shake: (amount) => this.rig.shake(amount) });
+      return;
     }
+    const heard = this.npc.bark(startled ? "calledBoth" : "called");
+    if (answered) lampFire(vfx, this.mentor.world("lantern_socket"), combat.target?.pos ?? null);
+    else if (!heard && !startled) this.toast("Không ai thưa");
   }
 
-  private enemyVfx(enemy: EnemyAI, move: string): void {
-    const { vfx } = this;
-    const at = this.point(enemy, enemy.def.kind === "boss" ? 1.5 : 1.15);
-    const { yaw } = enemy;
-    switch (move) {
-      case "g_chop":
-        vfx.slash(at, yaw, { radius: 2.3, roll: 1.3, tone: "cinnabar", life: 0.4 });
-        break;
-      case "g_lunge":
-        vfx.streak(at, yaw, 4.6, 0.9, enemy.borrowed.has("g_lunge") ? "eaten" : "cinnabar", 0.45);
-        break;
-      // Your own stroke comes back at you, with bites taken out of it.
-      case "s_thiem":
-        vfx.streak(at, yaw, 6.6, 1.5, "eaten", 0.75, 0.5);
-        vfx.streak(at, yaw, 6.2, 0.8, "ink", 0.8, 1.3);
-        this.rig.shake(0.4);
-        break;
-      case "s_nguyet":
-        vfx.slash(at, yaw, { radius: 2.9, mirror: true, roll: 0.3, tone: "eaten", life: 0.6 });
-        // The whole lane hurts at once, so the stroke is already there when it does.
-        vfx.streak(at, yaw, 11, 1.9, "eaten", 0.8, 0.12, { from: 0.26 });
-        this.rig.shake(0.3);
-        break;
-      case "b_sweep":
-      case "b_back":
-        vfx.slash(at, yaw, { radius: 3.8, wide: true, mirror: move === "b_back", roll: move === "b_back" ? 0.12 : -0.12, tone: "spirit", life: 0.5 });
-        break;
-      case "b_slam": {
-        const front = new Vector3(enemy.pos.x + Math.sin(yaw) * 2.1, 0, enemy.pos.z + Math.cos(yaw) * 2.1);
-        vfx.slash(at, yaw, { radius: 3.4, roll: 1.45, tone: "spirit", life: 0.6 });
-        vfx.ring(front, 4.6, "spirit", 0.9);
-        vfx.ring(front, 3.2, "ink", 1.1);
-        vfx.spray(front, 50, "spirit", 5);
-        this.rig.shake(0.85);
-        break;
-      }
-      case "b_devour":
-        vfx.streak(at, yaw, 7.6, 2.2, "spirit", 0.6);
-        vfx.streak(at, yaw, 7.0, 1.2, "ink", 0.8, 1.2);
-        vfx.vortex(at, 2.4, "spirit", 0.7);
-        this.rig.shake(0.4);
-        break;
-      case "m_staff":
-        vfx.slash(at, yaw, { radius: 2.7, tone: "lamp", life: 0.45, roll: -0.15 });
-        break;
-      case "m_thrust":
-        vfx.streak(at, yaw, 3.8, 0.7, "lamp", 0.4);
-        break;
-      case "m_flare":
-        vfx.ring(at, 3.8, "lamp", 0.8);
-        vfx.spray(at, 40, "lamp", 4.5);
-        this.rig.shake(0.5);
-        break;
-    }
+  private enemyVfx(enemy: EnemyAI, move: MoveId): void {
+    MOVE_STROKES[move]({
+      vfx: this.vfx,
+      at: this.point(enemy, enemy.def.kind === "boss" ? 1.5 : 1.15),
+      yaw: enemy.yaw,
+      shake: (amount) => this.rig.shake(amount),
+      borrowed: enemy.borrowed.has(move),
+    });
   }
 
   /** The blade flashes just before the parry window. An Ally also says so in the HUD. */
