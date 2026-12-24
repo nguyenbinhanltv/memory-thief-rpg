@@ -54,7 +54,7 @@ function Overlay({ game }: { game: Game }) {
       {(playing || state.phase === "purge") && <PlayHud game={game} state={state} hidden={state.phase === "purge" || (state.phase === "paused" && !state.logOpen)} covered={state.phase === "paused"} />}
       {state.phase === "paused" && !state.logOpen && <PauseMenu game={game} state={state} />}
       {/* Outside the HUD: a word about a lost picture has to be seen while the HUD is dimmed, and above the menu. */}
-      {(playing || state.phase === "purge") && state.toast && <Toast key={state.toast.key} text={state.toast.text} below={state.voice !== null} />}
+      {(playing || state.phase === "purge") && state.toast && !state.witness && <Toast key={state.toast.key} text={state.toast.text} below={state.voice !== null} />}
       {state.phase === "purge" && state.purge && <PurgeModal game={game} purge={state.purge} memory={state.memory} swallowed={state.swallowed} />}
       {state.phase === "ended" && state.summary && <EndingScreen game={game} state={state} summary={state.summary} />}
       {state.logOpen && <MemoryLog game={game} memory={state.memory} />}

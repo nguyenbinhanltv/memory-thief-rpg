@@ -252,6 +252,12 @@ try {
     voice2 = Math.max(voice2, await loud("__mouth"));
     await page.waitForTimeout(60);
   }
+  // The line that waited would begin two seconds after it was queued.
+  await page.waitForTimeout(1000);
+  for (let i = 0; i < 14; i++) {
+    voice2 = Math.max(voice2, await loud("__mouth"));
+    await page.waitForTimeout(60);
+  }
   check("no line goes on under the next one, however they were queued", piled > 3 && voice2 < 0.002, `${piled.toFixed(1)} s waiting, then ${voice2.toFixed(5)}`);
 
   // ---------------------------------------------------------------- pause, resize
@@ -449,6 +455,7 @@ try {
   await page.locator('dialog.purge input[value="hoang-hon"]').check({ force: true });
   const fading = await page.locator("dialog.purge label[data-fading] .card-name").allInnerTexts();
   check("the cards that would fade are marked on the row", fading.join(", ") === "Hồ Soi Trăng, Đêm Hội Đèn Lồng", fading.join(", "));
+  await step(200);
   await shot("purge-choice");
   const price = await page.locator("dialog.purge .price").innerText();
   check("the dialog shows what the fading cards will still say", price.includes("Mặt nước từng trả lại một khuôn mặt.") && price.includes("Nhiều đèn lắm, và ai đó nắm tay ta."));
@@ -664,7 +671,7 @@ try {
   await step(75);
   const hollow = await state();
   await shot("bond-reclaimed");
-  check("reclaim: the card comes back unburned, in his words", hollow.burn !== null && hollow.words.startsWith("Ta nhặt nó ở bãi tha ma"), hollow.words);
+  check("reclaim: the card comes back unburned, in his words", hollow.charred === 0 && hollow.words.startsWith("Ta nhặt nó ở bãi tha ma"), hollow.words);
   check("reclaim: the Bond is back, cracked and stolen", hollow.deck.some((c) => c.id === "ten-su-phu" && c.decay === "Fractured" && c.origin === "stolen"));
   check("reclaim: the Mentor stops fighting and knows nobody", hollow.npc.hollow && !hollow.npc.engaged && hollow.enemies.every((e) => e.kind !== "mentor"), hollow.npc.line);
   await until((s) => s.phase === "ended", 700);
@@ -832,7 +839,7 @@ try {
     const still = JSON.stringify([start.enemies.map((e) => [e.x, e.z]), start.player.composure, start.tick]) === JSON.stringify([second.enemies.map((e) => [e.x, e.z]), second.player.composure, second.tick]);
     check(
       `he forgets after ${how}: first the lamp, then the eyes, then the question, and nothing else moves`,
-      first.camera === "witness" && first.npc.line === null && first.face.eyes === 0 && inside(first.face) && second.npc.line === "turn-stranger-name" && asked.endsWith("Ngươi là ai?") && second.face.eyes === 1 && inside(second.face) && still,
+      first.camera === "witness" && first.npc.line === null && first.face.eyes === 0 && first.face.lamp !== second.face.lamp && inside(first.face) && second.npc.line === "turn-stranger-name" && asked.endsWith("Ngươi là ai?") && second.face.eyes === 1 && inside(second.face) && still,
       `${first.npc.line} ${first.face.eyes} -> ${second.npc.line} ${second.face.eyes}, still ${still}`,
     );
     await page.keyboard.up("KeyF");
@@ -840,6 +847,55 @@ try {
     const gone = await state();
     check(`and the world goes on after ${how}`, gone.camera === "follow" && gone.timeScale === 1 && gone.last.ronin && gone.tick > second.tick && gone.npc.allegiance === "Stranger");
   }
+  // His eyes are what the scene is about: in no window may his own words cover them.
+  const covered = [];
+  for (const [width, height] of [[683, 384], [360, 640], [1280, 1024], [900, 900]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(250);
+    const { second } = await forgets([0.5, 0.5, false], byFall);
+    const top = await page.locator(".dialogue").evaluate((n) => n.getBoundingClientRect().top);
+    const eyes = ((1 - second.face.y) / 2) * height;
+    if (eyes > top - 12 || Math.abs(second.face.x) > 0.9) covered.push(`${width}x${height}: eyes ${eyes.toFixed(0)}, box ${top.toFixed(0)}`);
+    if (width === 360 || width === 1280) await shot(`forgets-${width}`);
+    await step(90);
+  }
+  await page.setViewportSize({ width: 1440, height: 810 });
+  await page.waitForTimeout(250);
+  check("his words never cover his eyes, in low, narrow or square windows", covered.length === 0, covered.join("; "));
+
+  // The boss dies of a burning name. His last words come first, and then the picture together with the question.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(30);
+    m.boss();
+    m.step(150);
+    const { x, z } = m.snapshot().enemies[0];
+    m.place(x, z + 2, Math.PI);
+    m.rest();
+    m.hurt(m.snapshot().enemies[0].hp - 40);
+    m.step(2);
+  });
+  await page.keyboard.down("KeyF");
+  await step(2);
+  await page.keyboard.press("Digit4");
+  await until((s) => s.stage === "aftermath", 200);
+  await page.keyboard.up("KeyF");
+  await step(90);
+  await page.waitForTimeout(80);
+  const mourning = await state();
+  const lastWords = await page.locator('.toast[data-voice="boss"]').isVisible();
+  await until((s) => s.camera === "witness", 400);
+  await step(90);
+  await page.waitForTimeout(80);
+  const then = await state();
+  check(
+    "whoever dies of a burning name is heard first, and then the master forgets",
+    mourning.camera === "follow" && mourning.npc.allegiance === "Stranger" && lastWords && then.camera === "witness" && then.npc.line === "turn-stranger-name" && then.face.eyes === 1,
+    `${mourning.camera} ${mourning.npc.allegiance}, words ${lastWords} -> ${then.camera} ${then.npc.line}`,
+  );
+  await step(90);
+
   // Behind the pause menu he waits, and a new run forgets that he was forgetting.
   await forgets([0.5, 0.5, false], byFall);
   await page.keyboard.press("Escape");

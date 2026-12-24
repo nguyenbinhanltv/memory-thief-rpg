@@ -158,11 +158,12 @@ export class Soundscape {
    */
   say(text: string, throat: Throat, longest = Infinity, wait = 0): void {
     const { ctx } = this;
-    // Muted or not, whoever spoke before has lost the floor.
+    const said = syllables(text, throat.pace);
+    // Whoever has nothing left to say does not take the floor.
+    if (!said.length) return;
+    // Muted or not, whoever spoke before has lost it.
     this.silence(wait);
     if (!ctx || this.silent) return;
-    const said = syllables(text, throat.pace);
-    if (!said.length) return;
     const length = said.at(-1)!.at + said.at(-1)!.life;
     const bus = ctx.createGain();
     bus.connect(this.voices);

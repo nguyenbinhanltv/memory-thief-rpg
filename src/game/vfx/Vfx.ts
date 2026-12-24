@@ -426,6 +426,11 @@ export class Vfx {
     });
   }
 
+  /** How far the card has burned, `null` without one. For checks. */
+  get charred(): number | null {
+    return this.cardEffect.busy ? this.cardEffect.mesh.material.uniforms.uProgress.value : null;
+  }
+
   /** What the last card held up says, for checks. */
   words = "";
 
@@ -448,7 +453,7 @@ export class Vfx {
     const { cracked, pale } = WORN[card.decay];
     uniforms.uDry.value = cracked;
     // What came out of the master's head is broken, but he had not forgotten a word of it.
-    uniforms.uFill.value = card.origin === "stolen" ? 0 : pale;
+    uniforms.uFill.value = card.origin === "stolen" && card.domain === "Bond" ? 0 : pale;
     e.age = 0;
     e.life = life;
     e.busy = true;

@@ -104,6 +104,8 @@ export class Game {
   private eyes!: EyeParts;
   /** Seconds since the master began to forget, while the world stands still and watches. */
   private forgetting: number | null = null;
+  /** He has forgotten in the silence over the dead boss. The picture of it comes with his question. */
+  private late = false;
   /** What he will say when he has looked. */
   private unsaid: SpokenLine | null = null;
   private readonly cleared: EnemyView[] = [];
@@ -311,6 +313,7 @@ export class Game {
     // Every run is dealt differently. Tests hold the clock, and get the same run each time.
     this.random = createRandom(this.loop.manual ? this.seed : this.seed + 7919 * this.runs++);
     this.endWitness();
+    this.late = false;
     this.memory.reset();
     this.npc.reset();
     for (const view of this.enemyViews.values()) view.dispose();
@@ -542,7 +545,7 @@ export class Game {
     if (!this.mentor) return null;
     const { x, y, z } = this.mentor.world("head");
     const at = this.rig.look3d(x, y + 0.12, z);
-    return { x: at.x, y: at.y, eyes: this.mentor.eyes.open };
+    return { x: at.x, y: at.y, eyes: this.mentor.eyes.open, lamp: this.mentor.lamp.color.getHexString() };
   }
 
   /** What the last page shows, for checks. */
@@ -713,13 +716,17 @@ export class Game {
     this.slowLeft = 0;
     this.rig.mode = "witness";
     this.mentor.setAllegiance("Ally");
-    this.ui.set({ witness: true, line: null, extract: null, parryCue: null });
+    // Whatever was being said or shown belongs to a moment ago.
+    this.sound.silence();
+    this.ui.set({ witness: true, line: null, extract: null, parryCue: null, toast: null });
     const { player } = this.combat;
     const { mentorAt } = this.encounter;
     // Whoever stands between the lens and him steps aside for a moment.
     const gap = Math.hypot(player.pos.x - mentorAt.x, player.pos.z - mentorAt.z) || 1;
     const [fx, fz] = [(player.pos.x - mentorAt.x) / gap, (player.pos.z - mentorAt.z) / gap];
     this.ronin.aside = gap < 3.8;
+    // Strokes and sparks that stopped in the air are not part of this picture.
+    this.vfx.group.visible = false;
     for (const view of this.enemyViews.values()) {
       const [ex, ez] = [view.enemy.pos.x - mentorAt.x, view.enemy.pos.z - mentorAt.z];
       const along = ex * fx + ez * fz;
@@ -752,7 +759,10 @@ export class Game {
   private endWitness(): void {
     if (this.forgetting === null) return;
     this.forgetting = null;
+    this.vfx.group.visible = true;
     this.ronin.aside = false;
+    // The picture cuts back in this very frame, and he has to be in it.
+    this.ronin.update(this.combat.player, 0, 0, 1, this.combat.swallowed.length);
     for (const view of this.cleared.splice(0)) view.root.visible = true;
     this.loop.timeScale = this.purgeIn > 0 ? FALLING : 1;
     this.rig.mode = "follow";
@@ -854,6 +864,13 @@ export class Game {
     npc.events.on("line", (line) => {
       // While he forgets only his question counts. What he thinks of an anchor set behind the pause menu does not.
       if (this.forgetting !== null && !line.id.startsWith("turn-")) return;
+      if (this.late) {
+        this.late = false;
+        if (line.id.startsWith("turn-stranger")) {
+          this.witness();
+          this.sound.play("turned", WITNESS.dark);
+        } else this.mentor.setAllegiance(npc.state.allegiance, npc.state.hollow);
+      }
       if (line.mode === "talk") this.talked = true;
       ui.set({ objective: this.objective() });
       if (this.forgetting !== null && this.forgetting < WITNESS.word) {
@@ -865,7 +882,12 @@ export class Game {
     });
     npc.events.on("close", () => ui.set({ line: null }));
     npc.events.on("allegiance", ({ from, to }) => {
-      if (from === "Ally" && to === "Stranger" && !npc.state.hollow && !this.scripted) return this.witness();
+      if (from === "Ally" && to === "Stranger" && !npc.state.hollow && !this.scripted) {
+        // Nobody looks away from a dying man. The picture waits, like the question.
+        this.late = npc.hushed;
+        return this.late ? undefined : this.witness();
+      }
+      this.late = false;
       this.mentor.setAllegiance(to, npc.state.hollow);
       vfx.ring(this.scratch.set(encounter.mentorAt.x, 0, encounter.mentorAt.z), 3, to === "Hostile" ? "cinnabar" : "moon", 0.9);
     });
