@@ -25,6 +25,8 @@ import type { BurnFate } from "./narrative/consequences";
 import { exportRun } from "./narrative/endings";
 import { lastWords } from "./narrative/lastWords";
 import { NPCSystem } from "./narrative/NPCSystem";
+import type { SpokenLine } from "./narrative/NPCSystem";
+import { WITNESS } from "./narrative/witness";
 import { lastEnding, rememberEnding } from "./narrative/seenEndings";
 import { objectiveFor } from "./narrative/objective";
 import type { Domain, Vec2 } from "./types";
@@ -37,6 +39,8 @@ import type { Tone } from "./vfx/Vfx";
 import { BLANK_WORLD, worldLayers } from "./vfx/worldLayers";
 import { WorldMemoryPass } from "./vfx/worldMemoryPass";
 import { EnemyView, MentorView, RoninView } from "./world/ActorView";
+import { eyeParts } from "./world/Eyes";
+import type { EyeParts } from "./world/Eyes";
 import { LastPicture } from "./world/LastPicture";
 import { Arena } from "./world/Arena";
 import { Assets } from "./world/Assets";
@@ -85,6 +89,14 @@ export class Game {
   private ronin!: RoninView;
   private mentor!: MentorView;
   private last!: LastPicture;
+  private eyes!: EyeParts;
+  /** Seconds since the master began to forget, while the world stands still and watches. */
+  private forgetting: number | null = null;
+  /** What he will say when he has looked. */
+  private unsaid: SpokenLine | null = null;
+  private readonly cleared: EnemyView[] = [];
+  /** Scripts burn memories without the staging. */
+  private scripted = false;
   private readonly enemyViews = new Map<EnemyAI, EnemyView>();
   private readonly spawnMentor: Vec2 = { x: 0, z: 0 };
   private readonly watchPoint: Vec2 = { x: 0, z: 0 };
@@ -148,7 +160,7 @@ export class Game {
     this.ui = new UiBridge({
       phase: "loading", progress: 0, error: null, memory: this.memory.state, npc: this.npc.state, speaker: this.npc.speaker,
       line: null, purge: null, extract: null, parryCue: null, swallowed: [], canTalk: false, foe: null, objective: "",
-      blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, voice: null, logOpen: false, perfOpen: false, summary: null, sound: { volume: this.sound.volume, muted: this.sound.muted }, firstTime: false, frayed: false, arming: null,
+      blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, voice: null, witness: false, logOpen: false, perfOpen: false, summary: null, sound: { volume: this.sound.volume, muted: this.sound.muted }, firstTime: false, frayed: false, arming: null,
     });
 
     this.renderer = this.registry.track(new WebGLRenderer({ antialias: false, powerPreference: "high-performance" }));
@@ -257,7 +269,8 @@ export class Game {
     Object.assign(this.watchPoint, watch ? { x: watch.x, z: watch.z } : this.spawnMentor);
     this.vfx = new Vfx(this.scene, this.rig.camera, this.assets, this.registry);
     this.ronin = new RoninView(this.scene, this.assets, this.materials, this.registry);
-    this.mentor = new MentorView(this.scene, this.assets, this.materials, this.registry);
+    this.eyes = eyeParts(this.registry);
+    this.mentor = new MentorView(this.scene, this.assets, this.materials, this.registry, this.eyes);
     this.last = new LastPicture(this.scene, this.assets, this.materials, this.registry);
     this.combat = new CombatSystem(this.memory, this.npc, () => this.random());
     this.encounter = new Encounter(this.combat, this.npc, this.memory, {
@@ -286,6 +299,7 @@ export class Game {
   restart(phase: "title" | "playing" = "playing"): void {
     // Every run is dealt differently. Tests hold the clock, and get the same run each time.
     this.random = createRandom(this.loop.manual ? this.seed : this.seed + 7919 * this.runs++);
+    this.endWitness();
     this.memory.reset();
     this.npc.reset();
     for (const view of this.enemyViews.values()) view.dispose();
@@ -322,7 +336,7 @@ export class Game {
     if (phase === "title") this.rig.mode = "title";
     this.rig.update(0, 0, this.subject(), true);
     this.ui.set({
-      phase, line: null, purge: null, extract: null, parryCue: null, swallowed: [], canTalk: false, foe: null, toast: null, voice: null, summary: null,
+      phase, line: null, purge: null, extract: null, parryCue: null, swallowed: [], canTalk: false, foe: null, toast: null, voice: null, witness: false, summary: null,
       logOpen: false, speaker: this.npc.speaker, blade: this.bladeView(), objective: this.objective(),
     });
     if (phase === "playing") this.npc.bark("start");
@@ -340,7 +354,7 @@ export class Game {
       if (this.npc.inConversation) return this.npc.closeTalk();
       return this.setPaused(true);
     }
-    if (phase !== "playing" || this.purgeIn > 0) return;
+    if (phase !== "playing" || this.purgeIn > 0 || this.forgetting !== null) return;
     if (this.npc.inConversation) {
       const index = command.startsWith("slot") ? Number(command.slice(4)) : command === "extract" || command === "attack" ? 0 : -1;
       const choices = line?.choices ?? [];
@@ -423,16 +437,21 @@ export class Game {
     this.combat.recover();
     this.pass.focus = 0;
     this.loop.paused = false;
-    // The world holds its breath while the card burns.
-    this.loop.timeScale = 0.08;
-    this.slowLeft = BURN.life * 0.82;
+    if (this.forgetting === null) {
+      // The world holds its breath while the card burns.
+      this.loop.timeScale = 0.08;
+      this.slowLeft = BURN.life * 0.82;
+    }
     this.ui.set({ purge: null, phase: "playing" });
   }
 
   /** Debug: burn a card without taking damage. */
   forcePurge(domain: Domain, id?: string, willing = false): MemoryCard | null {
     const card = id ? this.memory.find(id) : this.memory.firstBurnable(domain);
-    return card ? (this.memory.purge(card.id, willing)?.card ?? null) : null;
+    this.scripted = true;
+    const burned = card ? (this.memory.purge(card.id, willing)?.card ?? null) : null;
+    this.scripted = false;
+    return burned;
   }
 
   /** Where the ronin is drawn, for tests. */
@@ -447,6 +466,14 @@ export class Game {
 
   get soundState(): string {
     return this.sound.state;
+  }
+
+  /** The master's face, for checks: where it is in the picture and how far his eyes are open. */
+  get face() {
+    if (!this.mentor) return null;
+    const { x, y, z } = this.mentor.world("head");
+    const at = this.rig.look3d(x, y + 0.12, z);
+    return { x: at.x, y: at.y, eyes: this.mentor.eyes.open };
   }
 
   /** What the last page shows, for checks. */
@@ -529,7 +556,8 @@ export class Game {
       // The one who has forgotten watches the moon, not the ronin.
       const at = this.encounter.mentorAt;
       const look = together && this.npc.state.hollow ? { x: at.x, z: at.z - 5 } : player.pos;
-      this.mentor.update(at, goal, look, simDt, realDt, this.npc.inConversation);
+      if (this.forgetting === null) this.mentor.update(at, goal, look, simDt, realDt, this.npc.inConversation);
+      else this.watchHimForget(realDt);
     }
     const foe = this.encounter.mentorFoe;
     const fighter = foe && this.enemyViews.get(foe);
@@ -548,7 +576,7 @@ export class Game {
     const subject = this.subject();
     this.rig.update(simDt, realDt, subject);
     inkShared.uSeeA.value.copy(this.chest);
-    const other = this.rig.mode === "mentor" ? subject.mentor : subject.focus;
+    const other = this.rig.mode === "mentor" || this.rig.mode === "witness" ? subject.mentor : subject.focus;
     if (other) inkShared.uSeeB.value.set(other.x, Math.max(1.2, subject.focusHeight * 0.55), other.z);
     else inkShared.uSeeB.value.copy(this.chest);
     this.pushHud(realDt);
@@ -603,6 +631,60 @@ export class Game {
     if (this.barkLeft > 0 && (this.barkLeft -= realDt) <= 0 && this.ui.get().line?.mode === "bark") this.ui.set({ line: null });
   }
 
+  /** His name, or the oath, has caught fire. The world stands still, and the picture is his face. */
+  private witness(): void {
+    this.forgetting = 0;
+    this.unsaid = null;
+    this.loop.timeScale = 0;
+    this.slowLeft = 0;
+    this.rig.mode = "witness";
+    this.mentor.setAllegiance("Ally");
+    this.ui.set({ witness: true, line: null, extract: null, parryCue: null });
+    const { player } = this.combat;
+    const { mentorAt } = this.encounter;
+    // Whoever stands between the lens and him steps aside for a moment.
+    const gap = Math.hypot(player.pos.x - mentorAt.x, player.pos.z - mentorAt.z) || 1;
+    const [fx, fz] = [(player.pos.x - mentorAt.x) / gap, (player.pos.z - mentorAt.z) / gap];
+    this.ronin.aside = gap < 3.8;
+    for (const view of this.enemyViews.values()) {
+      const [ex, ez] = [view.enemy.pos.x - mentorAt.x, view.enemy.pos.z - mentorAt.z];
+      const along = ex * fx + ez * fz;
+      if (along < -1 || along > 3.6 || Math.abs(ex * fz - ez * fx) > 1.3 + view.enemy.def.radius) continue;
+      view.root.visible = false;
+      this.cleared.push(view);
+    }
+    this.rig.update(0, 0, this.cameraSubject(), true);
+  }
+
+  /** Runs on real time. Returns while nothing else may move. */
+  private watchHimForget(realDt: number): void {
+    if (this.forgetting === null) return;
+    const before = this.forgetting;
+    const now = (this.forgetting += realDt);
+    const { mentorAt } = this.encounter;
+    if (before < WITNESS.dark && now >= WITNESS.dark) this.mentor.setAllegiance("Stranger");
+    if (before < WITNESS.word && now >= WITNESS.word && this.unsaid) {
+      this.ui.set({ line: this.unsaid });
+      this.barkLeft = BARK_TIME;
+      this.unsaid = null;
+    }
+    this.mentor.forget(mentorAt, this.combat.player.pos, now, realDt);
+    if (now < WITNESS.end) return;
+    this.endWitness();
+    this.vfx.ring(this.scratch.set(mentorAt.x, 0, mentorAt.z), 3, "moon", 0.9);
+    this.rig.update(0, 0, this.cameraSubject(), true);
+  }
+
+  private endWitness(): void {
+    if (this.forgetting === null) return;
+    this.forgetting = null;
+    this.ronin.aside = false;
+    for (const view of this.cleared.splice(0)) view.root.visible = true;
+    this.loop.timeScale = 1;
+    this.rig.mode = "follow";
+    this.ui.set({ witness: false });
+  }
+
   private subject() {
     this.followStory();
     return this.cameraSubject();
@@ -639,6 +721,7 @@ export class Game {
       focusHeight: focus?.def.height ?? 0,
       threat: threat ? threat.pos : null,
       mentor: this.encounter.mentorAt,
+      witness: MathUtils.smoothstep(this.forgetting ?? 0, 0.4, 1.4),
       // Eased out before he can fight, so the lens is back behind the ronin in time.
       reveal: arriving ? MathUtils.clamp(Math.min(arriving.time / 0.3, (SPAWN_TIME - arriving.time) / 0.45), 0, 1) : 0,
     };
@@ -656,7 +739,6 @@ export class Game {
   // ------------------------------------------------------------------ events -> picture and UI
 
   private wire(): void {
-    wireSound(this.sound, this);
     const { combat, vfx, ui, npc, memory, encounter } = this;
     const c = combat.events;
 
@@ -666,7 +748,7 @@ export class Game {
       if (card.domain === "World") this.pass.setOrigin(combat.player.pos.x, combat.player.pos.z);
       this.pass.setTarget(worldLayers(memory));
       this.ronin.setOath(memory.bondStrength("oath"));
-      const { life, hold } = willing ? BLAZE : BURN;
+      const { life, hold } = willing && this.forgetting === null ? BLAZE : BURN;
       vfx.burnCard(card, life, hold);
       vfx.spray(this.chest, 36, card.domain === "Bond" ? "lamp" : "ink", 3.4);
       vfx.ring(this.chest, 6.5, card.domain === "World" ? "dusk" : "moon", 1);
@@ -683,11 +765,16 @@ export class Game {
     npc.events.on("line", (line) => {
       if (line.mode === "talk") this.talked = true;
       ui.set({ objective: this.objective() });
+      if (this.forgetting !== null && this.forgetting < WITNESS.word) {
+        this.unsaid = line;
+        return ui.set({ line: null });
+      }
       ui.set({ line });
       this.barkLeft = line.mode === "bark" ? BARK_TIME : 0;
     });
     npc.events.on("close", () => ui.set({ line: null }));
-    npc.events.on("allegiance", ({ to }) => {
+    npc.events.on("allegiance", ({ from, to }) => {
+      if (from === "Ally" && to === "Stranger" && !npc.state.hollow && !this.scripted) return this.witness();
       this.mentor.setAllegiance(to, npc.state.hollow);
       vfx.ring(this.scratch.set(encounter.mentorAt.x, 0, encounter.mentorAt.z), 3, to === "Hostile" ? "cinnabar" : "moon", 0.9);
     });
@@ -719,7 +806,7 @@ export class Game {
     });
 
     c.on("spawn", ({ enemy }) => {
-      const view = new EnemyView(enemy, this.scene, this.assets, this.materials, this.registry, (++this.spawned * 2.399) % 10);
+      const view = new EnemyView(enemy, this.scene, this.assets, this.materials, this.registry, (++this.spawned * 2.399) % 10, this.eyes);
       this.enemyViews.set(enemy, view);
       if (enemy.def.kind === "mentor") {
         // The same man, now holding the staff for another reason.
@@ -924,6 +1011,8 @@ export class Game {
       this.loop.timeScale = 0.12;
       this.npc.closeTalk();
     });
+    // Last, so that the picture has decided when a line is said.
+    wireSound(this.sound, this, () => this.forgetting !== null);
   }
 
   /** What `E` would do to this enemy at this moment. Cuts during the window can change it. */

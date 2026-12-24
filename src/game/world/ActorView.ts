@@ -14,6 +14,9 @@ import type { Allegiance, BladeId, Vec2 } from "../types";
 import { createDress, dress } from "./Assets";
 import type { AssetName, Assets, Dress } from "./Assets";
 import { deathTime, dissolve } from "./dissolve";
+import { WITNESS } from "../narrative/witness";
+import { Eyes } from "./Eyes";
+import type { EyeParts } from "./Eyes";
 import { holds } from "./LastPicture";
 
 const SPECIES: Record<EnemyKind | "ronin", { asset: AssetName; base: BaseId; glow: [string, number]; blade: BladeId | null }> = {
@@ -145,6 +148,8 @@ export class RoninView extends Actor {
   private readonly blades = new Map<BladeId, Object3D>();
   private readonly scarf: InkMaterial;
   private gone = 0;
+  /** Out of the picture for a moment, because he would stand in front of the lens. */
+  aside = false;
 
   constructor(scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry) {
     super("ronin", assets, materials, registry);
@@ -189,8 +194,6 @@ export class RoninView extends Actor {
     this.gone = gone;
     this.setErode(gone);
     this.scarf.ink.uErode.value = gone;
-    this.root.visible = gone < 1;
-    for (const cloth of this.cloths) cloth.mesh.visible = gone < 1;
   }
 
   snap(player: Player): void {
@@ -215,7 +218,9 @@ export class RoninView extends Actor {
     this.tear(held ? 0.055 + 0.035 * held : 0, realDt);
     this.cloakGone += (this.cloakTarget - this.cloakGone) * (1 - Math.exp(-realDt * 1.8));
     this.cloakMaterial.ink.uErode.value = this.cloakGone;
-    this.cloak.mesh.visible = this.cloakGone < 0.99 && this.gone < 1;
+    this.root.visible = this.gone < 1 && !this.aside;
+    for (const cloth of this.cloths) cloth.mesh.visible = this.root.visible;
+    if (this.cloakGone >= 0.99) this.cloak.mesh.visible = false;
     this.fade(realDt);
   }
 
@@ -244,9 +249,10 @@ export class EnemyView extends Actor {
   readonly enemy: EnemyAI;
   private readonly halo: Object3D | undefined;
 
-  constructor(enemy: EnemyAI, scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry, phase: number) {
+  constructor(enemy: EnemyAI, scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry, phase: number, parts: EyeParts) {
     super(enemy.def.kind, assets, materials, registry, phase);
     this.enemy = enemy;
+    if (enemy.def.kind === "mentor") new Eyes(this.socket("head"), parts).set(1);
     this.halo = this.root.getObjectByName("halo") ?? undefined;
     scene.add(this.root);
     this.setErode(1);
@@ -291,6 +297,9 @@ export class EnemyView extends Actor {
   }
 }
 
+/** The hand that was held out comes down. */
+const FORGETS: Pose = { hips: [0, -8, 0], torso: [-2, -4, 0], head: [-3, 12, 5], arm_upper_L: [-2, 0, 4], arm_lower_L: [-8, 0, 0] };
+
 const LAMP: Record<Allegiance, { color: string; power: number; light: number }> = {
   Ally: { color: "#ffb45e", power: 3.4, light: 3.6 },
   Stranger: { color: "#c9d2d8", power: 1.1, light: 1.6 },
@@ -311,15 +320,19 @@ export class MentorView extends Actor {
   private stance: Pose = MENTOR_STANCE.Ally;
   /** What he knew of the ronin was taken out of him. */
   private robbed = false;
+  readonly eyes: Eyes;
+  private awake = 0;
 
-  constructor(scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry) {
+  constructor(scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry, parts: EyeParts) {
     super("mentor", assets, materials, registry);
+    this.eyes = new Eyes(this.socket("head"), parts);
     scene.add(this.root, this.lamp);
   }
 
   setAllegiance(allegiance: Allegiance, hollow = false): void {
     this.stance = MENTOR_STANCE[hollow ? "hollow" : allegiance];
     this.robbed = hollow;
+    this.awake = allegiance === "Ally" ? 0 : 1;
     const { color, power, light } = LAMP[allegiance];
     this.setGlow(color, power);
     this.lamp.color.set(color);
@@ -360,11 +373,24 @@ export class MentorView extends Actor {
     this.puppet.update(simDt, {
       speed: this.speed, forward: 1, left: 0, clip: null, phase: 0, held: null, stance: { ...stance, head: [x + nod, y, z] }, snap: 5,
     });
+    this.eyes.ease(this.awake, realDt);
     this.tear(this.robbed ? 0.105 : 0, realDt);
     this.fade(realDt);
   }
 
+  /** The world stands still and he forgets. `t` in seconds since the memory caught fire. */
+  forget(at: Vec2, look: Vec2, t: number, realDt: number): void {
+    this.yaw = Math.atan2(look.x - at.x, look.z - at.z);
+    this.place(at, at, this.yaw, this.yaw, 1);
+    this.puppet.update(realDt, {
+      speed: 0, forward: 1, left: 0, clip: null, phase: 0, held: null, stance: t < WITNESS.dark ? MENTOR_STANCE.Ally : FORGETS, snap: 6,
+    });
+    this.eyes.ease(t < WITNESS.look ? 0 : 1, realDt);
+    this.fade(realDt);
+  }
+
   snap(at: Vec2, look: Vec2): void {
+    this.eyes.set(this.awake);
     this.flicker = 0;
     this.lamp.intensity = this.reach;
     this.hitFlash("#ffffff", 0);

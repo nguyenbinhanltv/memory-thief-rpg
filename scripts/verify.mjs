@@ -759,6 +759,64 @@ try {
     `${reads.enemies[0].state}, ${aloud}, ${reads.npc.line}, ${stopped.enemies[0].state}`,
   );
 
+  // ---------------------------------------------------------------- he forgets, and the picture is his face
+  const forgets = async (place, burn) => {
+    await run((at) => {
+      const m = window.__MEMORY_THIEF__;
+      m.setCamera("follow");
+      m.restart();
+      m.step(30);
+      m.place(at[0], at[1], Math.PI);
+      if (at[2]) m.begin();
+      m.step(100);
+      m.rest();
+    }, place);
+    await burn();
+    const start = await state();
+    await step(30);
+    const first = await state();
+    await step(60);
+    return { start, first, second: await state() };
+  };
+  const byFall = async () => {
+    await run(() => window.__MEMORY_THIEF__.lethal());
+    await until((s) => s.phase === "purge", 120);
+    await run(() => window.__MEMORY_THIEF__.confirmPurge("ten-su-phu"));
+  };
+  const byHand = async () => {
+    await page.keyboard.down("KeyF");
+    await step(2);
+    await page.keyboard.press("Digit4");
+    await until((s) => s.camera === "witness", 120);
+    await page.keyboard.up("KeyF");
+  };
+  const inside = ({ x, y }) => Math.abs(x) < 0.9 && Math.abs(y) < 0.9;
+  for (const [how, place, burn] of [["a fall", [0.5, 0.5, true], byFall], ["a burn by choice, close to him", [-2, 1.6, false], byHand]]) {
+    const { start, first, second } = await forgets(place, burn);
+    await shot(how === "a fall" ? "forgets" : "forgets-close");
+    const still = JSON.stringify([start.enemies.map((e) => [e.x, e.z]), start.player.composure, start.tick]) === JSON.stringify([second.enemies.map((e) => [e.x, e.z]), second.player.composure, second.tick]);
+    check(
+      `he forgets after ${how}: first the lamp, then the eyes, then the question, and nothing else moves`,
+      first.camera === "witness" && first.npc.line === null && first.face.eyes === 0 && inside(first.face) && second.npc.line === "turn-stranger-name" && second.face.eyes === 1 && inside(second.face) && still,
+      `${first.npc.line} ${first.face.eyes} -> ${second.npc.line} ${second.face.eyes}, still ${still}`,
+    );
+    await step(90);
+    const gone = await state();
+    check(`and the world goes on after ${how}`, gone.camera === "follow" && gone.timeScale === 1 && gone.last.ronin && gone.tick > second.tick && gone.npc.allegiance === "Stranger");
+  }
+  // Behind the pause menu he waits, and a new run forgets that he was forgetting.
+  await forgets([0.5, 0.5, false], byFall);
+  await page.keyboard.press("Escape");
+  await step(200);
+  const waits = await state();
+  await page.keyboard.press("Escape");
+  await step(4);
+  const resumes = await state();
+  await run(() => window.__MEMORY_THIEF__.restart());
+  await step(30);
+  const anew = await state();
+  check("his forgetting waits behind the pause menu, and does not follow into a new run", waits.phase === "paused" && resumes.camera === "witness" && anew.camera === "follow" && anew.timeScale === 1 && anew.face.eyes === 0 && anew.npc.allegiance === "Ally", `${waits.phase}, ${resumes.camera}, ${anew.camera} ${anew.face.eyes}`);
+
   // ---------------------------------------------------------------- the card is a window
   await run(() => window.__MEMORY_THIEF__.restart());
   await step(5);

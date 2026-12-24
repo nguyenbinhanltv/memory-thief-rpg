@@ -2,6 +2,7 @@ import type { CombatSystem } from "../combat/CombatSystem";
 import type { Encounter } from "../engine/Encounter";
 import type { MemoryEngine } from "../engine/MemoryEngine";
 import type { NPCSystem } from "../narrative/NPCSystem";
+import { WITNESS } from "../narrative/witness";
 import type { Soundscape } from "./Soundscape";
 import { CALL, THROATS } from "./speech";
 
@@ -15,8 +16,11 @@ interface Sources {
 /** A bark has to be over before its box closes. */
 const LONGEST_BARK = 5;
 
+/** While the picture is his face: the lamp goes out, he looks, and only then he speaks. */
+const { dark: DARK, word: WORD } = WITNESS;
+
 /** Which event makes which sound. Nothing here can change the game. */
-export function wireSound(sound: Soundscape, { combat, memory, npc, encounter }: Sources): void {
+export function wireSound(sound: Soundscape, { combat, memory, npc, encounter }: Sources, forgetting: () => boolean): void {
   const c = combat.events;
   c.on("swing", ({ combo }) => sound.play(combo === 2 ? "heavySwing" : "swing"));
   c.on("skill", ({ skill, blaze }) => {
@@ -50,9 +54,9 @@ export function wireSound(sound: Soundscape, { combat, memory, npc, encounter }:
     // Whoever has forgotten his name hears a stranger: the words are there, the melody is not.
     const range = allegiance === "Ally" ? 1 : 0.3 + 0.7 * memory.bondStrength("name");
     // One after the other: the call, the pupil who heard it too, the master. And over the dead, the one note first.
-    const wait = id.startsWith("both-") ? CALL + 0.85 : id.startsWith("called-") ? CALL : id.includes("down-") ? 1.2 : 0;
+    const wait = id.startsWith("both-") ? CALL + 0.85 : id.startsWith("called-") ? CALL : id.includes("down-") ? 1.2 : forgetting() ? WORD : 0;
     sound.say(text, { ...THROATS.master, range }, mode === "bark" ? LONGEST_BARK - wait : undefined, wait);
   });
-  npc.events.on("allegiance", ({ to }) => sound.play(to === "Ally" ? "home" : "turned"));
+  npc.events.on("allegiance", ({ to }) => sound.play(to === "Ally" ? "home" : "turned", forgetting() ? DARK : 0));
   encounter.events.on("ended", ({ survived, ending }) => survived && ending !== "no-self" && sound.play("home"));
 }

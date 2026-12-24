@@ -129,8 +129,8 @@ export class Soundscape {
     if (this.ctx?.state === "suspended" && !this.halted) void this.ctx.resume();
   }
 
-  play(name: Sound): void {
-    this.sound(name, SOUNDS[name]);
+  play(name: Sound, wait = 0): void {
+    this.sound(name, SOUNDS[name], wait);
   }
 
   skill(id: SkillId): void {
@@ -230,14 +230,14 @@ export class Soundscape {
     if (document.hidden) void this.ctx?.suspend();
   };
 
-  private sound(key: string, make: (voice: Voice) => void): void {
+  private sound(key: string, make: (voice: Voice) => void, wait = 0): void {
     const { ctx } = this;
     if (!ctx || ctx.state !== "running" || this.silent) return;
     const now = ctx.currentTime;
     // One cut that lands on three people is one sound.
     if (now - (this.recent.get(key) ?? -1) < 0.045) return;
     this.recent.set(key, now);
-    make({ ctx, out: this.effects, at: now });
+    make({ ctx, out: this.effects, at: now + wait });
   }
 
   private applyLevel(): void {

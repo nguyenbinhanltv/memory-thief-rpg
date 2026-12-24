@@ -70,6 +70,8 @@ export function createDebugApi(game: Game) {
         sound: game.soundState,
         speaking: game.someoneTalks,
         last: game.lastPage,
+        face: game.face,
+        timeScale: loop.timeScale,
         burn: game.vfx?.burn ?? null,
         render: {
           frames: game.drawn,

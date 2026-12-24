@@ -2,10 +2,10 @@ import { MathUtils, PerspectiveCamera, Vector3 } from "three";
 import type { Vec2 } from "../types";
 import { angleDelta } from "../combat/moves";
 
-export type CameraMode = "follow" | "mentor" | "overview" | "duel" | "pond" | "title" | "ending";
+export type CameraMode = "follow" | "mentor" | "overview" | "duel" | "pond" | "title" | "ending" | "witness";
 
 /** Modes offered in the debug panel. "title" and "ending" belong to their screens. */
-export const CAMERA_MODES: Exclude<CameraMode, "title" | "ending">[] = ["follow", "duel", "mentor", "overview", "pond"];
+export const CAMERA_MODES: Exclude<CameraMode, "title" | "ending" | "witness">[] = ["follow", "duel", "mentor", "overview", "pond"];
 
 export interface CameraSubject {
   player: Vec2;
@@ -13,6 +13,8 @@ export interface CameraSubject {
   /** Soft-locked enemy, or the Mentor during a conversation. */
   focus: Vec2 | null;
   focusHeight: number;
+  /** How close the lens has come to the master's face, 0..1. */
+  witness?: number;
   /** Another living enemy. The picture has to hold both. */
   threat: Vec2 | null;
   mentor: Vec2;
@@ -169,6 +171,18 @@ export class CameraRig {
     if (this.mode === "pond") {
       this.wantAt.set(-9.8, 1.35, 9.8);
       this.wantLook.set(-3.2, 1.9, -13);
+      return;
+    }
+    if (this.mode === "witness") {
+      // From where the ronin stands. The master has the left third, the burning memory the right one.
+      const dx = player.x - mentor.x;
+      const dz = player.z - mentor.z;
+      const gap = Math.hypot(dx, dz) || 1;
+      const [fx, fz] = [dx / gap, dz / gap];
+      const k = this.calm ? 1 : (s.witness ?? 0);
+      const d = MathUtils.lerp(3.1, 2.1, k);
+      this.wantAt.set(mentor.x + fx * d, 1.5 + 0.12 * k, mentor.z + fz * d);
+      this.wantLook.set(mentor.x + fz * 0.31 * d, 1.62 + 0.12 * k, mentor.z - fx * 0.31 * d);
       return;
     }
     if (this.mode === "mentor") {
