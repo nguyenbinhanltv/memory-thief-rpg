@@ -15,11 +15,7 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] The boss fights with the memory he swallowed
-- [ ] The boss speaks with what he eats, and dies under his real name
-- [ ] Call the master's name and the boss hears it too: he was a pupil first
 - [ ] A stolen move comes back weaker each time, and the purge row shows what every card is going through
-- [ ] Smooth the brush outlines: an edge pass after the grade
 - [ ] Draw everything between ticks: cloak hem, scarf, facing and the thrown crescent
 - [ ] Frame loop: no black frame on resize, paused means paused, and the resolution can come back
 - [ ] 200 % zoom and low windows: titles, skill keys, the boss's name and the parry cue stay visible
@@ -30,6 +26,26 @@ In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item
 - [ ] Move the strokes out of Game.ts
 
 ## Rounds
+
+### 12 (2026-12-24): what he ate
+
+- **Feature.** The boss fights with the memory he swallowed: Nhất Thiểm and Nguyệt Luân come back as his own
+  strokes. Parry one and exactly that memory returns. Burn it in the middle of his swing and the stroke is
+  gone. Call the master beside him and he stops once, then hungers for that name.
+- **Dialogue.** The boss has a voice: a line for every memory he eats, one when it is torn out, one when it
+  burns, and four last words. He dies under his real name, Tuyết Hành. The master has nine new lines.
+- **GLSL.** A stolen stroke comes back with round bites out of its outer edge. The finished picture goes
+  through an edge pass: 12107 hard steps in the paper scene became 1838, washes and grain untouched.
+- **Graphics.** Outlines of the scenery no longer show through paint: strokes count their coverage in the
+  alpha of the HDR target. The follow camera keeps the attacker out from behind the ronin. The last picture is
+  a cut, on open ground, without the wound at its edges.
+- **Review.** Four readers went over rounds 10 and 11 and found 31 defects, several of them twice. All are
+  fixed. The worst: one burned memory could be cast three times, an anchor in its afterglow made it free, a
+  word with the hostile master ended the run before he could fight, the prompt said mercy when `E` meant theft,
+  and three checks stayed green with their feature removed. The rules and story findings were confirmed by a
+  second reader; the picture and flow findings were checked here, against pictures and by the new checks.
+- **Balance.** 60 bot runs per skill level: burns per run moved by 0.25 at most, every run still ends.
+- **Checks.** 109 unit tests, 79 WebGL checks.
 
 ### 11 (2026-12-24): the third way
 

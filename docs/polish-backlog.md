@@ -3,88 +3,6 @@
 Details for the open items in [memory-log.md](memory-log.md), from the review of the state after round 7.
 Every bug here was checked by a second reader. File names and lines refer to the code at that time.
 
-## The boss fights with the memory he swallowed
-
-*feature* · `src/game/combat/moves.ts`, `src/game/combat/EnemyAI.ts`, `src/game/combat/CombatSystem.ts`, `src/game/anim/clips.ts`, `src/game/Game.ts`, `scripts/shots.mjs`, `tests/combat.test.ts`
-
-**Why.** swallow() disables your key and nothing else: the boss does nothing with what he took. After both signature thefts his only move is b_sweep for the rest of the fight, so good play makes him poorer. The master promises more: 'Giờ nó giật ký ức của con mà vá vào.'
-
-**How.**
-
-moves.ts: two new MoveIds.
-- s_thiem 'Nhất Thiểm': lane 6.2 x 1.9, windup 0.8, active 0.16, recovery 1.0, cooldown 5, range [2, 7], damage 38, lunge 5.2, weight 5, parryable.
-- s_nguyet 'Nguyệt Luân': lane 11 x 2, windup 0.95, active 0.12, recovery 1.0, cooldown 5, range [3, 12], damage 34, lunge 0, weight 5, parryable.
-`SWALLOWED_MOVE: Partial<Record<SkillId, MoveId>> = { nhat_thiem: 's_thiem', nguyet_luan: 's_nguyet', thich_hon: 'g_lunge', van_danh: 'b_slam', thon_danh: 'b_devour' }`.
-
-EnemyAI: `borrowed = new Set<MoveId>()`. availableMoves() = def moves not stolen, plus the borrowed ones without duplicates. fragments() must read def.moves minus stolen only, or a borrowed g_lunge would count as a move of his.
-
-CombatSystem: one helper rebuilds the boss's `borrowed` from `swallowed`; call it from swallow, tryExtract, burnInside and forgetSwallowed.
-Parrying a borrowed stroke returns that exact memory: inBelly and tryExtract pick the swallowed card whose SWALLOWED_MOVE equals enemy.move?.id, otherwise the last one. Splice that id instead of pop().
-
-Picture: anim/clips.ts maps s_thiem to the existing thrust clip and s_nguyet to sweepLeft. Game.enemyVfx has no default case, so add both ids there: a 'moon' streak and slash with an ink edge. Your own colour comes back at you, and nothing new compiles. b_slam and g_lunge keep their strokes.
-Foe hint while he holds a card with a move: 'Nó đang chém bằng Nhất Thiểm của ngươi: đỡ đòn để đoạt lại' (the skill name varies). ta_duong and goi_ten keep the current hint.
-Add a shot 'boss-borrowed'.
-
-**Done when.** Unit: after a swallow of nhat-thiem, availableMoves contains s_thiem; parrying it returns nhat-thiem even with a second card in the belly; after the return the move is gone; fragments() never lists a borrowed move. The bot runs still finish (record burns before and after in the memory log). boss-borrowed.png shows the pale streak coming from the boss.
-
-## The boss speaks with what he eats, and dies under his real name
-
-*dialogue* · `src/game/narrative/bossVoice.ts`, `src/game/Game.ts`, `src/game/UiBridge.ts`, `src/game/combat/CombatSystem.ts`, `src/ui/Hud.tsx`, `src/ui/App.tsx`, `src/ui/styles.css`, `tests/combat.test.ts`, `scripts/verify.mjs`
-
-**Why.** The boss has no line at all. The moment he takes a memory is a narrator toast, 'Nó nuốt mất Nguyệt Luân', which is the third copy of one fact on screen (the foe hint and the violet card say it too). His false name is unwritten letter by letter, but at the last letter the bar just disappears, and 'Tuyết Hành' never appears on it. When a memory burns inside him nobody reacts, because burnInside emits nothing.
-
-**How.**
-
-New pure module src/game/narrative/bossVoice.ts: bossSays(moment, { skill, worldLost, mentorDown }): string. Show it through the existing toast: toast: { key, text, voice?: 'boss' }. CSS .toast[data-voice='boss']: italic, colour #b9b0ff, 4.2 s instead of 2.8 s.
-
-LINES.
-Swallow (replaces 'Nó nuốt mất ...'):
-- nhat_thiem: '“Một sáng tuyết... Ta cũng từng có một sáng như thế.”'
-- nguyet_luan: '“Nửa vầng trăng. Nửa kia ta nuốt lâu rồi.”'
-- ta_duong: '“Ấm. Màu này gọi là gì?”'
-- goi_ten: '“Vô Trần. Ta gọi tên này trước ngươi.”'
-- thich_hon: '“Đứa này ta nuốt rồi. Sao còn sót?”'
-- van_danh, thon_danh: '“Trả đây. Của ta.”'
-Torn back out by a parry: '“Khoan. Ta vừa mới nhớ ra.”'
-Burned inside him: '“Nóng... Sư phụ, nóng.”' New event innerFire { enemy, card }, emitted in burnInside BEFORE the damage, so his last words win if the fire kills him.
-Death, first match wins:
-- mentorDown: '“Sư phụ đâu?”'
-- worldLost 2+: '“Trắng quá... Tuyết rơi rồi à?”'
-- otherwise: '“Tuyết Hành. À. Hóa ra là tên ta.”'
-Say it in the 'enemyHit' handler when killed and kind is boss. In 'regurgitate' skip the toast when !torn: it fires right after the kill and would overwrite his last words.
-
-TRUE NAME. In syncUi, while encounter.boss?.state === 'dead' and boss.time < 3.4 (EnemyView.deathTime), set foe = { name: 'Tuyết Hành', erased: 0, hint: 'Nó nhớ ra rồi' }, ahead of the mentorFoe branch. FoeName keys its spans by index, so letters without a predecessor would mount at full strength: key the word list by foe.name and give new letters a 0.9 s opacity and blur keyframe, off under prefers-reduced-motion. Keep whatever the in-flight round did for the master's name in this function.
-
-**Done when.** Unit: bossSays returns a line for every SkillId that has a card and for every death case. verify: after the kill .foe has an aria-label starting with 'Tuyết Hành', then disappears. boss-half.png shows the violet quote instead of the narrator toast. The program count is unchanged.
-
-## Call the master's name and the boss hears it too: he was a pupil first
-
-*feature* · `src/game/combat/CombatSystem.ts`, `src/game/combat/EnemyAI.ts`, `src/game/combat/moves.ts`, `src/game/narrative/dialogue.ts`, `src/game/Game.ts`, `scripts/shots.mjs`, `tests/combat.test.ts`, `tests/npc.test.ts`
-
-**Why.** ally-enemy says the boss was 'Từng là một đệ tử của ta', yet when the ronin shouts the master's name beside him nothing happens. Kẻ Nuốt Tên eats Combat skills first and in a normal run never touches the one card that is a name. When the oath is burned and the name still lives, key 4 costs 16 s of cooldown for a line of text.
-
-**How.**
-
-RULE, once per run. When goi_ten is used while the boss is alive, past 'spawn' and not already staggered:
-- He stops and listens. New EnemyAI.falter(): move = null; enter('stagger'). That is 1.2 s at damage x1.35, with no extract window, because extractState stays null.
-- From then on he is hungry for that name: CombatSystem.heardName = true, and swallow() picks the card with skill 'goi_ten' first if it is living and not pinned. The World-Anchor is the honest counter.
-- It works whatever the master's allegiance.
-
-CODE. In playerSkill before emitting 'skill': `const startled = skill.id === 'goi_ten' && this.startle();`. startle() returns false if heardName is already set; otherwise it finds the boss, sets the flag, calls falter() and emits 'startled' { enemy }. Add `startled` to the skill event. Clear heardName in reset().
-
-Game: skillVfx 'goi_ten' barks trigger 'calledBoth' when startled, otherwise 'called'; skip the 'Không ai thưa' toast when startled. On 'startled': enemyViews.get(enemy)?.hitFlash('#ffb45e', 1, 2), vfx.ring at his feet, tone 'lamp', radius 4, and the toast '“Sư... phụ?”' (with voice 'boss' if that has shipped). All effects are pooled, so nothing new compiles.
-
-LINES (calledBoth, new Trigger).
-- Ally, worldLost 0-1: 'Ta đây. Cả hai đứa.'
-- Ally, 2+: 'Cả nó cũng nghe.'
-- Stranger: 'Sao nó cũng quay lại? Hai ngươi gọi ai?'
-- Hostile: 'Im. Nó nghe thấy rồi.'
-- Hollow: 'Hai đứa gọi chung một tên. Chắc người ấy tốt lắm.'
-skill hint for goi_ten: 'Sư phụ thắp đèn giúp ngươi. Nó cũng nghe thấy.'
-Add a shot 'boss-called'.
-
-**Done when.** Unit: duel('boss'), useSlot(3) -> enemy.state 'stagger' and extractState null; a second call gives no stagger. Below half, the next landed hit swallows 'ten-su-phu' for 20 seeds, and another card when the name is pinned. boss-called.png shows the boss slumped in his stagger pose with the master's amber streak on him and 'Ta đây. Cả hai đứa.' in the box.
-
 ## A stolen move comes back weaker each time, and the purge row shows what every card is going through
 
 *feature* · `src/game/engine/MemoryEngine.ts`, `src/game/narrative/consequences.ts`, `src/game/Game.ts`, `src/ui/PurgeModal.tsx`, `src/ui/App.tsx`, `src/ui/styles.css`, `tests/memory.test.ts`, `tests/combat.test.ts`, `scripts/verify.mjs`, `README.md`
@@ -108,41 +26,6 @@ ROW. BurnPreview.weakened becomes { id, name, to: Decay }[], `to` one step down.
 The status text is part of the radio's label, so screen readers hear it. Update README 'Parry-Extract'.
 
 **Done when.** Unit: the steal and burn loop gives Intact, Faded, Fractured, then null (update the 'Stealing the same move twice' test, which expects Intact after a burn). verify swallows nguyet-luan, calls lethal() and finds one label with data-held and 'Bị nuốt'; selecting hoang-hon marks exactly ho-soi-trang and den-long with '→ Phai'; selecting nhat-thiem moves the mark. purge-choice.png reads without looking at the price columns.
-
-## Smooth the brush outlines: an edge pass after the grade
-
-*glsl* · `src/game/vfx/worldMemoryPass.ts`, `scripts/verify.mjs`
-
-**Why.** The outline is computed from a single-sample depth texture after the MSAA resolve, and the canvas has no antialiasing, so nothing smooths it. On paper the picture is nothing but outlines, so the state that should look crispest looks the most pixelated. In ink-danger.png (x 960-1430, y 320-420) 581 neighbouring pixel pairs differ by more than 110 levels.
-
-**How.**
-
-WorldMemoryPass: a new target `this.ldr = new WebGLRenderTarget(1, 1, { minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false })` through registry.track, sized w x h in resize(). In render() the composite goes to ldr; then draw with this.blur, uMode 3, tSource = ldr.texture, uStep = (1/w, 1/h), target null. At the top of main() in brightFragment:
-```
-if (uMode == 3) {
-  const vec3 L = vec3(0.299, 0.587, 0.114);
-  vec3 m = texture2D(tSource, vUv).rgb;
-  float c = dot(m, L);
-  float nw = dot(texture2D(tSource, vUv + vec2(-1.0,  1.0) * uStep).rgb, L);
-  float ne = dot(texture2D(tSource, vUv + vec2( 1.0,  1.0) * uStep).rgb, L);
-  float sw = dot(texture2D(tSource, vUv + vec2(-1.0, -1.0) * uStep).rgb, L);
-  float se = dot(texture2D(tSource, vUv + vec2( 1.0, -1.0) * uStep).rgb, L);
-  float lo = min(c, min(min(nw, ne), min(sw, se)));
-  float hi = max(c, max(max(nw, ne), max(sw, se)));
-  if (hi - lo < max(0.06, hi * 0.12)) { gl_FragColor = vec4(m, 1.0); return; }  // grain and washes stay untouched
-  vec2 dir = vec2(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se));
-  dir /= min(abs(dir.x), abs(dir.y)) + max((nw + ne + sw + se) * 0.03125, 0.0078);
-  dir = clamp(dir, -8.0, 8.0) * uStep;
-  vec3 a = 0.5 * (texture2D(tSource, vUv - dir / 6.0).rgb + texture2D(tSource, vUv + dir / 6.0).rgb);
-  vec3 b = 0.5 * a + 0.25 * (texture2D(tSource, vUv - dir * 0.5).rgb + texture2D(tSource, vUv + dir * 0.5).rgb);
-  float lb = dot(b, L);
-  gl_FragColor = vec4(lb < lo || lb > hi ? a : b, 1.0);
-  return;
-}
-```
-Correction to the original review: three's program key contains the output colour space, which differs between a render target and the screen. Drawing `blur` to the screen therefore creates one extra variant of it. warm() already runs the whole pass, so the variant compiles behind the loading screen; expect the title's program count to rise by one (27 to 28) and stay flat afterwards. The shaders write sRGB themselves and include no colour-space chunk, so the picture does not shift.
-
-**Done when.** verify counts horizontal steps above 110 levels in that ink-danger box with the HUD hidden and expects fewer than 300 (581 today). Dusk pictures keep their grain. No program compiles after the title, and the tracked-resource and teardown checks stay green.
 
 ## Draw everything between ticks: cloak hem, scarf, facing and the thrown crescent
 
