@@ -152,6 +152,20 @@ const SCENES = {
     m.setCamera("pond");
     m.step(260);
   },
+  "boss-reading"(m) {
+    m.step(30);
+    m.place(0.6, 1.2, Math.PI);
+    m.boss();
+    m.step(110);
+    m.rest();
+    m.hurt(420);
+    for (let i = 0; i < 400 && m.snapshot().enemies[0].state !== "recite"; i++) {
+      m.rest();
+      if (m.snapshot().enemies[0].state !== "fading") m.hurt(1);
+      m.advance(1);
+    }
+    m.step(42);
+  },
   "boss-called"(m) {
     m.step(30);
     m.place(0.6, -1.2, Math.PI);

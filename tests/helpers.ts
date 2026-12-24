@@ -30,6 +30,8 @@ export interface BotSkill {
   /** Chance to parry a strike that is about to land. */
   parry: number;
   extract: boolean;
+  /** When it throws its memories: now and then (default), never, or only at a boss who is reading. */
+  skills?: "never" | "reading";
   /** Picks the card to burn from the burnable list. */
   burn?: (ids: string[]) => string;
 }
@@ -68,13 +70,18 @@ export function play(seed: number, bot: BotSkill, maxSeconds = 600, watch?: (run
       }
       if (willParry && threat.strikeIn! < 0.14) player.press("parry");
     } else decided = null;
-    if (target && !(threat && threat.strikeIn! < 0.45)) {
+    // Somebody who has just seen him vanish needs a moment to see where he went.
+    const lost = target?.state === "recite" && target.time < 0.35;
+    if (target && !lost && !(threat && threat.strikeIn! < 0.45)) {
       const dx = target.pos.x - player.pos.x;
       const dz = target.pos.z - player.pos.z;
       const d = Math.hypot(dx, dz);
       if (d > 2.1 + target.def.radius) intent = { x: dx / d, z: dz / d };
       else player.press("attack");
-      for (let i = 0; i < 5; i++) if (random() < 0.02) combat.useSlot(i);
+      const now = bot.skills === undefined || (bot.skills === "reading" && target.state === "recite");
+      // Whoever saves something for that moment throws the master's two lessons: they are fast enough.
+      if (now && bot.skills) for (const i of [1, 0]) combat.useSlot(i);
+      else if (now) for (let i = 0; i < 5; i++) if (random() < 0.02) combat.useSlot(i);
     }
     combat.update(dt, intent);
     encounter.update(dt);

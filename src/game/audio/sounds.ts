@@ -73,6 +73,11 @@ export const SOUNDS = {
     metal(v, 61, GONG, 3.6, 0.5);
     breath(v, { from: 90, to: 420, life: 1.6, gain: 0.4, attack: 0.9, q: 0.8 });
   },
+  /** He melts, and stands somewhere else. */
+  vanish: (v: Voice) => {
+    breath(v, { from: 2600, to: 180, life: 0.45, gain: 0.34, attack: 0.02, q: 2 });
+    breath(v, { from: 160, to: 1500, life: 0.4, gain: 0.3, attack: 0.3, delay: 0.42, q: 2 });
+  },
   /** Ink that lets go of a shape. */
   dissolve: (v: Voice) => {
     breath(v, { from: 3600, to: 500, life: 1.1, gain: 0.2, attack: 0.05, q: 0.9 });

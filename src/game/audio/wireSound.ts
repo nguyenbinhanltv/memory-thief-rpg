@@ -40,6 +40,7 @@ export function wireSound(sound: Soundscape, { combat, memory, npc, encounter }:
   c.on("recalled", () => sound.play("swallow"));
   c.on("regurgitate", ({ torn }) => torn && sound.play("tornBack"));
   c.on("innerFire", () => sound.play("burn"));
+  c.on("recite", ({ how }) => (how === "gone" || how === "broken") && sound.play(how === "gone" ? "vanish" : "heavyHit"));
   c.on("halved", () => sound.play("boss"));
   c.on("spawn", ({ enemy }) => sound.play(enemy.def.kind === "boss" ? "boss" : enemy.def.kind === "mentor" ? "turned" : "soldier"));
   c.on("lethal", () => sound.play("fall"));

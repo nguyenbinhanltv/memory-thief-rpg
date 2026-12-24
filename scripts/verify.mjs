@@ -713,6 +713,79 @@ try {
     `${holding.join(", ")} -> ${freed.swallowed.join(", ") || "nothing"}; phase ${freed.phase}, composure ${freed.player.composure.toFixed(0)}`,
   );
 
+  // ---------------------------------------------------------------- he has to look up who he is
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.place(0.6, 1.2, Math.PI);
+    m.boss();
+    m.step(110);
+    m.rest();
+    m.hurt(420);
+    for (let i = 0; i < 400 && m.snapshot().enemies[0].state !== "recite"; i++) {
+      m.rest();
+      if (m.snapshot().enemies[0].state !== "fading") m.hurt(1);
+      m.advance(1);
+    }
+    m.step(30);
+  });
+  const reads = await state();
+  const lit = await page.locator(".foe[data-reading]").count();
+  const aloud = await page.locator('.toast[data-voice="boss"]').textContent();
+  await run(() => {
+    window.__MEMORY_THIEF__.hurt(1);
+    window.__MEMORY_THIEF__.step(2);
+  });
+  const stopped = await state();
+  check(
+    "reading: he says his name aloud, the bar follows, and one cut stops him",
+    reads.enemies[0].state === "recite" && lit === 1 && aloud.includes("Là ta") && reads.npc.line === "recite-ally" && stopped.enemies[0].state === "stagger" && stopped.extract === null && (await page.locator(".foe[data-reading]").count()) === 0,
+    `${reads.enemies[0].state}, ${aloud}, ${reads.npc.line}, ${stopped.enemies[0].state}`,
+  );
+
+  // ---------------------------------------------------------------- the card is a window
+  await run(() => window.__MEMORY_THIEF__.restart());
+  await step(5);
+  const base = (await state()).render;
+  const view = { x: 880, y: 110, width: 315, height: 280 };
+  const shown = {};
+  for (const [id, domain] of [["ten-su-phu", "Bond"], ["den-long", "World"], ["manh-van-danh", "Combat"]]) {
+    await run(([card, kind]) => {
+      const m = window.__MEMORY_THIEF__;
+      m.setCamera("follow");
+      m.restart();
+      m.step(40);
+      if (card === "manh-van-danh") m.give("van_danh");
+      m.forcePurge(kind, card);
+      m.step(22);
+    }, [id, domain]);
+    shown[id] = (await page.screenshot({ clip: view })).toString("base64");
+  }
+  const [name, night, taken] = [shown["ten-su-phu"], shown["den-long"], shown["manh-van-danh"]];
+  const apart = [await difference(name, night), await difference(name, taken)];
+  check("the burning card shows the memory itself, a different one each time", apart.every((d) => d > 0.08), apart.map((d) => `${(d * 100).toFixed(0)}%`).join(" "));
+  // How much of the picture has gone 0.6 s later, in a fall and in the middle of a fight.
+  const gone = async (willing) => {
+    await run((byHand) => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.step(40);
+      m.forcePurge("Bond", "ten-su-phu", byHand);
+    }, willing);
+    await step(22);
+    const early = (await page.screenshot({ clip: view })).toString("base64");
+    await step(36);
+    return difference(early, (await page.screenshot({ clip: view })).toString("base64"));
+  };
+  const [fall, fight] = [await gone(false), await gone(true)];
+  check("a fall leaves time to look at it, a fight much less", fall < 0.25 && fight > fall * 1.8, `${(fall * 100).toFixed(0)}% against ${(fight * 100).toFixed(0)}% changed`);
+  await step(200);
+  await run(() => window.__MEMORY_THIEF__.restart());
+  await step(5);
+  const cost = (await state()).render;
+  check("and costs no shader and leaves nothing behind", cost.programs === base.programs && cost.tracked === base.tracked, `${base.programs}/${base.tracked} -> ${cost.programs}/${cost.tracked}`);
+
   // ---------------------------------------------------------------- the name he used to have
   await run(() => {
     const m = window.__MEMORY_THIEF__;

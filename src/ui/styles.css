@@ -119,6 +119,8 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 }
 .foe-name .word { display: flex; }
 .foe-name .word > span { transition: opacity 0.9s, filter 0.9s, translate 0.9s; animation: written 0.9s backwards; }
+/* His voice goes along the letters that are left. */
+.foe[data-reading] .foe-name .word > span:not([data-erased]) { animation: read 0.5s calc(var(--read) * 1.3s) both; }
 .foe-name [data-erased] { opacity: 0.13; filter: blur(3px); translate: 0 5px; }
 .foe-hint {
   display: inline-block;
@@ -169,6 +171,7 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 .toast[data-voice="boss"] { color: #c9c1ff; }
 
 @keyframes cue-in { from { opacity: 0; scale: 1.25; } }
+@keyframes read { 0% { opacity: 0.35; } 40% { opacity: 1; color: #c9c1ff; translate: 0 -3px; } 100% { opacity: 1; } }
 @keyframes written { from { opacity: 0; filter: blur(6px); } }
 @keyframes toast { 0% { opacity: 0; translate: -50% 10px; } 8%, 78% { opacity: 1; translate: -50% 0; } 100% { opacity: 0; } }
 

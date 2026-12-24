@@ -249,7 +249,7 @@ export class EnemyView extends Actor {
     this.puppet.update(simDt, this.pose());
     const robbed = enemy.stolen.size;
     this.tear(!robbed ? 0 : enemy.def.kind === "boss" ? 0.09 + 0.06 * robbed : 0.105, realDt);
-    if (this.halo) this.halo.rotation.z += simDt * (enemy.state === "spawn" ? 3.4 : enemy.attacking ? 1.5 : 0.35);
+    if (this.halo) this.halo.rotation.z += simDt * (enemy.state === "spawn" || enemy.state === "fading" || enemy.state === "recite" ? 3.4 : enemy.attacking ? 1.5 : 0.35);
     // Written in on arrival, scarred at half, erased on death.
     const gone = dissolve(enemy);
     if (gone) this.setErode(gone.body, gone.glow);
@@ -262,6 +262,7 @@ export class EnemyView extends Actor {
     let held: Pose | null = null;
     if (enemy.state === "stagger") held = HELD.stagger;
     else if (enemy.state === "hurt") held = HELD.hurt;
+    else if (enemy.state === "recite") held = HELD.read;
     else if (enemy.state === "dead") held = enemy.def.kind === "boss" ? HELD.stagger : HELD.kneel;
     // Circling enemies move sideways, closing ones forward.
     return {

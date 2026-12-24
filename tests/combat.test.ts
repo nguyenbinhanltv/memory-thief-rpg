@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { BLAZE, INNER_FIRE } from "../src/game/combat/CombatSystem";
 import { EXTRACT_WINDOW } from "../src/game/combat/EnemyAI";
-import { inShape, PARRY_LEAD, STOLEN_CARDS } from "../src/game/combat/moves";
+import { inShape, PARRY_LEAD, RECITE, STOLEN_CARDS } from "../src/game/combat/moves";
 import { CameraRig } from "../src/game/engine/CameraRig";
 import { EULOGY } from "../src/game/engine/Encounter";
 import { FIXED_STEP, GameLoop } from "../src/game/engine/GameLoop";
@@ -1129,6 +1129,76 @@ describe("Story timing", () => {
     expect(combat.player.vel).toEqual({ x: 0, z: 0 });
     expect(combat.player.prev).toEqual(combat.player.pos);
     expect(enemy.speedNow).toBe(0);
+  });
+});
+
+describe("Reading his own name", () => {
+  /** Forty fights of one habit. */
+  function habit(bot: Parameters<typeof play>[1], burned: string[] = []) {
+    const sum = { gone: 0, broken: 0, devour: 0, remembered: 0, finished: 0, mostHalved: 0 };
+    for (let seed = 1; seed <= 40; seed++) {
+      let halved = 0;
+      const run = play(seed, bot, 600, ({ combat, memory }) => {
+        for (const id of burned) memory.purge(id);
+        combat.events.on("halved", () => (halved += 1));
+        combat.events.on("strike", ({ move }) => move.id === "b_devour" && (sum.devour += 1));
+        combat.events.on("recite", ({ how }) => {
+          if (how === "gone") sum.gone += 1;
+          if (how === "broken") sum.broken += 1;
+        });
+      });
+      sum.mostHalved = Math.max(sum.mostHalved, halved);
+      if (run.summary) sum.finished += 1;
+      if (run.summary?.ending === "remembered") sum.remembered += 1;
+    }
+    return sum;
+  }
+
+  it("cannot be stopped by feet alone, and costs whoever knows only one key everything", () => {
+    const { gone, broken, remembered, finished } = habit({ parry: 0, extract: false, skills: "never" });
+    expect(gone / 40).toBeGreaterThan(3);
+    expect(broken / gone).toBeLessThan(0.1);
+    expect(remembered).toBeLessThanOrEqual(8);
+    expect(finished).toBe(40);
+  });
+
+  it("is cut off by the master's lessons, and mostly not without them", () => {
+    const kept = habit({ parry: 0.5, extract: true, skills: "reading" });
+    const lost = habit({ parry: 0.5, extract: true, skills: "reading" }, ["nhat-thiem", "nguyet-luan"]);
+    expect(kept.broken / kept.gone).toBeGreaterThan(0.7);
+    expect(lost.broken / lost.gone).toBeLessThan(0.5);
+    // Half his name goes only once, however much strength he reads back.
+    expect(Math.max(kept.mostHalved, lost.mostHalved)).toBe(1);
+  });
+
+  it("brings the stroke he needs room for", () => {
+    expect(habit({ parry: 0, extract: true }).devour / 40).toBeGreaterThan(0.6);
+  });
+
+  it("goes on through a mercy, but not through a fire in his belly", () => {
+    const run = duel("boss");
+    const { combat, enemy, memory } = run;
+    enemy.digest();
+    enemy.hit(1, 0, 0);
+    expect(enemy.state).toBe("fading");
+    combat.recover();
+    enemy.falter();
+    enemy.interrupt(0, 5);
+    expect(enemy.state).toBe("fading");
+    expect(combat.target).toBeNull();
+    const hp = enemy.hp;
+    enemy.hit(200, 0, 0);
+    expect(enemy.hp).toBe(hp);
+    combat.swallowed.push("nhat-thiem");
+    memory.purge("nhat-thiem", true);
+    expect(enemy.hp).toBeLessThanOrEqual(hp - INNER_FIRE);
+    // He comes back far away, inside the ring, and one cut is enough to open him.
+    until(run, () => enemy.state === "recite", 1);
+    expect(Math.hypot(enemy.pos.x, enemy.pos.z)).toBeLessThanOrEqual(RECITE.edge + 0.01);
+    expect(Math.hypot(enemy.pos.x - combat.player.pos.x, enemy.pos.z - combat.player.pos.z)).toBeGreaterThan(6);
+    enemy.hit(1, 0, 0);
+    expect(enemy.state).toBe("stagger");
+    expect(combat.extractState).toBeNull();
   });
 });
 

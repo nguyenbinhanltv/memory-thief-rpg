@@ -64,6 +64,9 @@ export class Encounter {
     });
     combat.events.on("frayed", ({ on }) => on && npc.bark("frayed"));
     combat.events.on("halved", () => npc.bark("bossHalf"));
+    combat.events.on("recite", ({ enemy, how }) => {
+      if (how === "start" && enemy.readings === 1) npc.bark("recite");
+    });
     combat.events.on("windup", ({ move }) => {
       if (this.lessonLost || (move.id !== "s_thiem" && move.id !== "s_nguyet")) return;
       this.lessonLost = true;

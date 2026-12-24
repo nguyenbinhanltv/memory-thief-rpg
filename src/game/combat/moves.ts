@@ -131,6 +131,13 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   },
 };
 
+/**
+ * The boss cannot hold a name for long. After this much damage he melts away, comes back far off and reads
+ * himself aloud: `gone` and `time` in seconds, `heal` what a finished reading gives back, `reach` how far he
+ * goes, `edge` how close to the rim, `most` how often in one fight.
+ */
+export const RECITE = { after: 300, gone: 0.45, time: 1.6, heal: 100, reach: 9, edge: 7.4, most: 4 };
+
 /** Damage and guard multipliers the boss gains once half its name is gone. */
 export const BOSS_PHASE_TWO = { at: 0.5, windup: 0.86, cooldown: 0.7 };
 

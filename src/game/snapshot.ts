@@ -1,9 +1,10 @@
 import { measureSound, measureTone } from "./audio/measure";
+import { STOLEN_CARDS } from "./combat/moves";
 import type { MoveId } from "./combat/moves";
 import { CAMERA_MODES } from "./engine/CameraRig";
 import type { CameraMode } from "./engine/CameraRig";
 import type { Game } from "./Game";
-import type { Domain } from "./types";
+import type { Domain, SkillId } from "./types";
 import { erosionShared } from "./vfx/inkErosionShader";
 
 function framed(game: Game) {
@@ -95,7 +96,7 @@ export function createDebugApi(game: Game) {
     },
 
     /** Burn the first burnable card of a domain, or a given one, without taking damage. */
-    forcePurge: (domain: Domain, cardId?: string) => game.forcePurge(domain, cardId)?.id ?? null,
+    forcePurge: (domain: Domain, cardId?: string, willing = false) => game.forcePurge(domain, cardId, willing)?.id ?? null,
 
     /** Take a lethal hit: opens the real purge dialog. */
     lethal() {
@@ -144,6 +145,8 @@ export function createDebugApi(game: Game) {
       game.combat.composure = 100;
       game.combat.player.stand(0);
     },
+    /** Put a stolen move into the deck. */
+    give: (skill: SkillId) => game.memory.steal(STOLEN_CARDS[skill]!),
     /** Walk along a direction of the world for some ticks. */
     walk(x: number, z: number, ticks: number) {
       game.lead = { x, z };

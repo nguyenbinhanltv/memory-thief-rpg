@@ -17,6 +17,7 @@ export type Trigger =
   | "calledBoth"
   | "borrowed"
   | "pin"
+  | "recite"
   | "known"
   | "echo"
   | "bossHalf"
@@ -466,6 +467,12 @@ export const DIALOGUE: DialogueLine[] = [
   { id: "both-stranger", trigger: "calledBoth", when: { allegiance: "Stranger" }, priority: 2, text: "Sao nó cũng quay lại? Hai ngươi gọi ai?" },
   { id: "both-hostile", trigger: "calledBoth", when: { allegiance: "Hostile" }, priority: 2, text: "Im. Nó nghe thấy rồi." },
   { id: "both-hollow", trigger: "calledBoth", when: { hollow: true }, priority: 3, text: "Hai đứa gọi chung một tên. Chắc người ấy tốt lắm." },
+  // The boss has to look up who he is
+  { id: "recite-ally", trigger: "recite", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Nó lùi ra để đọc lại tên mình. Đừng để nó đọc hết!" },
+  { id: "recite-ally-dark", trigger: "recite", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 2, text: "Đừng để nó đọc." },
+  { id: "recite-stranger", trigger: "recite", when: { allegiance: "Stranger" }, priority: 2, text: "Đến tên mình nó cũng phải đọc lại. Ngươi thì sao?" },
+  { id: "recite-hostile", trigger: "recite", when: { allegiance: "Hostile" }, priority: 2, text: "Đọc đi. Rồi ngươi cũng phải làm thế thôi." },
+  { id: "recite-hollow", trigger: "recite", when: { hollow: true }, priority: 3, text: "Nó lẩm nhẩm gì thế? Nghe quen quen." },
   // The first time the boss uses one of his lessons
   { id: "borrowed-ally", trigger: "borrowed", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Thế ấy ta dạy con, không dạy nó. Đỡ lấy, rồi đòi lại!" },
   { id: "borrowed-ally-dark", trigger: "borrowed", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 2, text: "Của con đấy. Đòi lại." },

@@ -46,7 +46,10 @@ const BARK_TIME = 5.2;
 const PURGE_DELAY = 0.65;
 /** As long as the voice animation in styles.css. */
 const VOICE_TIME = 4.2;
-const BURN_TIME = 1.5;
+/** A fall gives time to look at what goes: seconds, and the share of them before the fire. */
+const BURN = { life: 2.4, hold: 0.36 };
+/** In the middle of a fight there is less. */
+const BLAZE = { life: 1.5, hold: 0.16 };
 const HUD_INTERVAL = 1 / 20;
 /** What the boss was called before he ate everything, this name included. */
 const TRUE_NAME = "Tuyết Hành";
@@ -226,6 +229,8 @@ export class Game {
   /** Draw every pooled effect once, so no shader compiles in the middle of a fight. */
   private warm(): void {
     this.vfx.showAll(true);
+    this.vfx.window.show("ten-su-phu");
+    this.vfx.window.render(this.renderer, 0);
     this.pass.render(this.renderer, this.scene, this.rig.camera);
     // three keys shadow programs on the light setup of the previous frame, and the first frame has
     // none. Compile them again now, in the form every later character will ask for.
@@ -248,7 +253,7 @@ export class Game {
     Object.assign(this.spawnMentor, at("spawn_mentor"));
     const watch = this.arena.sockets.get("mentor_watch");
     Object.assign(this.watchPoint, watch ? { x: watch.x, z: watch.z } : this.spawnMentor);
-    this.vfx = new Vfx(this.scene, this.rig.camera, this.registry);
+    this.vfx = new Vfx(this.scene, this.rig.camera, this.assets, this.registry);
     this.ronin = new RoninView(this.scene, this.assets, this.materials, this.registry);
     this.mentor = new MentorView(this.scene, this.assets, this.materials, this.registry);
     this.combat = new CombatSystem(this.memory, this.npc, () => this.random());
@@ -416,14 +421,14 @@ export class Game {
     this.loop.paused = false;
     // The world holds its breath while the card burns.
     this.loop.timeScale = 0.08;
-    this.slowLeft = BURN_TIME * 0.82;
+    this.slowLeft = BURN.life * 0.82;
     this.ui.set({ purge: null, phase: "playing" });
   }
 
   /** Debug: burn a card without taking damage. */
-  forcePurge(domain: Domain, id?: string): MemoryCard | null {
+  forcePurge(domain: Domain, id?: string, willing = false): MemoryCard | null {
     const card = id ? this.memory.find(id) : this.memory.firstBurnable(domain);
-    return card ? (this.memory.purge(card.id)?.card ?? null) : null;
+    return card ? (this.memory.purge(card.id, willing)?.card ?? null) : null;
   }
 
   /** Where the ronin is drawn, for tests. */
@@ -565,6 +570,10 @@ export class Game {
     if (this.stale) this.resize();
     this.frames += 1;
     this.renderer.info.reset();
+    if (this.vfx.remembering) {
+      this.vfx.window.calm = this.rig.calm;
+      this.vfx.window.render(this.renderer, this.vfx.burn ?? 0);
+    }
     this.pass.render(this.renderer, this.scene, this.rig.camera);
     if (!this.heldAt) this.measure(start);
   }
@@ -602,7 +611,8 @@ export class Game {
     // The boss cannot be targeted while it is being written, but that is exactly what to look at.
     const arriving = this.combat.enemies.find((e) => e.def.kind === "boss" && e.state === "spawn");
     // Nobody looks away from a man who has just remembered his name.
-    const focus = arriving ?? target ?? (this.encounter.hushed ? this.encounter.boss : null);
+    const fading = enemies.find((e) => e.state === "fading");
+    const focus = arriving ?? target ?? fading ?? (this.encounter.hushed ? this.encounter.boss : null);
     const others = enemies.filter((e) => e.alive && e !== focus && e.state !== "spawn");
     const away = (e: EnemyAI) => Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z) - (e.attacking ? 6 : 0);
     const threat = arriving ? undefined : others.sort((a, b) => away(a) - away(b))[0];
@@ -635,12 +645,13 @@ export class Game {
     const c = combat.events;
 
     memory.events.on("change", (state) => ui.set({ memory: state }));
-    memory.events.on("purge", ({ card, kept }) => {
+    memory.events.on("purge", ({ card, kept, willing }) => {
       if (kept) this.toast(`Neo tan ra. “${kept.name}” vẫn còn đây`);
       if (card.domain === "World") this.pass.setOrigin(combat.player.pos.x, combat.player.pos.z);
       this.pass.setTarget(worldLayers(memory));
       this.ronin.setOath(memory.bondStrength("oath"));
-      vfx.burnCard(card, BURN_TIME);
+      const { life, hold } = willing ? BLAZE : BURN;
+      vfx.burnCard(card, life, hold);
       vfx.spray(this.chest, 36, card.domain === "Bond" ? "lamp" : "ink", 3.4);
       vfx.ring(this.chest, 6.5, card.domain === "World" ? "dusk" : "moon", 1);
       if (!combat.blades().includes(combat.player.blade.id)) combat.player.blade = BLADES.katana;
@@ -851,6 +862,15 @@ export class Game {
       this.enemyViews.get(enemy)?.hitFlash("#ff7a2e", 1, 1.6);
       vfx.spray(at, 60, "cinnabar", 4.5);
       this.bossSays("burned");
+    });
+    c.on("recite", ({ enemy, how }) => {
+      if (how === "gone" || how === "start") vfx.vortex(this.point(enemy), 4, "spirit", 0.9);
+      if (how === "start") this.bossSays("read", { reading: enemy.readings });
+      else if (how === "broken") {
+        this.rig.punch(0.6);
+        vfx.splat(this.point(enemy, enemy.def.height * 0.6), 1.5, "spirit", 0.6);
+        this.bossSays("cut");
+      }
     });
     c.on("startled", ({ enemy }) => {
       this.enemyViews.get(enemy)?.hitFlash("#ffb45e", 1, 2);
@@ -1089,9 +1109,10 @@ export class Game {
       .map((id) => memory.find(id))
       .filter((card) => card?.skill && foe.borrowed.has(SWALLOWED_MOVE[card.skill]!))
       .map((card) => card!.name);
-    const hint = using.length ? `Nó đang dùng ${using.join(" và ")} của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" && held ? `Đang ngậm ${held} ký ức của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" ? `Còn ${foe.fragments().length} đòn có thể đoạt` : combat.reclaimable(foe) ? "Đỡ đòn để đoạt lại ký ức về mình" : "Người từng dạy ngươi cầm kiếm";
-    if (state.foe?.name !== name || state.foe.erased !== erased || state.foe.hint !== hint) {
-      ui.set({ foe: { name: name, erased, hint } });
+    const hint = foe.state === "recite" ? "Nó đang đọc lại tên mình: chém trúng là cắt ngang" : using.length ? `Nó đang dùng ${using.join(" và ")} của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" && held ? `Đang ngậm ${held} ký ức của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" ? `Còn ${foe.fragments().length} đòn có thể đoạt` : combat.reclaimable(foe) ? "Đỡ đòn để đoạt lại ký ức về mình" : "Người từng dạy ngươi cầm kiếm";
+    const reading = foe.state === "recite";
+    if (state.foe?.name !== name || state.foe.erased !== erased || state.foe.hint !== hint || (state.foe.reading ?? false) !== reading) {
+      ui.set({ foe: { name, erased, hint, reading } });
     }
   }
 

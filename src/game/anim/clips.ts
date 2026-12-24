@@ -211,6 +211,11 @@ export const HELD = {
     arm_upper_L: [-30, 0, 8], arm_lower_L: [-40, 0, 0], leg_upper_L: [-86, 4, 4], leg_lower_L: [96, 0, 0],
     leg_upper_R: [2, -8, -4], leg_lower_R: [98, 0, 0], lift: -0.43,
   },
+  /** Both hands before the face, as if his name were written in them. */
+  read: {
+    torso: [10, 0, 0], head: [24, 0, 0], arm_upper_L: [-58, -26, 0], arm_lower_L: [-78, 0, 0], arm_upper_R: [-58, 26, 0], arm_lower_R: [-78, 0, 0],
+    weapon_grip: [120, 0, 0],
+  },
   stagger: {
     torso: [-24, 26, 8], head: [-18, 12, 6], arm_upper_R: [-60, -70, -40], arm_lower_R: [-30, 0, 0], weapon_grip: [20, 0, 0],
     arm_upper_L: [-10, 0, 52], arm_lower_L: [-34, 0, 0], leg_upper_L: [-30, 0, 6], leg_lower_L: [48, 0, 0],

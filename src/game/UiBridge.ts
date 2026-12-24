@@ -29,7 +29,8 @@ export interface UiState {
   /** Card ids the boss has swallowed. */
   swallowed: readonly string[];
   canTalk: boolean;
-  foe: { name: string; erased: number; hint: string } | null;
+  /** `reading`: he is reading the letters that are left, one after the other. */
+  foe: { name: string; erased: number; hint: string; reading?: boolean } | null;
   objective: string;
   blade: { id: BladeId; name: string; count: number };
   toast: { key: number; text: string } | null;

@@ -44,7 +44,7 @@ export function FoeName({ foe }: { foe: UiState["foe"] }) {
   let index = -1;
   const total = foe.name.replaceAll(" ", "").length;
   return (
-    <div className="foe" role="status" aria-label={`${foe.name}, đã xóa ${foe.erased} trên ${total} chữ`}>
+    <div className="foe" role="status" data-reading={foe.reading || undefined} aria-label={`${foe.name}, đã xóa ${foe.erased} trên ${total} chữ`}>
       <p className="foe-name" aria-hidden="true" key={foe.name}>
         {foe.name.split(" ").map((word, w) => (
           <span className="word" key={w}>
@@ -52,7 +52,7 @@ export function FoeName({ foe }: { foe: UiState["foe"] }) {
               index += 1;
               // Erased from the end, so the name reads shorter and shorter.
               return (
-                <span key={l} data-erased={index >= total - foe.erased || undefined}>
+                <span key={l} data-erased={index >= total - foe.erased || undefined} style={{ "--read": index / Math.max(1, total - foe.erased) } as React.CSSProperties}>
                   {letter}
                 </span>
               );

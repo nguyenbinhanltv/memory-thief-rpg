@@ -3,6 +3,7 @@ import type { MemoryCard, MemoryEngine } from "../engine/MemoryEngine";
 import type { NPCSystem } from "../narrative/NPCSystem";
 import type { SkillId, Vec2 } from "../types";
 import { EnemyAI, EXTRACT_WINDOW } from "./EnemyAI";
+import type { Reading } from "./EnemyAI";
 import { BLADES, inShape, MOVES, SKILLS, STOLEN_CARDS, SWALLOWED_MOVE } from "./moves";
 import type { AttackDef, EnemyKind, MoveDef, SkillDef } from "./moves";
 import { Player } from "./Player";
@@ -32,6 +33,8 @@ export interface CombatEvents {
   /** A Bond was stolen back from the Mentor. */
   reclaim: { enemy: EnemyAI; card: MemoryCard };
   brace: { enemy: EnemyAI };
+  /** The boss has withdrawn to read his own name, has finished, or was cut off. */
+  recite: { enemy: EnemyAI; how: Reading };
   /** Half the boss's name is gone. From here on its hits swallow memories. */
   halved: { enemy: EnemyAI };
   swallow: { enemy: EnemyAI; card: MemoryCard };
@@ -158,7 +161,7 @@ export class CombatSystem {
     let best: EnemyAI | null = null;
     let score = 10.5;
     for (const enemy of this.enemies) {
-      if (!enemy.alive || enemy.state === "spawn") continue;
+      if (!enemy.alive || enemy.state === "spawn" || enemy.state === "fading") continue;
       const dx = enemy.pos.x - this.player.pos.x;
       const dz = enemy.pos.z - this.player.pos.z;
       // Someone about to strike, or open to an extract, deserves the focus.
@@ -179,6 +182,7 @@ export class CombatSystem {
       windup: (e, move) => this.events.emit("windup", { enemy: e, move }),
       strike: (e, move) => this.enemyStrike(e, move),
       brace: (e) => this.events.emit("brace", { enemy: e }),
+      recite: (e, how) => this.events.emit("recite", { enemy: e, how }),
     });
     this.enemies.push(enemy);
     this.events.emit("spawn", { enemy });
@@ -423,7 +427,7 @@ export class CombatSystem {
   /** Once in a run: the boss was called by that voice too, and he has not forgotten how to stop for it. */
   private startle(): boolean {
     if (this.heardName) return false;
-    const boss = this.enemies.find((e) => e.def.kind === "boss" && e.alive && e.state !== "spawn" && e.state !== "stagger");
+    const boss = this.enemies.find((e) => e.def.kind === "boss" && e.alive && e.state !== "spawn" && e.state !== "stagger" && e.state !== "fading");
     if (!boss) return false;
     this.heardName = true;
     boss.falter();
@@ -494,13 +498,14 @@ export class CombatSystem {
     return Math.hypot(enemy.pos.x - this.player.pos.x, enemy.pos.z - this.player.pos.z);
   }
 
-  private damageEnemy(enemy: EnemyAI, amount: number, knock: number, heavy: boolean): void {
-    if (!enemy.alive || enemy.state === "spawn") return;
+  /** `inner`: it burns inside him, wherever he is. */
+  private damageEnemy(enemy: EnemyAI, amount: number, knock: number, heavy: boolean, inner = false): void {
+    if (!enemy.alive || enemy.state === "spawn" || (enemy.state === "fading" && !inner)) return;
     const support = this.npc.state.buff?.damage ?? 1;
     const open = enemy.state === "stagger" ? 1.35 : 1;
     const damage = amount * support * open;
     const whole = !enemy.enraged;
-    const killed = enemy.hit(damage, this.yawTo(enemy.pos), knock);
+    const killed = enemy.hit(damage, this.yawTo(enemy.pos), knock, inner);
     this.events.emit("enemyHit", { enemy, damage, killed, heavy });
     if (killed && enemy.def.kind === "boss") {
       const cards = this.swallowed.splice(0).map((id) => this.memory.find(id)).filter((card) => card !== null);
@@ -522,6 +527,7 @@ export class CombatSystem {
     const card = pick[Math.floor(this.random() * pick.length)]!;
     this.swallowed.push(card.id);
     this.arm();
+    enemy.digest();
     this.events.emit("swallow", { enemy, card });
   }
 
@@ -532,7 +538,7 @@ export class CombatSystem {
     const boss = this.enemies.find((e) => e.alive && e.def.kind === "boss");
     if (!boss) return;
     this.events.emit("innerFire", { enemy: boss, card });
-    this.damageEnemy(boss, INNER_FIRE, 0, true);
+    this.damageEnemy(boss, INNER_FIRE, 0, true, true);
     // He was in the middle of using it: the stroke burns out of his hands.
     const move = this.moveIn(card);
     if (boss.attacking && boss.move?.id === move && !boss.availableMoves().includes(move!)) boss.falter();
@@ -671,7 +677,7 @@ export class CombatSystem {
       b.z += dz * k * (1 - share);
     };
     const passing = player.state === "dodge" || (player.state === "skill" && player.skill?.id === "nhat_thiem");
-    const alive = this.enemies.filter((e) => e.alive);
+    const alive = this.enemies.filter((e) => e.alive && e.state !== "fading");
     // The falling boss stays solid until he has burned away: nobody stands inside his robe.
     const falling = this.enemies.find((e) => e.state === "dead" && e.def.kind === "boss");
     if (falling && !passing) push(player.pos, falling.pos, player.radius + falling.def.radius, 1);
