@@ -12,6 +12,7 @@ export type Trigger =
   | "turnHostile"
   | "engage"
   | "hollow"
+  | "called"
   | "defeated";
 
 /** Facts a line can ask about. Every field that is present must match. */
@@ -260,6 +261,16 @@ export const DIALOGUE: DialogueLine[] = [
   { id: "hollow-sorry", trigger: null, text: "Vì chuyện gì? Ngươi đã làm gì ta đâu.", choices: [LEAVE] },
   { id: "hollow-talk-dark", trigger: "talk", when: { hollow: true, worldLost: [2, 9] }, priority: 6, text: "Ấm không?", choices: [LEAVE] },
   { id: "hollow-down", trigger: "bossDown", when: { hollow: true }, priority: 4, text: "Nhiều tên bay quá. Không cái nào của ta." },
+
+  // Gọi Tên Người: the ronin shouts his name in the middle of a fight
+  { id: "called-ally", trigger: "called", when: { allegiance: "Ally", worldLost: [0, 0] }, priority: 2, text: "Ta đây, con." },
+  { id: "called-ally-1", trigger: "called", when: { allegiance: "Ally", worldLost: [1, 1] }, priority: 2, text: "Ta đây." },
+  { id: "called-ally-dark", trigger: "called", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 2, text: "Ừ." },
+  { id: "called-stranger", trigger: "called", when: { allegiance: "Stranger", worldLost: [0, 1] }, priority: 2, text: "Tên ấy... ngươi nghe được ở đâu?" },
+  { id: "called-stranger-dark", trigger: "called", when: { allegiance: "Stranger", worldLost: [2, 9] }, priority: 2, text: "Đừng gọi." },
+  { id: "called-hostile", trigger: "called", when: { allegiance: "Hostile", worldLost: [0, 1] }, priority: 2, text: "Đừng gọi ta bằng tên ấy. Ngươi không có quyền." },
+  { id: "called-hostile-dark", trigger: "called", when: { allegiance: "Hostile", worldLost: [2, 9] }, priority: 2, text: "Im." },
+  { id: "called-hollow", trigger: "called", when: { hollow: true }, priority: 3, text: "Tên đẹp đấy. Của ai vậy?" },
 
   // Story beats
   { id: "steal-ally", trigger: "steal", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Con lấy được đòn của nó rồi. Cẩn thận, ký ức của kẻ khác nặng lắm." },

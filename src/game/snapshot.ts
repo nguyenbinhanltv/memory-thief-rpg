@@ -47,7 +47,7 @@ export function createDebugApi(game: Game) {
           z: e.pos.z,
           available: e.availableMoves(),
         })),
-        extract: combat?.extractState ? { left: combat.extractState.left } : null,
+        extract: combat?.extractState ? { left: combat.extractState.left, kind: combat.extractState.enemy.def.kind } : null,
         deck: memory.cards().map(({ id, domain, decay, pinned, origin }) => ({ id, domain, decay, pinned, origin })),
         anchors: memory.state.anchors,
         purges: memory.state.purges,
@@ -61,6 +61,7 @@ export function createDebugApi(game: Game) {
           geometries: info.memory.geometries,
           textures: info.memory.textures,
           tracked: registry.size,
+          programs: info.programs?.length ?? 0,
           pixelRatio: renderer.getPixelRatio(),
         },
       };
@@ -148,6 +149,7 @@ function subjectOf(game: Game) {
     playerYaw: player.yaw,
     focus: target ? target.pos : null,
     focusHeight: target?.def.height ?? 0,
+    reveal: 0,
     mentor: game.encounter.mentorAt,
   };
 }

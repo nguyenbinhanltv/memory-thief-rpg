@@ -121,6 +121,26 @@ describe("Mentor", () => {
     expect(objectiveFor("aftermath", npc.state, true)).toBe("Hạ Người Cầm Đèn");
   });
 
+  it("answers to his name for as long as he lives, each time from where he stands", () => {
+    const called = (...burned: string[]) => {
+      const { memory, npc, last } = setup();
+      for (const id of burned) memory.purge(id);
+      expect(npc.bark("called")).toBe(true);
+      return last().id;
+    };
+    const world = ["hoang-hon", "ho-soi-trang"];
+    expect(called()).toBe("called-ally");
+    expect(called("hoang-hon")).toBe("called-ally-1");
+    expect(called(...world)).toBe("called-ally-dark");
+    expect(called("loi-the")).toBe("called-stranger");
+    expect(called("loi-the", ...world)).toBe("called-stranger-dark");
+    expect(called("loi-the", "ten-su-phu")).toBe("called-hostile");
+    expect(called("loi-the", "ten-su-phu", ...world)).toBe("called-hostile-dark");
+    const { npc } = setup();
+    npc.defeat();
+    expect(npc.bark("called")).toBe(false);
+  });
+
   it("previews the consequence before the player confirms", () => {
     const { memory, npc } = setup();
     expect(npc.preview("Bond").join(" ")).toContain("Người lạ");

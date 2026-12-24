@@ -135,6 +135,7 @@ export class NPCSystem {
 
   /** Say the best matching line for a story beat, if there is one. */
   bark(trigger: Trigger): boolean {
+    if (this.current.defeated && trigger !== "defeated") return false;
     const line = this.pick(trigger);
     if (!line) return false;
     this.talking = null;

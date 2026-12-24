@@ -89,6 +89,8 @@ export class Game {
   private autoMentor = false;
   private logFromPause = false;
   private talked = false;
+  /** Enemies spawned this run: gives each one its own breathing phase. */
+  private spawned = 0;
   private hudClock = 0;
   private perf = { time: 0, frames: 0, worst: 0 };
   private slowSpans = 0;
@@ -220,6 +222,7 @@ export class Game {
     this.encounter.reset();
     this.purgeIn = this.slowLeft = this.barkLeft = this.beatLeft = 0;
     this.autoMentor = this.logFromPause = this.talked = false;
+    this.spawned = 0;
     this.pass.setTarget(worldLayers(this.memory), true);
     this.pass.wound = 0;
     this.pass.focus = 0;
@@ -375,6 +378,10 @@ export class Game {
       const goal = settled ? this.encounter.mentorAt : beside ? this.besidePlayer() : this.watchPoint;
       this.mentor.update(this.encounter.mentorAt, goal, player.pos, simDt, realDt);
     }
+    const foe = this.encounter.mentorFoe;
+    const fighter = foe && this.enemyViews.get(foe);
+    const flare = foe?.move?.id === "m_flare" && foe.state === "windup" ? foe.phase * 1.8 : 0;
+    this.mentor.carry(fighter ?? (this.npc.state.defeated ? null : this.mentor), realDt, flare);
     this.chest.set(this.ronin.root.position.x, 1.2, this.ronin.root.position.z);
     this.vfx.update(simDt, this.chest, this.height, (enemy) => this.glint(enemy));
     this.vfx.updateCard(realDt);
@@ -416,12 +423,16 @@ export class Game {
       this.autoMentor = false;
       if (this.rig.mode === "mentor") this.rig.mode = "follow";
     }
+    // The boss cannot be targeted while it is being written, but that is exactly what to look at.
+    const arriving = this.combat.enemies.find((e) => e.def.kind === "boss" && e.state === "spawn");
+    const focus = arriving ?? target;
     return {
       player: this.ronin.root.position,
       playerYaw: player.yaw,
-      focus: target ? target.pos : null,
-      focusHeight: target?.def.height ?? 0,
+      focus: focus ? focus.pos : null,
+      focusHeight: focus?.def.height ?? 0,
       mentor: this.encounter.mentorAt,
+      reveal: arriving ? Math.min(1, arriving.time / 0.3) : 0,
     };
   }
 
@@ -477,7 +488,7 @@ export class Game {
     });
 
     c.on("spawn", ({ enemy }) => {
-      const view = new EnemyView(enemy, this.scene, this.assets, this.materials, this.registry);
+      const view = new EnemyView(enemy, this.scene, this.assets, this.materials, this.registry, (++this.spawned * 2.399) % 10);
       this.enemyViews.set(enemy, view);
       if (enemy.def.kind === "mentor") {
         // The same man, now holding the staff for another reason.
@@ -491,6 +502,10 @@ export class Game {
         this.rig.shake(0.7);
         vfx.vortex(this.point(enemy), 5, "spirit", 1.8);
       }
+    });
+    c.on("brace", ({ enemy }) => {
+      this.enemyViews.get(enemy)?.hitFlash("#ff4a28", 1);
+      vfx.ring(this.point(enemy), 1.5, "cinnabar", 0.45);
     });
     c.on("windup", ({ enemy, move }) => vfx.telegraph(enemy, move));
     c.on("strike", ({ enemy, move }) => this.enemyVfx(enemy, move.id));
@@ -629,8 +644,9 @@ export class Game {
         vfx.vortex(at, 4, tone, 1.4);
         break;
       case "goi_ten": {
+        const heard = this.npc.bark("called");
         if (!answered) {
-          this.toast("Không ai thưa");
+          if (!heard) this.toast("Không ai thưa");
           break;
         }
         const lamp = this.mentor.world("lantern_socket");
