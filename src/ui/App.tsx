@@ -3,7 +3,7 @@ import { Game } from "../game/Game";
 import { createDebugApi } from "../game/snapshot";
 import type { UiState } from "../game/UiBridge";
 import { DialogueBox } from "./DialogueBox";
-import { EndingScreen, LoadingScreen, PauseMenu, TitleScreen } from "./Screens";
+import { EndingScreen, FailureScreen, LoadingScreen, PauseMenu, TitleScreen } from "./Screens";
 import { ExtractPrompt, FoeName, ParryCue, StatusPanel, Toast, TopBar } from "./Hud";
 import { MemoryDeck } from "./MemoryDeck";
 import { MemoryLog } from "./MemoryLog";
@@ -13,9 +13,17 @@ import { PurgeModal } from "./PurgeModal";
 export function App() {
   const host = useRef<HTMLDivElement>(null);
   const [game, setGame] = useState<Game | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
 
   useEffect(() => {
-    const created = new Game(host.current!);
+    let created: Game;
+    try {
+      created = new Game(host.current!);
+    } catch (error) {
+      console.error(error);
+      setFailure("Trình duyệt này không mở được WebGL 2. Hãy bật tăng tốc phần cứng hoặc thử trình duyệt khác.");
+      return;
+    }
     const api = createDebugApi(created);
     window.__MEMORY_THIEF__ = api;
     setGame(created);
@@ -30,6 +38,7 @@ export function App() {
     <main className="app">
       <div className="viewport" ref={host} />
       {game && <Overlay game={game} />}
+      {failure && <FailureScreen message={failure} />}
     </main>
   );
 }
@@ -39,7 +48,8 @@ function Overlay({ game }: { game: Game }) {
   const playing = state.phase === "playing" || state.phase === "paused";
   return (
     <>
-      {(state.phase === "loading" || state.phase === "error") && <LoadingScreen state={state} />}
+      {state.phase === "loading" && <LoadingScreen progress={state.progress} />}
+      {state.phase === "error" && <FailureScreen message={state.error ?? "Lỗi không rõ"} />}
       {state.phase === "title" && <TitleScreen game={game} />}
       {(playing || state.phase === "purge") && <PlayHud game={game} state={state} hidden={state.phase === "purge" || (state.phase === "paused" && !state.logOpen)} covered={state.phase === "paused"} />}
       {state.phase === "paused" && !state.logOpen && <PauseMenu game={game} state={state} />}

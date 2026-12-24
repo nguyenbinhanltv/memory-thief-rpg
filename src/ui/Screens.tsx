@@ -4,7 +4,8 @@ import { SKILLS } from "../game/combat/moves";
 import { formatTime } from "../game/engine/MemoryEngine";
 import type { MemoryCard } from "../game/engine/MemoryEngine";
 import { ENDINGS } from "../game/narrative/endings";
-import type { RunSummary } from "../game/narrative/endings";
+import type { EndingId, RunSummary } from "../game/narrative/endings";
+import { seenEndings } from "../game/narrative/seenEndings";
 import { DECAY_LABEL } from "../game/types";
 import type { UiState } from "../game/UiBridge";
 import { AllegianceBadge } from "./DialogueBox";
@@ -42,21 +43,43 @@ function Controls() {
   );
 }
 
-export function LoadingScreen({ state }: { state: UiState }) {
+export function LoadingScreen({ progress }: { progress: number }) {
   return (
     <div className="screen loading">
-      {state.phase === "error" ? (
-        <>
-          <h1>Không mở được sân đấu</h1>
-          <p>{state.error}</p>
-          <button type="button" className="primary" onClick={() => location.reload()}>
-            Tải lại
-          </button>
-        </>
-      ) : (
-        <p role="status">Đang mài mực... {Math.round(state.progress * 100)}%</p>
-      )}
+      <p role="status">Đang mài mực... {Math.round(progress * 100)} %</p>
     </div>
+  );
+}
+
+export function FailureScreen({ message }: { message: string }) {
+  return (
+    <div className="screen loading" role="alert">
+      <h1>Không mở được sân đấu</h1>
+      <p>{message}</p>
+      <button type="button" className="primary" onClick={() => location.reload()}>
+        Tải lại
+      </button>
+    </div>
+  );
+}
+
+/** The endings this browser has reached. The others stay unnamed. */
+function EndingsSeen({ latest }: { latest?: EndingId }) {
+  const seen = seenEndings();
+  if (!seen.length) return null;
+  return (
+    <section className="seen" aria-label="Kết cục đã thấy">
+      <h2>
+        Kết cục đã thấy: {seen.length} trên {Object.keys(ENDINGS).length}
+      </h2>
+      <ul>
+        {(Object.keys(ENDINGS) as EndingId[]).map((id) => (
+          <li key={id} data-seen={seen.includes(id) || undefined} data-latest={id === latest || undefined}>
+            {seen.includes(id) ? ENDINGS[id].title : "Chưa thấy"}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -72,6 +95,7 @@ export function TitleScreen({ game }: { game: Game }) {
         Bước vào sân
       </button>
       <Controls />
+      <EndingsSeen />
     </div>
   );
 }
@@ -168,6 +192,8 @@ export function EndingScreen({ game, state, summary }: { game: Game; state: UiSt
         Thời gian {formatTime(summary.time)}, đốt {state.memory.purges} lần. {state.speaker}: <AllegianceBadge value={summary.mentor} />
         {summary.mentorDefeated ? " đã ngã xuống" : ""}
       </p>
+      {state.firstTime && <p className="first-time">Lần đầu ngươi đi tới kết cục này.</p>}
+      <EndingsSeen latest={summary.ending} />
       <div className="actions">
         <button type="button" className="primary" onClick={() => game.restart()}>
           Chơi lại

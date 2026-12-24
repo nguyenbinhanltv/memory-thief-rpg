@@ -402,6 +402,13 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 .controls dt { display: flex; gap: 0.2rem; min-width: 92px; }
 .controls dd { margin: 0; }
 
+.seen h2 { font: 600 14px/1.5 var(--text); }
+.seen ul { display: flex; flex-wrap: wrap; gap: 0.4rem; list-style: none; padding: 0; margin-top: 0.4rem; }
+.seen li { padding: 0.15rem 0.7rem; border: 1px dashed currentColor; border-radius: 3px; font-size: 14px; opacity: 0.62; }
+.seen li[data-seen] { border-style: solid; opacity: 1; }
+.seen li[data-latest] { background: var(--seal-deep); border-color: var(--seal-deep); color: #fff; }
+.first-time { font-weight: 600; }
+
 .pause { background: rgb(16 19 18 / 0.8); }
 .pause h1 { font-size: 44px; }
 .pause-body { display: grid; grid-template-columns: minmax(0, 560px) max-content; gap: 1.4rem 4rem; align-items: start; }

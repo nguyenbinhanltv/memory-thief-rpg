@@ -28,6 +28,8 @@ export interface UiState {
   logOpen: boolean;
   perfOpen: boolean;
   summary: RunSummary | null;
+  /** The ending on screen had never been reached in this browser. */
+  firstTime: boolean;
 }
 
 /** Continuous values. Components write them to the DOM directly, without a React render. */

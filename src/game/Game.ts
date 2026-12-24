@@ -16,6 +16,7 @@ import { previewBurn } from "./narrative/consequences";
 import type { BurnFate } from "./narrative/consequences";
 import { exportRun } from "./narrative/endings";
 import { NPCSystem } from "./narrative/NPCSystem";
+import { rememberEnding } from "./narrative/seenEndings";
 import { objectiveFor } from "./narrative/objective";
 import type { Domain, SkillId, Vec2 } from "./types";
 import { UiBridge } from "./UiBridge";
@@ -69,6 +70,7 @@ export class Game {
   private readonly materials: InkMaterials;
   private readonly seed: number;
   private random: () => number;
+  private runs = 0;
   private assets!: Assets;
   private ronin!: RoninView;
   private mentor!: MentorView;
@@ -112,7 +114,7 @@ export class Game {
     this.ui = new UiBridge({
       phase: "loading", progress: 0, error: null, memory: this.memory.state, npc: this.npc.state, speaker: this.npc.speaker,
       line: null, purge: null, extract: null, parryCue: null, swallowed: [], canTalk: false, foe: null, objective: "",
-      blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, logOpen: false, perfOpen: false, summary: null,
+      blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, logOpen: false, perfOpen: false, summary: null, firstTime: false,
     });
 
     this.renderer = this.registry.track(new WebGLRenderer({ antialias: false, powerPreference: "high-performance" }));
@@ -136,9 +138,20 @@ export class Game {
       if (document.hidden && this.ui.get().phase === "playing" && !this.loop.manual) this.setPaused(true);
     };
     document.addEventListener("visibilitychange", hide);
+    // The browser took the GPU away. three rebuilds itself on return; the fight must not go on meanwhile.
+    const canvas = this.renderer.domElement;
+    const lost = () => {
+      this.setPaused(true);
+      this.toast("Trình duyệt vừa ngắt đồ họa. Đang nối lại...");
+    };
+    const back = () => this.toast("Đã nối lại");
+    canvas.addEventListener("webglcontextlost", lost);
+    canvas.addEventListener("webglcontextrestored", back);
     this.registry.onDispose(() => {
       observer.disconnect();
       document.removeEventListener("visibilitychange", hide);
+      canvas.removeEventListener("webglcontextlost", lost);
+      canvas.removeEventListener("webglcontextrestored", back);
       this.input.dispose();
       this.npc.dispose();
       this.memory.events.clear();
@@ -217,7 +230,8 @@ export class Game {
 
   /** Back to the first frame of a run, on the title screen or straight into play. */
   restart(phase: "title" | "playing" = "playing"): void {
-    this.random = createRandom(this.seed);
+    // Every run is dealt differently. Tests hold the clock, and get the same run each time.
+    this.random = createRandom(this.loop.manual ? this.seed : this.seed + 7919 * this.runs++);
     this.memory.reset();
     this.npc.reset();
     for (const view of this.enemyViews.values()) view.dispose();
@@ -491,8 +505,9 @@ export class Game {
     encounter.events.on("stage", () => ui.set({ objective: this.objective() }));
     encounter.events.on("ended", (summary) => {
       combat.settle();
+      const firstTime = rememberEnding(summary.ending);
       this.loop.paused = false;
-      ui.set({ phase: "ended", summary, line: null, foe: null, extract: null, canTalk: false });
+      ui.set({ phase: "ended", summary, firstTime, line: null, foe: null, extract: null, canTalk: false });
     });
 
     c.on("spawn", ({ enemy }) => {
@@ -816,12 +831,14 @@ export class Game {
       if (state.foe) ui.set({ foe: null });
       return;
     }
-    const letters = foe.def.name.replaceAll(" ", "").length;
+    // The box, the bar and the objective have to agree on who this is.
+    const name = foe.def.kind === "mentor" ? npc.speaker : foe.def.name;
+    const letters = name.replaceAll(" ", "").length;
     const erased = Math.min(letters, Math.floor((1 - foe.hp / foe.def.hp) * (letters + 0.999)));
     const held = combat.swallowed.length;
     const hint = foe.def.kind === "boss" && held ? `Đang ngậm ${held} ký ức của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" ? `Còn ${foe.fragments().length} đòn có thể đoạt` : combat.reclaimable(foe) ? "Đỡ đòn để đoạt lại ký ức về mình" : "Người từng dạy ngươi cầm kiếm";
-    if (state.foe?.name !== foe.def.name || state.foe.erased !== erased || state.foe.hint !== hint) {
-      ui.set({ foe: { name: foe.def.name, erased, hint } });
+    if (state.foe?.name !== name || state.foe.erased !== erased || state.foe.hint !== hint) {
+      ui.set({ foe: { name: name, erased, hint } });
     }
   }
 
