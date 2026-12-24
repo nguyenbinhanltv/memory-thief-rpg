@@ -15,11 +15,28 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] The one you robbed puts down his sword (Người rỗng) (feature, medium)
-- [ ] Near is wet, far is water: depth in the ink world (glsl, small)
 - [ ] Do not answer (Đừng thưa) (feature, medium)
 
 ## Rounds
+
+### 23 (2026-12-25): whoever is robbed puts the sword down
+
+- **Feature.** Stealing a soldier's move changed nothing for him: he fought on with a hole in his chest until he was cut
+  down like the others. Now he has nothing left to fight for. He lowers the cleaver, walks to a stone lantern and stands
+  there looking into the light, through the boss's fight too. When nobody is left to fight, `E` beside him gives his
+  memory back. He says the other half of his sentence, the hole closes with gold and he goes home through the gate. All
+  soldiers share one card, so a second theft writes over the first man's words, and the prompt says so. A move that
+  burns in a fall goes back to him as well, one burned by hand never does. The last page knows of him.
+- **GLSL.** Near is wet, far is water. On paper the gate used to be the blackest thing in the picture. Now whoever stands
+  well behind the ronin is painted with a thinner brush, its foot in the mist, and he and the man who attacks him are
+  the darkest. One petal in seven is seal red, and petals too small to be petals are not drawn.
+- **Dialogue.** Six second halves for the six soldiers, two words from the master, two tails for the last page. The next
+  visit brings other soldiers than the first.
+- **Review of round 22.** Two readers, two sceptics, 10 findings, all confirmed, all fixed. The worst: the ronin outran the
+  lantern, so the run closed before the master had reached the gate and nobody heard his word there. The title of the
+  last page lay on the board over the gate. Master and pupil walked through people who stood in their way.
+- **Checks.** 240 unit tests, 185 WebGL checks, 44 on a touch screen. Eight things broken on purpose in a copy, all
+  noticed. In the coloured reference states only far joints in the paving changed (0.1 to 0.2 % of the pixels).
 
 ### 22 (2026-12-24): the lantern goes ahead, and the water remembers
 

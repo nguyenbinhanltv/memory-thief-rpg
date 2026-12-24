@@ -17,6 +17,8 @@ a blade, the colour of the sky, the reflection on the pond) and changes how your
 | ![Plea](docs/screenshots/plea.jpg) | ![Letters burnt](docs/screenshots/letters-burnt.jpg) |
 | **When it is over: follow the lantern to the gate** | **The dusk has burned, and the water still has some of it** |
 | ![Way down](docs/screenshots/way-down.jpg) | ![Water](docs/screenshots/water-pools.jpg) |
+| **A robbed soldier. What was his can be given back** | **Everything burned: near is wet, far is water** |
+| ![Soldier](docs/screenshots/soldier-empty.jpg) | ![Ink depth](docs/screenshots/ink-depth.jpg) |
 
 ## Run it
 
@@ -123,8 +125,12 @@ boss holds a memory of yours.
 | World | The sky's colour, the lanterns or the pond's reflection goes; ink on parchment spreads from where you burned the first of them. Without the pond wounds stop closing; without the lanterns the mark of a blow shows late | Speaks less, and darker |
 | Bond | His name leaves the dialogue box, or the sect cloak burns | Ally → Stranger at once, Hostile 9 s later or on the second Bond; joins the boss fight, or waits until it is over |
 
+**Whoever is robbed.** A soldier without his move has nothing left to fight for. He puts the blade down and goes to stand
+at a stone lantern. When the fight is over, `E` beside him gives it back. There is one card for all of them: a second
+theft writes over what the first man still knew.
+
 **The way down.** Nothing ends on a clock. When it is over the master goes ahead to the gate with his lamp, and the run
-ends when you follow him out. Stay as long as you like to talk, but not for ever.
+ends when you follow him out, or when you have stood still for a long time.
 
 **Endings.** *Remembered Self* with both Bond memories kept, *No-Self (Vô Ngã)* with every World and
 Bond memory burned, *Memory Thief* when you took a burned Bond back from the master, *The Name Given Away
