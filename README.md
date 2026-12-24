@@ -72,6 +72,9 @@ your deck, and that enemy cannot use it again. Fragments fill the empty slot fir
 Bond memory burned, *Memory Thief* when you took a burned Bond back from the master, and *Fragmented
 Self* for everything in between. The run exports as Markdown.
 
+**Swallowed names.** Below half strength the boss swallows a skill with every hit he lands, two at most.
+Parry him and extract to take it back, or burn that memory while he holds it and hurt him from the inside.
+
 **Stealing yourself back.** A hostile master below half strength can be parried and robbed of what he
 remembers of you. The Bond returns, cracked. He puts the staff down and does not know you any more.
 

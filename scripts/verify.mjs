@@ -383,6 +383,44 @@ try {
   await shot("ending-thief");
   check("reclaim: the run ends as the Memory Thief", (await state()).summary?.ending === "thief");
 
+  // ---------------------------------------------------------------- the boss's second half
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.place(0.6, -1.2, Math.PI);
+    m.boss();
+    m.step(150);
+    m.hurt(740);
+    m.setCamera("duel");
+    for (let i = 0; i < 200 && m.snapshot().enemies[0].hp > 750; i++) {
+      m.attack();
+      m.advance(1);
+    }
+    m.force("b_sweep");
+    for (let i = 0; i < 200 && !m.snapshot().swallowed.length; i++) m.advance(1);
+    m.step(16);
+  });
+  const eaten = await state();
+  await shot("boss-half");
+  check("half: his hit swallows a skill and the deck shows it", eaten.swallowed.length === 1 && (await page.locator(".card[data-held]").count()) === 1, eaten.swallowed[0]);
+  check("half: somebody says so", eaten.npc.line === "half-ally", eaten.npc.line);
+  // His backswing may land too, so count what he holds just before the parry.
+  await until((s) => s.enemies[0].state === "approach", 300);
+  const holding = (await state()).swallowed;
+  await run(() => window.__MEMORY_THIEF__.force("b_slam"));
+  await until((s) => s.enemies[0].strikeIn !== null && s.enemies[0].strikeIn < 0.13, 200);
+  await page.keyboard.press("KeyK");
+  const torn = await until((s) => s.extract !== null, 30);
+  await page.keyboard.press("KeyE");
+  await step(2);
+  const freed = await state();
+  check(
+    "half: a parry and E tear one back out",
+    torn >= 0 && freed.swallowed.length === holding.length - 1 && (await page.locator(".card[data-held]").count()) === freed.swallowed.length,
+    `${holding.join(", ")} -> ${freed.swallowed.join(", ") || "nothing"}; phase ${freed.phase}, composure ${freed.player.composure.toFixed(0)}`,
+  );
+
   // ---------------------------------------------------------------- whole runs, both named endings
   await run(() => {
     const m = window.__MEMORY_THIEF__;

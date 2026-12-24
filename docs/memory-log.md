@@ -15,16 +15,12 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] Parry the Hostile Mentor and he starts to remember who taught that guard
-- [ ] The boss's second half
-- [ ] A body for each allegiance: Ally, Stranger and Hostile read from the silhouette alone
 - [ ] Erosion belongs to the body: ragged shadows, a full-length dissolve, pigment that does not swim
 - [ ] The pond, the lanterns and stolen blades have a price in the fight
 - [ ] Four small shader faults: splat seam, lopsided bloom, thin paper outline, teleporting petals
 - [ ] Endings that say what you did, including that you killed your master
 - [ ] Pause menu lists the memories you carry, with a visible anchor button, and text stays readable on parchment
 - [ ] Skill keys are buffered
-- [ ] Stage the boss: the camera watches him being written in, and half his name falling is heard
 - [ ] Hot edges that keep their ink: parry rim on the enemy, ember and char on the burning card
 - [ ] Cloak and scarf stay on the body at every frame rate, and the scarf lies on top of the cloak
 - [ ] Figures stand on the stone, and stand still when the run ends
@@ -34,6 +30,19 @@ In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item
 - [ ] Repeatable reference shots and an erosion check that reads pixels
 
 ## Rounds
+
+### 5 (2026-12-24): it eats names
+
+- **Feature.** Below half his name, every hit Kẻ Nuốt Tên lands swallows one of your skills, two at most.
+  The card goes violet and its key goes dead. Parry him and `E` tears it back out, before anything of his
+  own. Burn a swallowed memory and it burns inside him. What he still holds flies home when he dies.
+- **Graphics.** Half a name leaves half a body: he fights on charred, with embers in the cracks and the
+  light inside showing. The master has a stance for each allegiance: palm offered, turned away behind his
+  staff, staff levelled, and the slack old man who has forgotten.
+- **Dialogue.** Parry the hostile master and he begins to recognise the guard he taught. After the third
+  parry his last words change, and it is the only time an enemy calls you "con". Five lines for the moment
+  half the boss's name falls.
+- **Checks.** 59 unit tests, 53 WebGL checks. New shots: `boss-half`, `bond-ally`, `bond-stranger`.
 
 ### 4 (2026-12-24): each memory takes its own colour
 

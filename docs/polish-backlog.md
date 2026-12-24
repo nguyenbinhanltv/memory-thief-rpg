@@ -3,58 +3,6 @@
 Details for the open items in [memory-log.md](memory-log.md), from the review of round 1. Every bug here was
 checked by a second reader. File names and lines refer to the code at that time.
 
-## Parry the Hostile Mentor and he starts to remember who taught that guard
-
-*dialogue* · `src/game/narrative/dialogue.ts`, `src/game/narrative/NPCSystem.ts`, `src/game/engine/Encounter.ts`, `src/game/Game.ts`, `tests/npc.test.ts`
-
-**Why.** The Mentor duel is the price of a Bond burn, but the game's main verb gives nothing there. A parry only says there is no move to take, and he has one death line for every state.
-
-**How.**
-
-Encounter constructor: combat.events.on('parry', ({ enemy }) => { if (enemy === this.mentorFoe) npc.echo(); }).
-
-NPCSystem: private echoes = 0, cleared in reset(). echo() raises it and calls bark('echo'). LineCondition gets echoes?: [number, number], tested in matches(). Later parries match no line and stay silent.
-
-Lines, Trigger 'echo':
-- [1,1], worldLost [0,1]: 'Thế đỡ ấy... ai dạy ngươi?'
-- [2,2], worldLost [0,1]: 'Cổ tay hạ thấp, mắt không chớp. Ta chỉ dạy một người như thế.'
-- [3,3], worldLost [0,1]: 'Đừng đỡ nữa. Ta sắp nhớ ra rồi.'
-- [1,1], worldLost [2,9]: 'Thế đỡ ấy...'
-- [3,3], worldLost [2,9]: 'Đừng.'
-
-Trigger 'defeated':
-- echoes [3,99], worldLost [0,1], priority 5: 'À... là con. Cầm lấy đèn. Xuống núi nhớ thắp.'
-- echoes [3,99], worldLost [2,9], priority 6: 'À... là con.'
-- echoes [0,2], worldLost [2,9], priority 3: 'Đèn...'
-- Otherwise the existing 'Đèn... giữ lấy đèn. Dù ngươi là ai.' stays.
-
-Add a comment that this is the only place a Hostile says 'con': the pronoun change is the payoff.
-
-In Game, when extractFailed comes from the Mentor, skip the toast 'Kẻ này không còn đòn nào để đoạt' so it does not cover the line.
-
-**Done when.** Tests: three echo() calls then defeat() give the recognition line; two calls give the old one; reset() clears the count. In play: burn a Bond, kill the boss, parry him three times and finish him; the pronoun changes from ngươi to con.
-
-## A body for each allegiance: Ally, Stranger and Hostile read from the silhouette alone
-
-*graphics* · `src/game/anim/clips.ts`, `src/game/anim/Puppet.ts`, `src/game/world/ActorView.ts`
-
-**Why.** intact.png and bond-stranger.png show the Mentor in exactly the same pose. Half of the game's cost is told only by text and a lamp colour, even in his dialogue close-up.
-
-**How.**
-
-clips.ts: export MENTOR_STANCE: Record<Allegiance, Pose>, angles in degrees.
-- Ally: torso [8,0,0], head [8,0,0], arm_upper_L [-38,-8,10], arm_lower_L [-58,-18,0] (left palm offered).
-- Stranger: hips [0,-34,0], torso [-2,-8,0], head [2,38,0], arm_upper_L [-2,0,4], arm_lower_L [-8,0,0], arm_upper_R [-58,16,0], arm_lower_R [-30,0,0] (body turned away, face still on the ronin, staff upright between them).
-- Hostile while waiting: torso [16,-24,0], head [-10,22,0], arm_upper_R [-72,-24,-8], arm_lower_R [-18,0,0], weapon_grip [122,0,0], lift -0.05 (staff levelled at the ronin).
-
-Puppet.ts: optional stance?: Pose on PuppetInput. locomotion() starts from { ...this.base, ...input.stance }, so breathing and walking still add on top.
-
-ActorView.ts MentorView: setAllegiance stores the stance. update() and snap() pass it, and update() uses snap 5 so the turn takes about half a second. During a conversation as Ally add a small nod to the head, sin(clock * 2.3) * 3 degrees.
-
-Treat the numbers as starting values and tune them against the pictures. Check that the staff does not cross the robe or the floor.
-
-**Done when.** Three HUD-hidden stills from the 'mentor' camera, one per allegiance: the allegiance is clear from the outline alone. The change from Ally to Stranger is a visible turn, not a cut. The walk to the watch point still looks like a walk.
-
 ## The pond, the lanterns and stolen blades have a price in the fight
 
 *feature* · `src/game/combat/CombatSystem.ts`, `src/game/vfx/Vfx.ts`, `src/game/Game.ts`, `src/game/narrative/consequences.ts`, `README.md`, `tests/combat.test.ts`
@@ -72,39 +20,6 @@ consequences.ts: LAYER_LOSS becomes a list per layer, so the pond and the lanter
 Update the README table for the World row.
 
 **Done when.** Tests: from composure 40, 20 s of quiet heals with the pond and not without it; cleaver damage falls with each decay step; previewBurn contains the new lines; the 'Full run' bot tests still pass. In play: after den-long burns, the red circle of b_slam appears late and fainter, and is still visible on parchment.
-
-## Stage the boss: the camera watches him being written in, and half his name falling is heard
-
-*graphics* · `src/game/Game.ts`, `src/game/engine/CameraRig.ts`, `src/game/world/ActorView.ts`, `src/game/engine/Encounter.ts`, `src/game/narrative/dialogue.ts`, `scripts/shots.mjs`, `tests/npc.test.ts`
-
-**Status.** The arrival is done (round 3). Left: the moment half his name falls.
-
-**Why.** Kẻ Nuốt Tên, the most detailed model in the game, appears in none of the reference pictures. The camera ignores enemies in state 'spawn', so his 1.4 s ink-in often plays off screen. His second phase at 50 % passes with no sign at all.
-
-**How.**
-
-Game.subject(): const arriving = combat.enemies.find((e) => e.def.kind === 'boss' && e.state === 'spawn'). Use arriving ?? target as focus and pass reveal: arriving ? smoothstep(arriving.time / 0.35) : 0.
-
-CameraRig.frame (follow mode only), when reveal > 0:
-- lerp height to 0.95 and wantLook.y to 2.1
-- distance *= mix(1, 0.86, reveal)
-- look share to 0.6
-- turn rate 3.0 instead of 1.5
-Input stays live. reveal falls to 0 when he leaves 'spawn', and the existing lerp glides back.
-
-EnemyView.update: turn the halo at 4x while spawning. Keep eyes and mouth glow at full strength once uErode < 0.85, so they appear before the body.
-
-Encounter boss case: when boss.enraged is first true, set a halved flag (cleared in reset) and call npc.bark('bossHalf'). Game adds rig.shake(0.8) and a spirit vortex on him. Lines, Trigger 'bossHalf':
-- Ally [0,0] 'Nửa cái tên đã rơi. Tuyết Hành, con nghe ta không?'
-- Ally [1,1] 'Tuyết Hành, nghe ta không?'
-- Ally [2,9] 'Tuyết Hành.'
-- Stranger 'Nó đau. Ngươi thì không. Ai mới là quỷ?'
-- Hostile [0,1] 'Nó sắp xong. Rồi tới ngươi.'
-- Hostile [2,9] 'Sắp xong.'
-
-shots.mjs: scenes 'boss-arrival' (boss(), step 45, follow camera) and 'boss-windup' (force('b_slam') at 80 %).
-
-**Done when.** boss-arrival.png shows him half written and in frame from three different starting camera yaws, with eyes lit before the body. m.boss() then m.hurt(760) gives exactly one bossHalf line, and it shrinks to the bare name as World memories burn.
 
 ## Erosion belongs to the body: ragged shadows, a full-length dissolve, pigment that does not swim
 
@@ -362,15 +277,6 @@ Lines:
 - purge Hostile Bond 'Mắt ngươi trống rồi. Vậy cũng đỡ đau.'
 
 **Done when.** Tests: setStage('boss'); purge('ten-su-phu'); update(9.1) gives last line 'turn-hostile' and no engage event; update(3.3) gives 'engage-boss' and exactly one engage. A table test covers objectiveFor. The existing 'waits for the boss stage' test stays green. In play: burn loi-the, wait, kill the boss first; objective, foe bar and dialogue box agree and he speaks.
-
-## The boss's second half
-
-*feature* · `src/game/combat/CombatSystem.ts`, `src/game/combat/EnemyAI.ts`, `src/game/Game.ts`
-
-**Why.** Below half his hits only get faster. Nothing in the fight shows him eating names, which is his title.
-
-**How.** Past 50 % a hit that lands swallows one living skill: its slot goes dark until the player parries and
-extracts it back. A parry then always offers something, even after both signature moves were stolen.
 
 ## Skill keys are buffered
 

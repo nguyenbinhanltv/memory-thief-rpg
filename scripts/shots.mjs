@@ -45,6 +45,31 @@ const SCENES = {
     m.boss();
     m.step(56);
   },
+  "boss-half"(m) {
+    m.step(30);
+    m.place(0.6, -1.2, Math.PI);
+    m.boss();
+    m.step(150);
+    m.hurt(740);
+    m.setCamera("duel");
+    while (m.snapshot().enemies[0].hp > 750) m.attack(), m.advance(1);
+    m.force("b_sweep");
+    for (let i = 0; i < 200 && !m.snapshot().swallowed.length; i++) m.advance(1);
+    m.step(16);
+  },
+  "bond-stranger"(m) {
+    m.step(30);
+    m.place(-1.7, 2.5, -2.2);
+    m.forcePurge("Bond", "ten-su-phu");
+    m.setCamera("mentor");
+    m.step(170);
+  },
+  "bond-ally"(m) {
+    m.step(30);
+    m.place(-1.7, 2.5, -2.2);
+    m.setCamera("mentor");
+    m.step(170);
+  },
   "bond-purged"(m) {
     m.step(30);
     m.forcePurge("Bond", "ten-su-phu");
