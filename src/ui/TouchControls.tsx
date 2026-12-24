@@ -84,6 +84,8 @@ export function TouchControls({ game, state }: { game: Game; state: UiState }) {
               <circle cx="32" cy="32" r="28" className="time" pathLength="1" />
             </svg>
           </Pad>
+        ) : state.canReturn ? (
+          <Pad name="talk" label="Trả" run={() => game.command("extract")} lit />
         ) : (
           state.canTalk && <Pad name="talk" label="Nói" run={() => game.command("extract")} lit />
         )}

@@ -1,4 +1,4 @@
-import { tr } from "../i18n";
+import { t, tr } from "../i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Game } from "../game/Game";
 import { createDebugApi } from "../game/snapshot";
@@ -95,6 +95,11 @@ function PlayHud({ game, state, touch, hidden, covered }: PlayHudProps) {
       {state.plea && <PleaPrompt key={state.plea.key} game={game} />}
       {state.voice && <Toast key={state.voice.key} text={state.voice.text} voice={state.voice.who} />}
       <div className="lower">
+        {state.canReturn && state.line?.mode !== "talk" && (
+          <p className="talk-prompt">
+            <kbd>E</kbd> {t("Trả lại đòn cho người lính")}
+          </p>
+        )}
         {state.canTalk && state.line?.mode !== "talk" && (
           <p className="talk-prompt">
             <kbd>E</kbd> {tr`Nói chuyện với ${state.speaker}`}

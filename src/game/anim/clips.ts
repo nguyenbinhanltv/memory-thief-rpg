@@ -187,6 +187,17 @@ export const SKILL_CLIPS: Record<SkillId, Clip> = {
   thon_danh: vortex,
 };
 
+const UPRIGHT: Pose = {
+  hips: [0, 0, 0], arm_upper_L: [-3, 0, 4], arm_lower_L: [-9, 0, 0], arm_upper_R: [4, 0, -5], arm_lower_R: [-12, 0, 0], weapon_grip: [122, 0, 0],
+  leg_upper_L: [-3, 6, 3], leg_lower_L: [5, 0, 0], leg_upper_R: [2, -6, -3], leg_lower_R: [4, 0, 0], lift: 0,
+};
+/** Somebody who has been robbed, on his way to the light and in front of it, and the same man on his way home. */
+export const LOST_STANCE = {
+  walks: { ...UPRIGHT, torso: [15, 0, 0], head: [22, 0, 4] },
+  stands: { ...UPRIGHT, torso: [5, 0, 0], head: [-9, 0, 6] },
+  home: { ...UPRIGHT, torso: [1, 0, 0], head: [-3, 0, 0], arm_upper_L: [-10, 0, 5], arm_lower_L: [-18, 0, 0] },
+} satisfies Record<string, Pose>;
+
 export const HELD = {
   /** The boss on his knees, both hands open. */
   beg: {

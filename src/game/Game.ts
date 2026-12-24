@@ -6,7 +6,7 @@ import { CombatSystem, RECLAIM_BELOW } from "./combat/CombatSystem";
 import type { DenyReason } from "./combat/CombatSystem";
 import { SPAWN_TIME } from "./combat/EnemyAI";
 import type { EnemyAI } from "./combat/EnemyAI";
-import { angleDelta, ASH, BLADES, ENEMIES, PARRY_LEAD, PLEA, SKILLS, STANDS_UP, STOLEN_CARDS, SWALLOWED_MOVE } from "./combat/moves";
+import { angleDelta, ASH, BLADES, ENEMIES, PARRY_LEAD, PLEA, SKILLS, SOLDIER_CARD, STANDS_UP, STOLEN_CARDS, SWALLOWED_MOVE } from "./combat/moves";
 import type { MoveId, SkillDef } from "./combat/moves";
 import { CameraRig } from "./engine/CameraRig";
 import { DisposalRegistry } from "./engine/DisposalRegistry";
@@ -20,11 +20,14 @@ import type { MemoryCard } from "./engine/MemoryEngine";
 import { createRandom } from "./engine/random";
 import { bossSays } from "./narrative/bossVoice";
 import type { BossFacts, BossMoment } from "./narrative/bossVoice";
+import { around } from "./engine/around";
+import type { Body } from "./engine/around";
 import { framed, leaveFrame } from "./frame";
 import { previewBurn } from "./narrative/consequences";
 import type { BurnFate } from "./narrative/consequences";
 import { exportRun } from "./narrative/endings";
-import { lastWords } from "./narrative/lastWords";
+import { saveFaces, savedFaces } from "./narrative/faces";
+import { lastWords, wholeWords } from "./narrative/lastWords";
 import { NPCSystem } from "./narrative/NPCSystem";
 import type { SpokenLine } from "./narrative/NPCSystem";
 import { PLAQUE } from "./narrative/plaque";
@@ -55,6 +58,8 @@ const BARK_TIME = 5.2;
 const PURGE_DELAY = 0.65;
 /** As long as the voice animation in styles.css. */
 const VOICE_TIME = 4.2;
+/** Nobody's enemy, and still to be seen. */
+const STAYS = new Set(["pupil", "empty", "home"]);
 /** The way down begins under the board. */
 const GATE = { x: 0, z: -13 };
 /** How long the boss waits before he remarks on a fire: the master speaks first. */
@@ -191,7 +196,7 @@ export class Game {
     this.npc = new NPCSystem(this.memory);
     this.ui = new UiBridge({
       phase: "loading", progress: 0, error: null, memory: this.memory.state, npc: this.npc.state, speaker: this.npc.speaker,
-      line: null, purge: null, extract: null, plea: null, parryCue: null, swallowed: [], canTalk: false, foe: null, objective: "",
+      line: null, purge: null, extract: null, plea: null, parryCue: null, swallowed: [], canTalk: false, canReturn: false, foe: null, objective: "",
       blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, voice: null, witness: false, logOpen: false, perfOpen: false, summary: null, sound: { volume: this.sound.volume, muted: this.sound.muted }, firstTime: false, frayed: false, arming: null,
     });
 
@@ -306,6 +311,7 @@ export class Game {
     this.mentor = new MentorView(this.scene, this.assets, this.materials, this.registry, this.eyes);
     this.last = new LastPicture(this.scene, this.assets, this.materials, this.registry);
     this.combat = new CombatSystem(this.memory, this.npc, () => this.random());
+    this.combat.faces = savedFaces();
     this.encounter = new Encounter(this.combat, this.npc, this.memory, {
       player: this.spawnPlayer,
       mentor: this.spawnMentor,
@@ -376,7 +382,7 @@ export class Game {
     if (phase === "title") this.rig.mode = "title";
     this.rig.update(0, 0, this.subject(), true);
     this.ui.set({
-      phase, line: null, purge: null, extract: null, plea: null, parryCue: null, swallowed: [], canTalk: false, foe: null, toast: null, voice: null, witness: false, summary: null,
+      phase, line: null, purge: null, extract: null, plea: null, parryCue: null, swallowed: [], canTalk: false, canReturn: false, foe: null, toast: null, voice: null, witness: false, summary: null,
       logOpen: false, speaker: this.npc.speaker, blade: this.bladeView(), objective: this.objective(),
     });
     if (phase === "playing") this.npc.bark("start");
@@ -423,6 +429,7 @@ export class Game {
         break;
       case "extract":
         if (this.combat.extractState || this.combat.plea) this.combat.tryExtract();
+        else if (this.ui.get().canReturn) this.combat.giveBack();
         else if (this.ui.get().canTalk) this.npc.talk();
         break;
       case "blade":
@@ -569,8 +576,8 @@ export class Game {
   }
 
   pileUp(): number {
-    this.sound.say(lastWords(3, false), THROATS.soldier);
-    this.sound.say(lastWords(0, false), THROATS.master, undefined, 2);
+    this.sound.say(lastWords(3), THROATS.soldier);
+    this.sound.say(lastWords(0), THROATS.master, undefined, 2);
     const { left } = this.sound;
     this.sound.silence();
     return left;
@@ -663,7 +670,7 @@ export class Game {
     this.encounter.update(dt);
     for (const enemy of this.combat.enemies.filter((e) => !e.alive)) {
       const view = this.enemyViews.get(enemy);
-      if (view && enemy.state !== "pupil" && enemy.time > view.deathTime) {
+      if (view && !STAYS.has(enemy.state) && enemy.time > view.deathTime) {
         view.dispose();
         this.enemyViews.delete(enemy);
         this.combat.enemies.splice(this.combat.enemies.indexOf(enemy), 1);
@@ -713,12 +720,13 @@ export class Game {
       const beside = this.encounter.stage === "aftermath" && this.npc.state.allegiance === "Ally";
       const together = this.lastPlace !== null && (this.npc.state.allegiance === "Ally" || this.npc.state.hollow);
       // The way down is open: he goes ahead with the lamp, unless somebody is talking to him.
-      const ahead = this.npc.inConversation ? this.encounter.mentorAt : WAY.ahead;
+      const crowd = this.combat.enemies.filter((e) => e.state === "pupil" || e.state === "empty" || e.state === "home").map((e): Body => [e.pos, e.def.radius + 0.55]);
+      const ahead = this.npc.inConversation ? this.encounter.mentorAt : around(this.encounter.mentorAt, WAY.ahead, [[player.pos, 1], ...crowd]);
       const goal = together ? this.lastPlace! : settled ? this.encounter.mentorAt : beside ? (this.encounter.way ? ahead : this.besidePlayer()) : this.watchPoint;
       // The one who has forgotten watches the moon, not the ronin.
       const at = this.encounter.mentorAt;
       const look = together && this.npc.state.hollow ? { x: at.x, z: at.z - 5 } : player.pos;
-      if (this.forgetting === null) this.mentor.update(at, goal, look, simDt, realDt, this.npc.inConversation);
+      if (this.forgetting === null) this.mentor.update(at, goal, look, simDt, realDt, this.npc.inConversation, this.encounter.way ? 2.8 : 1.9);
       else this.watchHimForget(realDt, alpha);
     }
     const foe = this.encounter.mentorFoe;
@@ -750,6 +758,7 @@ export class Game {
     if (other) inkShared.uSeeB.value.set(other.x, Math.max(1.2, subject.focusHeight * 0.55), other.z);
     else inkShared.uSeeB.value.copy(this.chest);
     inkShared.uClear.value = this.stageClear ?? this.rig.clear;
+    this.pass.depth = this.rig.camera.position.distanceTo(this.chest);
     this.pushHud(realDt);
   }
 
@@ -1064,12 +1073,13 @@ export class Game {
       // A cut. Gliding here from the south would turn the view upside down on the way.
       this.rig.update(0, 0, this.cameraSubject(), true);
       this.loop.paused = false;
-      ui.set({ phase: "ended", summary, firstTime, line: null, foe: null, extract: null, plea: null, canTalk: false });
+      ui.set({ phase: "ended", summary, firstTime, line: null, foe: null, extract: null, plea: null, canTalk: false, canReturn: false });
     });
 
     c.on("spawn", ({ enemy }) => {
       const view = new EnemyView(enemy, this.scene, this.assets, this.materials, this.registry, (++this.spawned * 2.399) % 10, this.eyes);
       this.enemyViews.set(enemy, view);
+      if (enemy.def.kind === "grunt") saveFaces(combat.faces);
       if (enemy.def.kind === "mentor") {
         // The same man, now holding the staff for another reason.
         this.mentor.root.visible = false;
@@ -1123,7 +1133,7 @@ export class Game {
       vfx.splat(at, heavy ? 1.15 : 0.75, "ink", 0.4);
       vfx.spray(at, heavy ? 22 : 11, enemy.def.kind === "boss" ? "spirit" : "ink", 4.2, { dir });
       if (killed && enemy.def.kind === "grunt") {
-        const words = lastWords(enemy.face, enemy.stolen.size > 0);
+        const words = lastWords(enemy.face);
         this.speak(words, "soldier");
         this.sound.say(words, THROATS.soldier);
       }
@@ -1179,7 +1189,7 @@ export class Game {
       );
       if (kept && enemy.def.kind === "grunt") {
         // What he still had. When he falls he has nothing left to say, and the player knows why.
-        const words = lastWords(enemy.face, false);
+        const words = lastWords(enemy.face);
         this.speak(words, "soldier");
         if (!ash) this.sound.say(words, THROATS.soldier);
       }
@@ -1208,7 +1218,24 @@ export class Game {
       ui.set({ extract: null, blade: this.bladeView(), swallowed: [...combat.swallowed] });
       this.toast("Ngươi hạ kiếm");
     });
+    c.on("returned", ({ enemy, card }) => {
+      const at = this.point(enemy, 1.2);
+      const { chest } = this;
+      vfx.streak(chest, Math.atan2(at.x - chest.x, at.z - chest.z), at.distanceTo(chest), 0.7, "lamp", 0.9);
+      ui.set({ blade: this.bladeView(), canReturn: false });
+      this.toast(tr`Đã trả: ${card.name}`);
+    });
+    c.on("home", ({ enemy }) => {
+      const at = this.point(enemy, 1.1);
+      vfx.spray(at, 46, "lamp", 1.5, { size: 1, dir: new Vector3(0, 0.6, 0) });
+      vfx.ring(this.point(enemy), 3.4, "lamp", 1.2);
+      const words = wholeWords(enemy.face);
+      this.speak(words, "soldier");
+      this.sound.say(words, THROATS.soldier, undefined, 0.4);
+    });
     c.on("recalled", ({ enemy, move }) => {
+      // He has nothing to fight with it for any more.
+      if (enemy.state === "empty") return;
       const at = this.point(enemy, enemy.def.height * 0.6);
       const { chest } = this;
       vfx.streak(chest, Math.atan2(at.x - chest.x, at.z - chest.z), at.distanceTo(chest), 0.6, "cinnabar", 0.9);
@@ -1329,6 +1356,9 @@ export class Game {
     // Taking is not free, and the hand that reaches should know what it lets go of.
     const lost = next?.steals && combat.forgets(next.steals);
     const name = next?.name ?? "";
+    // One card holds them all: the second man's words are written over the first man's.
+    const other = enemy.def.kind === "grunt" ? memory.find(SOLDIER_CARD) : null;
+    if (next && other && other.decay !== "Voided" && other.voice !== enemy.face) return { label: tr`Đoạt ${name}, xóa lời người lính trước`, act: "Đoạt đòn", available: true };
     return { label: lost ? tr`Đoạt ${name}, quên “${lost.name}”` : tr`Đoạt ${name}`, act: "Đoạt đòn", available: next !== undefined };
   }
 
@@ -1408,8 +1438,10 @@ export class Game {
   }
 
   private fate(card: MemoryCard): BurnFate {
+    const owner = this.combat.ownerOf(card);
     return {
-      owner: this.combat.ownerOf(card)?.def.name ?? null,
+      owner: owner?.def.name ?? null,
+      home: owner?.state === "empty",
       inside: this.combat.swallowed.includes(card.id) ? ENEMIES.boss.name : null,
     };
   }
@@ -1503,9 +1535,13 @@ export class Game {
     const near = Math.hypot(at.x - combat.player.pos.x, at.z - combat.player.pos.z) < TALK_RANGE;
     const calm = !combat.enemies.some((e) => e.alive);
     // While the picture holds on him, his line must be heard: a second tap of `E` is not a question.
-    const canTalk = near && calm && this.beatLeft <= 0 && !encounter.hushed && !encounter.welcoming && !npc.inConversation && !npc.state.defeated && !encounter.mentorFoe?.alive && encounter.stage !== "ended";
+    const mayTalk = near && calm && this.beatLeft <= 0 && !encounter.hushed && !encounter.welcoming && !npc.inConversation && !npc.state.defeated && !encounter.mentorFoe?.alive && encounter.stage !== "ended";
+    // Whoever stands nearer is meant.
+    const soldier = calm && this.beatLeft <= 0 && !encounter.hushed && !npc.inConversation && encounter.stage !== "ended" ? combat.returnable : null;
+    const canReturn = soldier !== null && (!mayTalk || Math.hypot(soldier.pos.x - combat.player.pos.x, soldier.pos.z - combat.player.pos.z) < Math.hypot(at.x - combat.player.pos.x, at.z - combat.player.pos.z));
+    const canTalk = mayTalk && !canReturn;
     const state = ui.get();
-    if (state.canTalk !== canTalk) ui.set({ canTalk });
+    if (state.canTalk !== canTalk || state.canReturn !== canReturn) ui.set({ canTalk, canReturn });
     if (state.extract) {
       const now = combat.extractState && this.offer(combat.extractState.enemy);
       if (!now) ui.set({ extract: null });

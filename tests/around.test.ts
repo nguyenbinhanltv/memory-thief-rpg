@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import { around } from "../src/game/engine/around";
+import { createRandom } from "../src/game/engine/random";
+
+describe("Going round somebody", () => {
+  it("goes straight when nobody is in the way", () => {
+    const goal = { x: 1.3, z: -6.9 };
+    expect(around({ x: 0, z: 0 }, goal, [[{ x: 5, z: 0 }, 1]])).toBe(goal);
+    // Whoever stands behind him, or beyond the place he is going to, is not in the way.
+    expect(around({ x: 0, z: 0 }, goal, [[{ x: 0, z: 2 }, 1]])).toBe(goal);
+    expect(around({ x: 0, z: -6 }, goal, [[{ x: 3, z: -9 }, 1]])).toBe(goal);
+  });
+
+  it("arrives, and never through the one who stands there", () => {
+    const random = createRandom(4);
+    const goal = { x: 1.3, z: -6.9 };
+    let closest = Infinity;
+    for (let i = 0; i < 300; i++) {
+      const body = { x: random() * 8 - 4, z: random() * 8 - 5 };
+      const at = { x: random() * 14 - 7, z: random() * 10 - 2 };
+      if (Math.hypot(body.x - at.x, body.z - at.z) < 1.3 || Math.hypot(body.x - goal.x, body.z - goal.z) < 1.3) continue;
+      let steps = 0;
+      while (Math.hypot(goal.x - at.x, goal.z - at.z) > 0.1 && steps++ < 1200) {
+        const next = around(at, goal, [[body, 1]]);
+        const d = Math.hypot(next.x - at.x, next.z - at.z);
+        at.x += ((next.x - at.x) / d) * Math.min(0.045, d);
+        at.z += ((next.z - at.z) / d) * Math.min(0.045, d);
+        closest = Math.min(closest, Math.hypot(body.x - at.x, body.z - at.z));
+      }
+      expect(steps, `layout ${i}`).toBeLessThan(1200);
+    }
+    expect(closest).toBeGreaterThan(0.6);
+  });
+});

@@ -5,7 +5,7 @@ import type { NPCSystem } from "../narrative/NPCSystem";
 import type { SkillId, Vec2 } from "../types";
 import { EnemyAI, EXTRACT_WINDOW } from "./EnemyAI";
 import type { Reading } from "./EnemyAI";
-import { ASH, BLADES, inShape, MOVES, PLEA, SKILLS, STOLEN_CARDS, SWALLOWED_MOVE } from "./moves";
+import { ASH, BLADES, inShape, LIGHTS, MOVES, PLEA, SKILLS, SOLDIER_CARD, STOLEN_CARDS, SWALLOWED_MOVE } from "./moves";
 import type { AttackDef, EnemyKind, MoveDef, SkillDef } from "./moves";
 import { Player } from "./Player";
 import type { MoveIntent } from "./Player";
@@ -50,6 +50,10 @@ export interface CombatEvents {
   pleading: { enemy: EnemyAI };
   /** `kept`: how whole the name still was, 0..1. */
   given: { enemy: EnemyAI; card: MemoryCard; kept: number };
+  /** The ronin has put a stolen memory back into the hand it came from. */
+  returned: { enemy: EnemyAI; card: MemoryCard };
+  /** A robbed soldier knows again who he is, however he got it back. */
+  home: { enemy: EnemyAI };
   /** Somebody called the master's name, and an old pupil stopped to listen. */
   startled: { enemy: EnemyAI };
   /** A swallowed memory came back: torn out by an extract, or freed by the boss's death. */
@@ -96,6 +100,12 @@ export const RECLAIM_BELOW = 0.5;
 export const BELLY = 2;
 /** What a memory does when the ronin burns it inside the boss. */
 export const INNER_FIRE = 150;
+/** An arm's length and a step. */
+const GIVES_WITHIN = 2.2;
+/** Seconds. The `E` that has just taken it, pressed once too often, does not give it back. */
+const GIVES_AFTER = 3;
+/** Out through the gate. */
+const HOME: Vec2 = { x: 0, z: -9 };
 const REGEN_DELAY = 6;
 const REGEN = 4;
 const ATTACK_GAP = 0.25;
@@ -128,7 +138,11 @@ export class CombatSystem {
   /** Card being burned by the cast in progress. */
   private blaze: string | null = null;
   /** Counts on through every run, so that the next run meets other people. Never drawn from the seeded numbers. */
-  private faces = 0;
+  faces = 0;
+  /** Lanterns that somebody has chosen. */
+  private readonly posts = new Set<Vec2>();
+  /** Soldiers who have their memory back. */
+  sentHome = 0;
   /** Cards already thrown into the fire. Their glow is still in the air, but they cannot pay twice. */
   private readonly spent = new Set<string>();
   private sinceHit = 99;
@@ -151,7 +165,7 @@ export class CombatSystem {
       // A move thrown into the fire by choice is gone for both of them. Only a fall hands it back.
       const owner = willing ? null : this.ownerOf(card);
       const move = card.skill && owner?.recall(card.skill);
-      if (owner && move) this.events.emit("recalled", { enemy: owner, move });
+      if (owner && move) this.handBack(owner, move);
     }, true);
   }
 
@@ -362,7 +376,42 @@ export class CombatSystem {
   /** The living enemy a stolen card was taken from. */
   ownerOf(card: MemoryCard): EnemyAI | null {
     if (card.origin !== "stolen" || !card.skill) return null;
-    return this.enemies.find((e) => e.alive && [...e.stolen].some((id) => MOVES[id].steals === card.skill)) ?? null;
+    const his = (e: EnemyAI) => e.alive || (e.state === "empty" && e.face === card.voice);
+    return this.enemies.find((e) => his(e) && [...e.stolen].some((id) => MOVES[id].steals === card.skill)) ?? null;
+  }
+
+  private handBack(owner: EnemyAI, move: MoveDef): void {
+    this.events.emit("recalled", { enemy: owner, move });
+    if (owner.state !== "empty") return;
+    this.sentHome += 1;
+    owner.goHome(HOME);
+    this.events.emit("home", { enemy: owner });
+  }
+
+  /** Is there somebody left who does not know whom he is waiting for? */
+  get abandoned(): boolean {
+    return this.enemies.some((e) => e.state === "empty");
+  }
+
+  /** The robbed soldier within reach whose memory the ronin still carries. Nobody gives anything back in a fight. */
+  get returnable(): EnemyAI | null {
+    if (this.enemies.some((e) => e.alive)) return null;
+    const card = this.memory.find(SOLDIER_CARD);
+    if (!card || card.decay === "Voided" || this.spent.has(card.id) || this.swallowed.includes(card.id)) return null;
+    return this.enemies.find((e) => e.state === "empty" && e.time > GIVES_AFTER && e.face === card.voice && this.distanceTo(e) < GIVES_WITHIN) ?? null;
+  }
+
+  /** [E] beside him. It is his. */
+  giveBack(): boolean {
+    const enemy = this.returnable;
+    const card = enemy && this.memory.putBack(SOLDIER_CARD);
+    if (!card) return false;
+    this.player.extract(this.yawTo(enemy.pos));
+    if (!this.blades().includes(this.player.blade.id)) this.player.blade = BLADES.katana;
+    this.events.emit("returned", { enemy, card });
+    const move = enemy.recall(card.skill!);
+    if (move) this.handBack(enemy, move);
+    return true;
   }
 
   /** The burned Bond that a parry on this enemy would open, if any. */
@@ -384,7 +433,7 @@ export class CombatSystem {
       this.forgetSwallowed(card.id);
       const owner = this.ownerOf(card);
       const move = card.skill && owner?.recall(card.skill);
-      if (owner && move) this.events.emit("recalled", { enemy: owner, move });
+      if (owner && move) this.handBack(owner, move);
     }
     this.player.blade = BLADES.katana;
     enemy.leave();
@@ -468,14 +517,24 @@ export class CombatSystem {
     const ash = this.burnOut();
     const seed = STOLEN_CARDS[taken.skill];
     const { def, face } = open.enemy;
-    const theirs = seed && def.kind === "grunt" ? { ...seed, text: lastWords(face, false), voice: face } : seed;
+    const theirs = seed && def.kind === "grunt" ? { ...seed, text: lastWords(face), voice: face } : seed;
     const kept = theirs !== undefined && this.memory.steal(theirs) !== null;
     if (kept) {
       this.cooldowns.delete(taken.skill);
       if (theirs.blade) this.player.blade = BLADES[theirs.blade];
     }
     this.events.emit("extract", { enemy: open.enemy, ...taken, kept, ash });
+    if (def.kind === "grunt") this.hollow(open.enemy);
     return true;
+  }
+
+  /** He has nothing left to fight for. The nearest light that nobody stands at is as good as anywhere. */
+  private hollow(enemy: EnemyAI): void {
+    const taken = (at: Vec2) => this.enemies.some((e) => e !== enemy && e.state === "empty" && Math.hypot(e.pos.x - at.x, e.pos.z - at.z) < 2);
+    const far = (at: Vec2) => Math.hypot(at.x - enemy.pos.x, at.z - enemy.pos.z);
+    const free = LIGHTS.filter((at) => !this.posts.has(at) && !taken(at)).sort((a, b) => far(a) - far(b))[0] ?? LIGHTS[0]!;
+    this.posts.add(free);
+    enemy.empty(free);
   }
 
   /** Blades available now: the starter plus the ones held by living stolen memories. */
@@ -550,6 +609,8 @@ export class CombatSystem {
 
   reset(at: Vec2, yaw: number): void {
     this.enemies.length = 0;
+    this.posts.clear();
+    this.sentHome = 0;
     this.projectiles.length = 0;
     this.later.length = 0;
     this.swallowed.length = 0;
@@ -814,6 +875,12 @@ export class CombatSystem {
     // The falling boss stays solid until he has burned away: nobody stands inside his robe.
     const falling = this.enemies.find((e) => (e.state === "dead" || e.state === "pupil") && e.def.kind === "boss");
     if (falling && !passing) push(player.pos, falling.pos, player.radius + falling.def.radius, 1);
+    // Whoever stands there and does not know why does not step aside either.
+    const lost = this.enemies.filter((e) => e.state === "empty");
+    for (const enemy of lost) {
+      if (!passing) push(player.pos, enemy.pos, player.radius + enemy.def.radius, 1);
+      for (const other of alive) push(other.pos, enemy.pos, other.def.radius + enemy.def.radius, 1);
+    }
     alive.forEach((enemy, i) => {
       if (!passing) push(player.pos, enemy.pos, player.radius + enemy.def.radius, enemy.def.kind === "boss" ? 0.95 : 0.6);
       for (const other of alive.slice(i + 1)) push(enemy.pos, other.pos, enemy.def.radius + other.def.radius + 0.3, 0.5);

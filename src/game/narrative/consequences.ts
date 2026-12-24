@@ -23,6 +23,8 @@ export interface BurnFate {
   owner?: string | null;
   /** The enemy that has swallowed it. */
   inside?: string | null;
+  /** The owner is a robbed soldier who stands at a lantern. With his move he gets his way home back. */
+  home?: boolean;
   /** The boss stands there, and this fire would take letters out of his name for good. */
   feeds?: boolean;
 }
@@ -47,7 +49,8 @@ export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSyst
     body.push(tr`Mất kỹ năng ${skill.name}${slot >= 0 ? tr` (phím ${slot + 1})` : ""}: ${skill.vfx}.`);
   }
   const again = AGAIN[Math.min(3, memory.burns(card.id) + 1)]!;
-  if (fate.owner) body.push(tr`${fate.owner} lấy lại đòn này.`, again);
+  const back = !fate.owner ? [] : fate.home ? ["Người lính nhớ ra mình là ai, và về nhà."] : [tr`${fate.owner} lấy lại đòn này.`, again];
+  body.push(...back);
   if (fate.inside) body.push(tr`Nó cháy trong bụng ${fate.inside}.`);
   if (card.voice !== undefined && !fate.owner) body.push("Không còn ai nhớ người lính ấy nữa.");
   const twin = memory.state.active.some((c) => c && c.id !== card.id && c.blade === card.blade && c.decay !== "Voided");
@@ -66,7 +69,7 @@ export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSyst
   return {
     card,
     fate: [
-      ...(fate.owner ? [tr`${fate.owner} lấy lại đòn này.`, again] : []),
+      ...back,
       ...(card.skill === "goi_ten" && npc.state.allegiance !== "Ally" ? ["Gọi cũng không ai thưa."] : []),
       ...(fate.inside ? [tr`Không ra đòn: nó cháy trong bụng ${fate.inside}.`] : []),
       ...(fate.feeds ? ["Xóa hẳn hai chữ trong tên nó."] : []),

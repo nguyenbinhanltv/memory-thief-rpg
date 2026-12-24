@@ -33,6 +33,8 @@ export interface UiState {
   /** Card ids the boss has swallowed. */
   swallowed: readonly string[];
   canTalk: boolean;
+  /** A robbed soldier stands within reach, and what was his is still in the deck. */
+  canReturn: boolean;
   /** `reading`: he is reading the letters that are left, one after the other. */
   /** The picture belongs to the man on his knees: nothing may lie on the two faces. */
   kneels?: boolean;

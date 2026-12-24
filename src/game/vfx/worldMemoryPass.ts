@@ -84,6 +84,7 @@ uniform sampler2D tColor, tDepth, tGlow, tGlowWide;
 uniform vec2 uTexel;
 uniform float uNear, uFar, uPixel, uTime;
 uniform float uSaturation, uInk, uWound, uFocus;
+uniform float uRonin, uHalf;  // metres from the lens to the ronin, and the tangent of half the angle it sees
 uniform mat4 uClipToWorld;
 uniform vec3 uEye;
 varying vec2 vUv;
@@ -149,6 +150,11 @@ void main() {
     line = max(line, smoothstep(0.024, 0.10, crease(vUv, d, o * 2.0) * brush) * press * ink);
   }
   line *= 1.0 - smoothstep(26.0, 58.0, d);
+  if (at.y < 0.08 && length(at.xz) < 11.4) {
+    // A joint in the paving is two centimetres wide. Where that is less than a pixel it would come out as dots.
+    float wide = 0.022 / (d * 2.0 * uHalf * uTexel.y) * normalize(uEye - at).y;
+    line *= smoothstep(0.12, 0.42, wide);
+  }
   // Light painted over a line hides it. On paper the strokes are ink, so every line stays.
   line *= 1.0 - smoothstep(0.55, 0.95, max(hdr.r, max(hdr.g, hdr.b))) * (1.0 - ink);
   // So does any stroke of paint in front of it: alpha is what the strokes left uncovered.
@@ -169,6 +175,13 @@ void main() {
   float orange = (hdr.g - hdr.b) / max(hdr.r - hdr.b, 1e-3);
   float seal = cinnabar * (1.0 - smoothstep(0.14, 0.24, orange));
   painted = mix(painted, vec3(0.42, 0.055, 0.034), seal * 0.95);
+  // Near is wet and far is water. Whoever fights is painted with a full brush, and what stands behind him
+  // with what is left in it. Its foot is in the mist. Measured from the ronin: the lens may be anywhere.
+  float air = ink > 0.0 ? smoothstep(uRonin + 5.0, uRonin + 20.0, d) * (1.0 - ink_far(at)) : 0.0;
+  float low = smoothstep(3.2, -0.2, at.y + 1.6 * (ink_fbm(at.xz * 0.13 + vec2(uTime * 0.02, 0.0)) - 0.47));
+  float mist = air * (0.22 + 0.40 * low) * (1.0 - seal);
+  painted = mix(painted, PAPER * 0.985, mist);
+  line *= 1.0 - 0.75 * mist * ink;
   color = mix(drained, painted, ink);
   // The edge of a wash dries darker than the wash.
   color = mix(color, INK, wet * 0.42);
@@ -262,6 +275,8 @@ export class WorldMemoryPass {
           uInk: { value: 0 },
           uWound: { value: 0 },
           uFocus: { value: 0 },
+          uRonin: { value: 8 },
+          uHalf: { value: 0.4 },
           uClipToWorld: { value: new Matrix4() },
           uEye: { value: new Vector3() },
           uInkOrigin: inkOrigin,
@@ -296,6 +311,11 @@ export class WorldMemoryPass {
 
   set wound(value: number) {
     this.composite.uniforms.uWound!.value = value;
+  }
+
+  /** Metres from the lens to the ronin. On paper everything well behind him is paler. */
+  set depth(value: number) {
+    this.composite.uniforms.uRonin!.value = value;
   }
 
   /** Darkens the picture behind the purge dialog. */
@@ -336,6 +356,7 @@ export class WorldMemoryPass {
   render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): void {
     this.composite.uniforms.uNear!.value = camera.near;
     this.composite.uniforms.uFar!.value = camera.far;
+    this.composite.uniforms.uHalf!.value = Math.tan((camera.fov * Math.PI) / 360);
     (this.composite.uniforms.uClipToWorld!.value as Matrix4).multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
     (this.composite.uniforms.uEye!.value as Vector3).setFromMatrixPosition(camera.matrixWorld);
     renderer.setRenderTarget(this.source);

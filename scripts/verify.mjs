@@ -116,7 +116,7 @@ async function playToEnding(prefer) {
         // The bot never robs the master: that is another ending, checked on its own above.
         else if (s.extract && s.extract.kind !== "mentor") m.extract();
         else {
-          const foe = s.enemies.find((e) => e.state !== "dead");
+          const foe = s.enemies.find((e) => !["dead", "empty", "home", "left", "pupil"].includes(e.state));
           if (foe && Math.hypot(foe.x - s.player.x, foe.z - s.player.z) > 2.6 && s.player.state === "move") {
             const d = Math.hypot(foe.x - s.player.x, foe.z - s.player.z);
             m.place(s.player.x + ((foe.x - s.player.x) / d) * 0.07, s.player.z + ((foe.z - s.player.z) / d) * 0.07);
@@ -1237,13 +1237,13 @@ try {
   const parryNow = async (move) => {
     await run((id) => {
       const m = window.__MEMORY_THIEF__;
-      const { x, z } = m.snapshot().enemies[0];
+      const { x, z } = m.snapshot().enemies.find((e) => e.state !== "empty");
       m.place(x, z + 2, Math.PI);
       m.rest();
       m.step(2);
       m.force(id);
     }, move);
-    await until((s) => s.enemies[0].strikeIn !== null && s.enemies[0].strikeIn < 0.12, 300);
+    await until((s) => s.enemies.some((e) => e.strikeIn !== null && e.strikeIn < 0.12), 300);
     await run(() => window.__MEMORY_THIEF__.parry());
     await until((s) => s.extract !== null, 60);
     await step(4);

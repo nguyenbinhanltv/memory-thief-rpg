@@ -1,6 +1,6 @@
 import { MathUtils } from "three";
 import type { EnemyAI } from "../combat/EnemyAI";
-import { RECITE } from "../combat/moves";
+import { RECITE, WANDERS } from "../combat/moves";
 import { SCAR } from "../vfx/inkMaterial";
 
 const WRITE_IN = 1.25;
@@ -10,7 +10,8 @@ const RETURN = 0.35;
 export const deathTime = (enemy: EnemyAI): number => (enemy.def.kind === "boss" ? 3.4 : 1.6);
 
 /** How much of him has closed since he was given a name, 0..1. */
-export const mended = (enemy: EnemyAI): number => (enemy.state === "pupil" ? MathUtils.smoothstep(enemy.time, 0.5, 3.2) : 0);
+export const mended = (enemy: EnemyAI): number =>
+  enemy.state === "pupil" ? MathUtils.smoothstep(enemy.time, 0.5, 3.2) : enemy.state === "home" ? MathUtils.smoothstep(enemy.time, 0.2, 1.8) : 0;
 
 /** How much of an enemy is missing, and how strongly he glows. `null`: whole and ordinary. */
 export function dissolve(enemy: EnemyAI): { body: number; glow: number } | null {
@@ -19,6 +20,14 @@ export function dissolve(enemy: EnemyAI): { body: number; glow: number } | null 
     const body = MathUtils.clamp(1 - enemy.time / WRITE_IN, 0, 1);
     return { body, glow: MathUtils.clamp((1 - body) * 5, 0, 1) };
   }
+  // The light in his eyes goes with what he had to fight for.
+  if (enemy.state === "empty") return { body: 0, glow: 1 - 0.9 * MathUtils.clamp(enemy.time / 0.8, 0, 1) };
+  if (enemy.state === "home") {
+    // The path takes him in.
+    const gone = MathUtils.smoothstep(-enemy.pos.z, -WANDERS.fades, -WANDERS.gone);
+    return { body: gone, glow: Math.min(1, enemy.time) * (1 - gone) };
+  }
+  if (enemy.state === "left") return { body: 1, glow: 0 };
   if (enemy.state === "pupil") {
     // Somebody said his name: what was burned closes again, slowly.
     const mend = mended(enemy);

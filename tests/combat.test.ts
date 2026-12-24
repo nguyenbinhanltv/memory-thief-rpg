@@ -1,15 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { BLAZE, INNER_FIRE } from "../src/game/combat/CombatSystem";
 import { EXTRACT_WINDOW } from "../src/game/combat/EnemyAI";
-import { ASH, ENEMIES, inShape, PARRY_LEAD, PLEA, RECITE, STOLEN_CARDS } from "../src/game/combat/moves";
+import { angleDelta, ASH, ENEMIES, inShape, LIGHTS, PARRY_LEAD, PLEA, RECITE, STOLEN_CARDS } from "../src/game/combat/moves";
 import { CameraRig } from "../src/game/engine/CameraRig";
 import { Emitter } from "../src/game/engine/Emitter";
 import { EULOGY, FAREWELL, WAY } from "../src/game/engine/Encounter";
 import { FIXED_STEP, GameLoop } from "../src/game/engine/GameLoop";
 import { bossSays } from "../src/game/narrative/bossVoice";
 import { previewBurn } from "../src/game/narrative/consequences";
-import { endingText } from "../src/game/narrative/endings";
-import { carriedWords, lastWords } from "../src/game/narrative/lastWords";
+import { decideEnding, endingText } from "../src/game/narrative/endings";
+import { carriedWords, lastWords, wholeWords } from "../src/game/narrative/lastWords";
 import { recall } from "../src/game/narrative/recall";
 import { deathTime, dissolve } from "../src/game/world/dissolve";
 import { createRun, play } from "./helpers";
@@ -214,13 +214,13 @@ describe("Burning what was stolen", () => {
   });
 
   it("returns nothing to the dead", () => {
-    const { combat, enemy, memory } = duel("grunt");
-    enemy.force("g_lunge");
+    const { combat, enemy, memory } = duel("boss");
+    enemy.force("b_slam");
     enemy.parried();
     combat.extractState = { enemy, left: 1 };
     combat.tryExtract();
     enemy.hit(1e6, 0, 0);
-    expect(combat.ownerOf(memory.find("manh-thich-hon")!)).toBeNull();
+    expect(combat.ownerOf(memory.find("manh-van-danh")!)).toBeNull();
   });
 });
 
@@ -962,9 +962,8 @@ describe("Soldiers", () => {
   });
 
   it("have a last word each, unless it was taken from them", () => {
-    expect(new Set([0, 1, 2, 3, 4, 5].map((n) => lastWords(n, false))).size).toBe(6);
-    expect(lastWords(7, false)).toBe(lastWords(1, false));
-    expect(lastWords(1, true)).toBe("...");
+    expect(new Set([0, 1, 2, 3, 4, 5].map((n) => lastWords(n))).size).toBe(6);
+    expect(lastWords(7)).toBe(lastWords(1));
   });
 
   it("lose their sentence with their move, and it goes on the card", () => {
@@ -978,8 +977,7 @@ describe("Soldiers", () => {
       run.combat.extractState = { enemy, left: 1 };
       expect(run.combat.tryExtract()).toBe(true);
       const card = run.memory.find("manh-thich-hon")!;
-      expect(card).toMatchObject({ voice: enemy.face, text: lastWords(enemy.face, false) });
-      expect(lastWords(enemy.face, enemy.stolen.size > 0)).toBe("...");
+      expect(card).toMatchObject({ voice: enemy.face, text: lastWords(enemy.face) });
       sentences.add(card.text);
       run.combat.reset({ x: 0, z: 4 }, 0);
     }
@@ -1342,6 +1340,7 @@ describe("Story timing", () => {
     run.combat.player.pos.z = 0;
     run.encounter.startBoss();
     run.encounter.boss!.hit(1e6, 0, 0);
+    Object.assign(run.encounter.mentorAt, WAY.ahead);
     before(run);
     wait(run, EULOGY + 0.1);
     expect(run.encounter.stage).toBe("aftermath");
@@ -1387,6 +1386,52 @@ describe("Story timing", () => {
     expect(run.encounter.stage).toBe("ended");
   });
 
+  it("waits for the lantern he has overtaken, and for whoever is on his feet", () => {
+    const run = won();
+    Object.assign(run.encounter.mentorAt, { x: 0, z: 0 });
+    wait(run, 3.4);
+    go(run, 0, -8);
+    wait(run, WAY.wait - 0.5);
+    expect(run.encounter.stage).toBe("aftermath");
+    Object.assign(run.encounter.mentorAt, WAY.ahead);
+    wait(run, 0.2);
+    wait(run, 1.8);
+    expect(run.encounter.stage).toBe("aftermath");
+    wait(run, 1);
+    expect(run.encounter.stage).toBe("ended");
+
+    // Somebody who strolls about is not somebody who goes nowhere.
+    const walker = won();
+    walker.combat.player.vel.x = 2;
+    wait(walker, FAREWELL * 2);
+    expect(walker.encounter.stage).toBe("aftermath");
+    walker.combat.player.vel.x = 0;
+    wait(walker, FAREWELL - 2);
+    walker.npc.talk();
+    wait(walker, 1);
+    walker.npc.closeTalk();
+    wait(walker, 6);
+    expect(walker.encounter.stage).toBe("aftermath");
+    wait(walker, 3);
+    expect(walker.encounter.stage).toBe("ended");
+  });
+
+  it("says a warning twice at most", () => {
+    const { encounter, npc } = createRun();
+    const said: string[] = [];
+    npc.events.on("line", (line) => said.push(line.id));
+    encounter.startBoss();
+    encounter.boss!.state = "approach";
+    wait({ encounter } as ReturnType<typeof createRun>, 4);
+    npc.bark("bossHalf");
+    for (let i = 0; i < 6; i++) {
+      wait({ encounter } as ReturnType<typeof createRun>, 1);
+      npc.bark("frayed");
+      wait({ encounter } as ReturnType<typeof createRun>, 3.4);
+    }
+    expect(said.filter((id) => id === "half-ally")).toHaveLength(2);
+  });
+
   it("does not throw out a ronin who won in front of the gate", () => {
     // He is given time to see where he stands.
     const stays = won((run) => go(run, 0.5, -8));
@@ -1400,7 +1445,7 @@ describe("Story timing", () => {
     const run = won((run) => go(run, 0.5, -8));
     wait(run, 3.6);
     go(run, 0.5, -6);
-    wait(run, 0.1);
+    wait(run, 2.5);
     go(run, 0.5, -8);
     wait(run, 0.7);
     expect(run.encounter.stage).toBe("ended");
@@ -1475,18 +1520,24 @@ describe("Story timing", () => {
   it("is reached on foot in every ending, and soon", () => {
     const seen: Record<string, number> = {};
     let slowest = 0;
+    let [words, allies] = [0, 0];
     for (let seed = 1; seed <= 60; seed++) {
       const burn = (ids: string[]) => (seed % 3 ? ids[seed % ids.length]! : (ids.find((id) => id === "ten-su-phu" || id === "loi-the") ?? ids[0]!));
       let open = 0;
-      const run = play(seed, { parry: (seed % 10) / 10, extract: seed % 2 === 0, plea: seed % 4 ? "wait" : "give", burn }, 900, ({ encounter }) => {
+      const run = play(seed, { parry: (seed % 10) / 10, extract: seed % 2 === 0, plea: seed % 4 ? "wait" : "give", burn }, 900, ({ encounter, npc }) => {
+        npc.events.on("line", (line) => (words += Number(line.id.startsWith("way-"))));
         encounter.events.on("way", (way) => way && (open = encounter.time));
       });
       expect(run.summary, `seed ${seed}`).not.toBeNull();
       seen[run.summary!.ending] = (seen[run.summary!.ending] ?? 0) + 1;
+      if (run.summary!.survived && run.npc.state.allegiance === "Ally" && !run.npc.state.defeated) allies += 1;
       if (run.summary!.survived) slowest = Math.max(slowest, run.summary!.time - open);
     }
     expect(Object.keys(seen).length, JSON.stringify(seen)).toBeGreaterThanOrEqual(4);
     expect(slowest).toBeLessThan(9);
+    // His word at the gate is part of it.
+    expect(words).toBe(allies);
+    expect(allies).toBeGreaterThan(20);
   });
 
   it("lets the master see his lesson in the wrong hands, once", () => {
@@ -1549,10 +1600,11 @@ describe("Story timing", () => {
       expect(run.summary).not.toBeNull();
       expect(over, `seed ${seed}`).toEqual([]);
       const boss = died.find((d) => d.kind === "boss")!;
-      const lastSoldier = died.filter((d) => d.kind === "grunt").at(-1)!;
+      // None, when every one of them was robbed instead.
+      const lastSoldier = died.filter((d) => d.kind === "grunt").at(-1);
       const after = (t: number, within: number) => said.filter((line) => line.at >= t && line.at < t + within).map((line) => line.id);
       expect(after(boss.at, 3).filter((id) => /^(purge|turn|down|hollow-down|engage)/.test(id)), `seed ${seed}`).toEqual([]);
-      expect(after(lastSoldier.at, 1.5).filter((id) => id.startsWith("wave")), `seed ${seed}`).toEqual([]);
+      if (lastSoldier) expect(after(lastSoldier.at, 1.5).filter((id) => id.startsWith("wave")), `seed ${seed}`).toEqual([]);
       // Whatever else he had to say first, his word for the dead is not forgotten, unless he has to fight or is asked.
       spoken += after(boss.at, 9).some((id) => /^(hollow-)?down/.test(id)) ? 1 : 0;
     }
@@ -2003,5 +2055,182 @@ describe("The fire that wins", () => {
       // The weak are tempted most.
       if (parry < 0.5) expect(three.falls).toBeLessThan(none.falls * 0.5);
     }
+  });
+});
+
+describe("Whoever has been robbed", () => {
+  const wait = (run: ReturnType<typeof duel>, seconds: number) => {
+    for (let t = 0; t < seconds; t += FIXED_STEP) {
+      run.combat.update(FIXED_STEP, still);
+      run.encounter.update(FIXED_STEP);
+    }
+  };
+  const rob = (run: ReturnType<typeof duel>, enemy = run.enemy) => {
+    enemy.force("g_lunge");
+    enemy.parried();
+    run.combat.extractState = { enemy, left: 1 };
+    expect(run.combat.tryExtract()).toBe(true);
+  };
+  const stand = (run: ReturnType<typeof duel>, enemy: { pos: { x: number; z: number } }) =>
+    Object.assign(run.combat.player.pos, { x: enemy.pos.x * 0.8, z: enemy.pos.z * 0.8 });
+
+  it("puts the blade down and goes to stand at a light", () => {
+    const run = duel("grunt");
+    const { combat, enemy } = run;
+    rob(run);
+    expect(enemy).toMatchObject({ state: "empty", alive: false });
+    expect(combat.target).toBeNull();
+    // Nobody can hurt him, and he hurts nobody.
+    const { hp } = enemy;
+    enemy.hit(50, 0, 1);
+    expect(enemy.hp).toBe(hp);
+    wait(run, 14);
+    expect(LIGHTS.some((at) => Math.hypot(at.x - enemy.pos.x, at.z - enemy.pos.z) < 0.4)).toBe(true);
+    // He looks into the light.
+    expect(Math.abs(angleDelta(enemy.yaw, Math.atan2(enemy.pos.x, enemy.pos.z)))).toBeLessThan(0.2);
+    expect(combat.composure).toBe(100);
+    // Nobody walks through him.
+    Object.assign(combat.player.pos, enemy.pos);
+    combat.player.pos.x -= 0.1;
+    wait(run, 0.1);
+    expect(Math.hypot(combat.player.pos.x - enemy.pos.x, combat.player.pos.z - enemy.pos.z)).toBeGreaterThan(0.6);
+  });
+
+  it("each finds a light of his own, and the fight goes on without them", () => {
+    const run = createRun(3);
+    const { combat, encounter } = run;
+    encounter.begin();
+    const seconds = (n: number) => {
+      for (let t = 0; t < n; t += FIXED_STEP) {
+        combat.composure = 100;
+        combat.update(FIXED_STEP, still);
+        encounter.update(FIXED_STEP);
+      }
+    };
+    for (let i = 0; i < 3; i++) {
+      for (let t = 0; t < 12 && !combat.enemies.some((e) => e.alive && e.state !== "spawn"); t += 0.1) seconds(0.1);
+      const enemy = combat.enemies.find((e) => e.alive)!;
+      enemy.force("g_lunge");
+      enemy.parried();
+      combat.extractState = { enemy, left: 1 };
+      expect(combat.tryExtract()).toBe(true);
+    }
+    seconds(9);
+    expect(encounter.stage).toBe("boss");
+    seconds(8);
+    const lost = combat.enemies.filter((e) => e.state === "empty");
+    expect(lost).toHaveLength(3);
+    for (const [i, a] of lost.entries()) for (const b of lost.slice(i + 1)) expect(Math.hypot(a.pos.x - b.pos.x, a.pos.z - b.pos.z)).toBeGreaterThan(3);
+  });
+
+  it("gets it back out of the hand that took it, says the rest of his sentence and goes home", () => {
+    const run = duel("grunt");
+    const { combat, encounter, enemy, memory, npc } = run;
+    // Between the last soldier and the boss.
+    encounter.stage = "wave";
+    encounter.wave = 2;
+    const said: string[] = [];
+    npc.events.on("line", (line) => said.push(line.id));
+    const home = vi.fn();
+    combat.events.on("home", home);
+    rob(run);
+    expect(combat.player.blade.id).toBe("cleaver");
+    memory.togglePin("manh-thich-hon");
+    // Not with the same key that has just taken it.
+    expect(combat.giveBack()).toBe(false);
+    wait(run, 3.1);
+    // Not from across the courtyard.
+    Object.assign(combat.player.pos, { x: -5, z: 5 });
+    expect(combat.returnable).toBeNull();
+    expect(combat.giveBack()).toBe(false);
+    stand(run, enemy);
+    expect(combat.returnable).toBe(enemy);
+    const before = decideEnding(memory);
+    expect(combat.giveBack()).toBe(true);
+    expect(memory.find("manh-thich-hon")).toBeNull();
+    expect(memory.state.anchors).toBe(1);
+    expect(memory.state.log.at(-1)).toMatchObject({ kind: "returned" });
+    expect(memory.gave).toBe(false);
+    expect(decideEnding(memory)).toBe(before);
+    expect(combat.player.blade.id).toBe("katana");
+    expect(home).toHaveBeenCalledOnce();
+    expect(enemy.state).toBe("home");
+    expect(combat.sentHome).toBe(1);
+    wait(run, 14);
+    expect(enemy.state).toBe("left");
+    expect(enemy.pos.z).toBeLessThan(-7.8);
+    expect(said).toContain("returned");
+    expect(new Set([0, 1, 2, 3, 4, 5].map((n) => wholeWords(n))).size).toBe(6);
+  });
+
+  it("is lost for good once another man's words are written over his", () => {
+    const run = duel("grunt");
+    const { combat, enemy } = run;
+    rob(run);
+    const second = combat.spawn("grunt", { x: 2, z: 0 });
+    second.state = "approach";
+    // Nobody gives anything back in a fight.
+    stand(run, enemy);
+    expect(combat.returnable).toBeNull();
+    rob(run, second);
+    wait(run, 12);
+    stand(run, enemy);
+    expect(combat.returnable).toBeNull();
+    stand(run, second);
+    expect(combat.returnable).toBe(second);
+  });
+
+  it("has his move back when it burns in a fall, and not when it is burned by hand", () => {
+    const fall = duel("grunt");
+    rob(fall);
+    const card = fall.memory.find("manh-thich-hon")!;
+    expect(fall.combat.ownerOf(card)).toBe(fall.enemy);
+    const price = previewBurn(card, fall.memory, fall.npc, { owner: "Kẻ Vô Danh", home: true });
+    expect(price.fate).toEqual(["Người lính nhớ ra mình là ai, và về nhà."]);
+    expect(price.body.join()).not.toContain("Đoạt lại lần nữa");
+    fall.memory.purge("manh-thich-hon");
+    expect(fall.enemy.state).toBe("home");
+
+    const thrown = duel("grunt");
+    rob(thrown);
+    thrown.memory.purge("manh-thich-hon", true);
+    expect(thrown.enemy.state).toBe("empty");
+    wait(thrown, 12);
+    stand(thrown, thrown.enemy);
+    expect(thrown.combat.returnable).toBeNull();
+    expect(thrown.combat.abandoned).toBe(true);
+  });
+
+  it("is on the last page, at his lantern or on his way", () => {
+    const { memory } = createRun();
+    const text = (over: object) => endingText(memory, { ending: "remembered", survived: true, mentorDefeated: false, mentorKnew: false, ...over });
+    expect(text({ soldiers: "home" })).toContain("nhớ ra đường về");
+    expect(text({ soldiers: "lost" })).toContain("đứng ngắm ngọn đèn");
+    expect(text({ soldiers: "lost", survived: false })).not.toContain("ngọn đèn");
+    // Whoever still carries him down the mountain is told about that.
+    memory.steal({ ...STOLEN_CARDS.thich_hon!, voice: 2 });
+    expect(text({ soldiers: "lost" })).not.toContain("ngọn đèn");
+  });
+
+  it("makes the soldiers' part shorter for whoever can parry", () => {
+    const measure = (extract: boolean) => {
+      let time = 0;
+      let hits = 0;
+      for (let seed = 1; seed <= 60; seed++) {
+        play(seed, { parry: 0.9, extract }, 600, ({ combat, encounter }) => {
+          let over = false;
+          combat.events.on("playerHit", () => (hits += Number(!over)));
+          encounter.events.on("stage", (stage) => {
+            if (stage !== "boss") return;
+            over = true;
+            time += encounter.time;
+          });
+        });
+      }
+      return { time: time / 60, hits: hits / 60 };
+    };
+    const [robs, kills] = [measure(true), measure(false)];
+    expect(robs.time).toBeLessThan(kills.time - 1.5);
+    expect(robs.hits).toBeLessThan(kills.hits + 0.1);
   });
 });

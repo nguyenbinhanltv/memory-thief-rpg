@@ -39,6 +39,7 @@ export function wireSound(sound: Soundscape, { combat, memory, npc, encounter }:
   c.on("extractFailed", () => sound.play("nothing"));
   c.on("reclaim", () => sound.play("extract"));
   c.on("lowered", () => sound.play("home"));
+  c.on("home", () => sound.play("home"));
   c.on("denied", ({ reason }) => sound.play(reason === "burned" ? "dry" : "nothing"));
   c.on("swallow", () => sound.play("swallow"));
   c.on("recalled", () => sound.play("swallow"));

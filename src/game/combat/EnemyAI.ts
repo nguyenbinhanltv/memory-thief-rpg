@@ -1,5 +1,5 @@
 import type { SkillId, Vec2 } from "../types";
-import { ASH, angleDelta, BOSS_PHASE_TWO, ENEMIES, MOVES, RECITE, STANDS_UP } from "./moves";
+import { ASH, angleDelta, BOSS_PHASE_TWO, ENEMIES, MOVES, RECITE, STANDS_UP, WANDERS } from "./moves";
 import type { EnemyDef, EnemyKind, MoveDef, MoveId } from "./moves";
 
 export type EnemyState =
@@ -17,7 +17,11 @@ export type EnemyState =
   | "left"
   /** The boss on his knees, and after somebody gave him a name. */
   | "begging"
-  | "pupil";
+  | "pupil"
+  /** A soldier whose move was stolen. He no longer knows why he is standing here. */
+  | "empty"
+  /** He has it back, and there is somewhere he has to be. */
+  | "home";
 
 export interface AIContext {
   target: Vec2;
@@ -49,6 +53,9 @@ const POISE_TIME = 1.2;
  * Telegraphed melee AI without any rendering: approach, wind up, strike, recover. A parry drops it
  * into `stagger` for the extract window; extracting removes the parried move for good.
  */
+/** Nobody to fight, for whatever reason. */
+const GONE = new Set<EnemyState>(["dead", "left", "pupil", "empty", "home"]);
+
 export class EnemyAI {
   readonly def: EnemyDef;
   readonly pos: Vec2;
@@ -91,6 +98,8 @@ export class EnemyAI {
   /** Seconds he still tastes what he has eaten. He says what it was, and only then goes off to read. */
   private chew = 0;
   private broken = false;
+  /** Where somebody goes who has no more part in this. */
+  private post: Vec2 | null = null;
   private knockX = 0;
   private knockZ = 0;
 
@@ -103,7 +112,7 @@ export class EnemyAI {
   }
 
   get alive(): boolean {
-    return this.state !== "dead" && this.state !== "left" && this.state !== "pupil";
+    return !GONE.has(this.state);
   }
 
   /** All the strength he can still have. */
@@ -157,6 +166,7 @@ export class EnemyAI {
     this.speedNow = 0;
     if (!this.alive) {
       this.time += dt;
+      if (this.post && (this.state === "empty" || this.state === "home")) this.wander(this.post, dt);
       return;
     }
     this.pace = ctx.pace;
@@ -318,19 +328,45 @@ export class EnemyAI {
     this.enter("pupil");
   }
 
-  /** He is nobody's enemy, and there is a lamp to go after. He gets up first. */
-  follow(goal: Vec2, eyes: Vec2, dt: number): void {
-    if (this.state !== "pupil" || this.time < STANDS_UP + 0.6) return;
+  /** Robbed. The blade goes down, and he walks to the nearest light. */
+  empty(post: Vec2): void {
+    this.move = null;
+    this.knockX = this.knockZ = 0;
+    this.post = post;
+    this.enter("empty");
+  }
+
+  /** What was taken from him is his again. */
+  goHome(way: Vec2): void {
+    this.post = way;
+    this.enter("home");
+  }
+
+  private wander(goal: Vec2, dt: number): void {
+    // He needs a moment to notice that nothing holds him, or that something is there again.
+    if (this.time < WANDERS.waits) return;
+    const home = this.state === "home";
+    this.walkTo(goal, home ? WANDERS.home : WANDERS.speed, dt, Math.atan2(goal.x, goal.z));
+    if (home && this.pos.z < WANDERS.gone) this.enter("left");
+  }
+
+  private walkTo(goal: Vec2, speed: number, dt: number, rest: number): void {
     const dx = goal.x - this.pos.x;
     const dz = goal.z - this.pos.z;
     const distance = Math.hypot(dx, dz);
     const walks = distance > 0.15;
-    this.speedNow = walks ? Math.min(1.5, distance * 2) : 0;
+    this.speedNow = walks ? Math.min(speed, distance * 2) : 0;
     if (walks) {
       this.pos.x += (dx / distance) * this.speedNow * dt;
       this.pos.z += (dz / distance) * this.speedNow * dt;
     }
-    this.turn(walks ? Math.atan2(dx, dz) : Math.atan2(eyes.x - this.pos.x, eyes.z - this.pos.z), dt, 3);
+    this.turn(walks ? Math.atan2(dx, dz) : rest, dt, 3);
+  }
+
+  /** He is nobody's enemy, and there is a lamp to go after. He gets up first. */
+  follow(goal: Vec2, eyes: Vec2, dt: number): void {
+    if (this.state !== "pupil" || this.time < STANDS_UP + 0.6) return;
+    this.walkTo(goal, 1.5, dt, Math.atan2(eyes.x - this.pos.x, eyes.z - this.pos.z));
   }
 
   /** Walk out of the fight without dying. */

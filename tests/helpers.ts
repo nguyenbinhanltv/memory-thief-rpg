@@ -1,5 +1,5 @@
 import { CombatSystem } from "../src/game/combat/CombatSystem";
-import { Encounter } from "../src/game/engine/Encounter";
+import { Encounter, WAY } from "../src/game/engine/Encounter";
 import { MemoryEngine } from "../src/game/engine/MemoryEngine";
 import { createRandom } from "../src/game/engine/random";
 import type { RunSummary } from "../src/game/narrative/endings";
@@ -63,6 +63,7 @@ export function play(seed: number, bot: BotSkill, maxSeconds = 600, watch?: (run
   encounter.begin();
   let decided: unknown = null;
   let willParry = false;
+  let led = false;
   for (let t = 0; t < maxSeconds && !summary; t += dt) {
     const { player } = combat;
     const target = combat.target;
@@ -99,6 +100,18 @@ export function play(seed: number, bot: BotSkill, maxSeconds = 600, watch?: (run
     if (encounter.way && !bot.stays) {
       const d = Math.hypot(player.pos.x, player.pos.z + 8.3) || 1;
       intent = { x: -player.pos.x / d, z: -(player.pos.z + 8.3) / d };
+    }
+    // His view walks him there. He starts beside the ronin.
+    if (encounter.way && run.npc.state.allegiance === "Ally") {
+      const { mentorAt } = encounter;
+      if (!led) Object.assign(mentorAt, { x: player.pos.x + 1.4, z: player.pos.z + 1.3 });
+      led = true;
+      const [dx, dz] = [WAY.ahead.x - mentorAt.x, WAY.ahead.z - mentorAt.z];
+      const d = Math.hypot(dx, dz);
+      if (d > 0.05) {
+        mentorAt.x += (dx / d) * Math.min(2.8 * dt, d);
+        mentorAt.z += (dz / d) * Math.min(2.8 * dt, d);
+      }
     }
     combat.update(dt, intent);
     encounter.update(dt);

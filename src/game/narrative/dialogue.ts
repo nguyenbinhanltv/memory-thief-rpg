@@ -24,6 +24,8 @@ export type Trigger =
   | "sign"
   | "way"
   | "water"
+  | "emptied"
+  | "returned"
   | "known"
   | "echo"
   | "bossHalf"
@@ -407,6 +409,9 @@ export const DIALOGUE: DialogueLine[] = [
     priority: 6,
     text: "Mờ quá. Con còn ở đó không?",
   },
+  // What he thinks of a robbed soldier, and of one who has it back
+  { id: "emptied", trigger: "emptied", when: { allegiance: "Ally" }, text: "Con lấy đòn của nó, lấy luôn cả lý do nó đứng đây." },
+  { id: "returned", trigger: "returned", when: { allegiance: "Ally" }, text: "Con trả lại. Tuyết Hành chưa từng trả ai cái gì." },
   { id: "purge-pond-last", trigger: "purge", when: { allegiance: "Ally", burnedCard: "ho-soi-trang", duskLost: true, worldLost: [2, 2] }, priority: 8, text: "Buổi chiều cuối cùng nằm dưới đó. Con vừa tát cạn nó." },
   { id: "water-keeps", trigger: "water", when: { allegiance: "Ally", pond: true, duskLost: true }, text: "Trời mất màu rồi. Nhưng cúi xuống đi con: dưới nước vẫn còn buổi chiều ấy." },
   { id: "purge-world-3", trigger: "purge", when: { allegiance: "Ally", burned: "World", worldLost: [3, 9] }, priority: 7, text: "..." },

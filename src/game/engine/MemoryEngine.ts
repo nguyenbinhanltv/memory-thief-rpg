@@ -32,7 +32,7 @@ export interface MemoryCard {
   readonly whole?: boolean;
 }
 
-export type LogKind = "given" | "stolen" | "purged" | "decayed" | "anchored" | "released";
+export type LogKind = "given" | "stolen" | "purged" | "decayed" | "anchored" | "released" | "returned";
 
 export interface LogEntry {
   readonly seq: number;
@@ -356,6 +356,20 @@ export class MemoryEngine {
     return gone;
   }
 
+  /** Put a stolen move back into the hand it was taken from. Nothing burned, so an anchor on it comes back too. */
+  putBack(id: string): MemoryCard | null {
+    const card = this.current.active.find((c) => c?.id === id);
+    if (!card || card.origin !== "stolen" || card.decay === "Voided") return null;
+    const log = [...this.current.log];
+    this.write(log, "returned", card, "Trả lại người lính");
+    this.set({
+      active: this.current.active.map((c) => (c?.id === id ? null : c)),
+      anchors: this.current.anchors + (card.pinned ? 1 : 0),
+      log,
+    });
+    return card;
+  }
+
   /** Has the ronin given a name away in this run? */
   get gave(): boolean {
     return this.current.log.some((entry) => entry.kind === "given");
@@ -410,6 +424,7 @@ export class MemoryEngine {
       decayed: "Phai",
       anchored: "Neo",
       released: "Gỡ",
+      returned: "Trả",
     };
     const row = (card: MemoryCard | null, i: number) =>
       card

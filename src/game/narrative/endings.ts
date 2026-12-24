@@ -77,18 +77,27 @@ interface Outcome {
   mentorKnew: boolean;
   /** How many of his own memories he burned by hand to bring the boss down. */
   fires?: number;
+  /** A robbed soldier found his way home, or one still stands at a lantern. */
+  soldiers?: "home" | "lost";
   /** The master told him again what he had burned. */
   told?: boolean;
 }
 
 const TOLD = " Dọc đường người kể lại cho ngươi nghe chuyện ấy. Ngươi nghe như chuyện của ai khác, mà vẫn thấy ấm.";
 
+const SOLDIERS = {
+  home: "Đâu đó dưới núi, một người lính đã nhớ ra đường về.",
+  lost: "Trên sân còn một người lính đứng ngắm ngọn đèn. Hắn không biết mình đang đợi ai.",
+};
+
 /** The ending's own words, and the dead man's, if the ronin still carries one of them down the mountain. */
 export function endingText(memory: MemoryEngine, outcome: Outcome): string {
   const text = ownWords(memory, outcome);
   const carried = memory.cards().find((card) => card.voice !== undefined && card.decay !== "Voided");
   const room = outcome.survived && !outcome.told && !outcome.mentorDefeated && (outcome.ending === "remembered" || outcome.ending === "known" || outcome.ending === "fragment");
-  return carried && room ? tr`${text} ${carriedWords(carried.voice!)}` : text;
+  if (!room) return text;
+  if (carried) return tr`${text} ${carriedWords(carried.voice!)}`;
+  return outcome.soldiers ? tr`${text} ${SOLDIERS[outcome.soldiers]}` : text;
 }
 
 /** Told about this run and not about runs like it. First match wins. */
@@ -101,7 +110,7 @@ function ownWords(memory: MemoryEngine, { ending, survived, mentorDefeated, ment
   }
   // Only while somebody is still standing there, and only when the name is gone.
   if (fires >= 3 && survived && ending === "fragment" && memory.bondStrength("name") === 0) {
-    return "Ngươi thắng nhanh lắm. Ngươi đứng giữa sân, cố nhớ mình đã thắng vì ai.";
+    return "Ngươi thắng nhanh lắm. Ngươi qua cổng, cố nhớ mình đã thắng vì ai.";
   }
   if (ending === "given" && memory.cards().some((card) => card.given && !card.whole)) {
     return "Tuyết Hành chỉ nhớ được nửa cái tên. Ngươi thì không nhớ gì. Ba người cùng xuống núi, và hai người cứ hỏi nhỏ nhau: nửa kia là gì?";
@@ -118,7 +127,7 @@ function ownWords(memory: MemoryEngine, { ending, survived, mentorDefeated, ment
     if (memory.bondStrength("name") > 0) {
       return "Ngươi vẫn nhớ tên người. Ngươi chỉ quên lời thề không được chém người. Trên sân còn một chiếc đèn, chưa tắt.";
     }
-    return "Một ông lão nằm cạnh chiếc đèn. Ngươi khép mắt cho ông, rồi đứng mãi, không biết vì sao chưa đi.";
+    return "Một ông lão nằm cạnh chiếc đèn. Ngươi khép mắt cho ông rồi xuống núi, cứ ngoái lại mãi mà không biết vì sao.";
   }
   if (ending === "remembered" && fires >= 3 && survived) {
     return "Ngươi thắng nhanh lắm. Người gọi, ngươi vẫn thưa. Nhưng người hỏi con đánh thế nào, và ngươi không kể lại được.";

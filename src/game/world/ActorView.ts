@@ -1,6 +1,6 @@
 import { Color, MathUtils, PointLight, Vector3 } from "three";
 import type { Mesh, Object3D } from "three";
-import { HELD, MENTOR_STANCE, MOVE_CLIPS, PLAYER_CLIPS, SKILL_CLIPS } from "../anim/clips";
+import { HELD, LOST_STANCE, MENTOR_STANCE, MOVE_CLIPS, PLAYER_CLIPS, SKILL_CLIPS } from "../anim/clips";
 import type { BaseId, Clip, Pose } from "../anim/clips";
 import { Cloth } from "../anim/Cloth";
 import { Puppet } from "../anim/Puppet";
@@ -292,13 +292,15 @@ export class EnemyView extends Actor {
   private burnt = 0;
   /** Seconds since the ring let go of him. */
   private fallen = 0;
-  /** The light inside the boss before and after somebody gave him a name. */
-  private readonly cold = new Color(SPECIES.boss.glow[0]).multiplyScalar(SPECIES.boss.glow[1]);
+  /** The light inside him before and after somebody gave him a name, or gave him back what was his. */
+  private readonly cold: Color;
   private readonly warm = new Color("#ffb45e").multiplyScalar(2.6);
 
   constructor(enemy: EnemyAI, scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry, phase: number, parts: EyeParts) {
     super(enemy.def.kind, assets, materials, registry, phase);
     this.enemy = enemy;
+    const [color, power] = SPECIES[enemy.def.kind].glow;
+    this.cold = new Color(color).multiplyScalar(power);
     if (enemy.def.kind === "mentor") new Eyes(this.socket("head"), parts).set(1);
     const halo = this.root.getObjectByName("halo");
     if (halo) {
@@ -388,6 +390,8 @@ export class EnemyView extends Actor {
       clip: enemy.move && !held ? MOVE_CLIPS[enemy.move.id] : null,
       phase: enemy.phase,
       held,
+      ...(enemy.state === "empty" && { stance: enemy.speedNow > 0.1 || enemy.time < 1 ? LOST_STANCE.walks : LOST_STANCE.stands, snap: 5 }),
+      ...(enemy.state === "home" && { stance: LOST_STANCE.home, snap: 5 }),
       // No faster than his robe unfolds, or he hangs in the air over it.
       ...(enemy.state === "pupil" && this.kneel > 0.01 && { snap: FOLDS }),
     };
@@ -455,11 +459,11 @@ export class MentorView extends Actor {
   }
 
   /** `at` is moved toward `goal` here: a walk with no gameplay meaning. */
-  update(at: Vec2, goal: Vec2, look: Vec2, simDt: number, realDt: number, talking: boolean): void {
+  update(at: Vec2, goal: Vec2, look: Vec2, simDt: number, realDt: number, talking: boolean, pace = 1.9): void {
     const dx = goal.x - at.x;
     const dz = goal.z - at.z;
     const distance = Math.hypot(dx, dz);
-    this.speed = distance > 0.05 ? Math.min(1.9, distance * 2.5) : 0;
+    this.speed = distance > 0.05 ? Math.min(pace, distance * 2.5) : 0;
     if (distance > 0.05) {
       at.x += (dx / distance) * this.speed * simDt;
       at.z += (dz / distance) * this.speed * simDt;

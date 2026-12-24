@@ -166,7 +166,7 @@ void main() {
 `;
 
 const petalVertex = /* glsl */ `
-uniform float uTime, uPixelHeight;
+uniform float uTime, uPixelHeight, uInk;
 attribute vec4 aSeed;
 varying float vGrow;
 varying float vTone;
@@ -185,6 +185,8 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
   gl_PointSize = uPixelHeight * 0.085 * (0.6 + 0.8 * aSeed.z) * vGrow / max(1.0, -mv.z);
+  // On paper a petal of two pixels is dirt on the lens.
+  if (uInk > 0.5 && gl_PointSize < 3.0) vGrow = 0.0;
 }
 `;
 
@@ -201,7 +203,9 @@ void main() {
   c.y *= 1.7 + 1.1 * abs(sin(vSpin * 0.7));
   if (dot(c, c) > 0.8) discard;
   vec3 pink = mix(vec3(0.80, 0.32, 0.42), vec3(1.0, 0.70, 0.72), vTone);
-  gl_FragColor = vec4(mix(pink, vec3(0.03), uInk), 0.92);
+  // Drawn with a dry brush, and one in seven with the seal.
+  vec3 drawn = mix(vec3(0.45), vec3(0.62, 0.055, 0.035), step(0.85, vTone));
+  gl_FragColor = vec4(mix(pink, drawn, uInk), 0.92);
 }
 `;
 
