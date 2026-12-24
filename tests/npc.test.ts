@@ -258,6 +258,31 @@ describe("Mentor", () => {
     expect(say("reach", ...hostile)).toBe("reach-hostile");
   });
 
+  it("sees what was held over the fire and put down again, and says so once", () => {
+    const after = (bond: "name" | "oath", burn: string, ...first: string[]) => {
+      const { memory, npc, last } = setup();
+      for (const id of first) memory.purge(id);
+      npc.weigh(bond);
+      memory.purge(burn);
+      const said = last().id;
+      npc.weigh(bond);
+      memory.purge("den-long");
+      expect(last().id).not.toMatch(/^weighed/);
+      return said;
+    };
+    expect(after("name", "nhat-thiem")).toBe("weighed-name");
+    expect(after("oath", "nhat-thiem")).toBe("weighed-oath");
+    expect(after("name", "ho-soi-trang", "hoang-hon")).toBe("weighed-name-dark");
+    expect(after("name", "nhat-thiem", "loi-the")).toBe("weighed-stranger");
+    // Nobody weighs what he then burns.
+    const { memory, npc, last } = setup();
+    npc.weigh("oath");
+    memory.purge("ten-su-phu");
+    expect(last().id).toBe("turn-stranger-name");
+    memory.purge("nhat-thiem");
+    expect(last().id).not.toMatch(/^weighed/);
+  });
+
   it("knows when nobody made the ronin burn it", () => {
     const { memory, last } = setup();
     memory.purge("nhat-thiem", true);

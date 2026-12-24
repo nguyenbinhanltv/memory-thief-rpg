@@ -18,7 +18,7 @@ import {
 import type { PerspectiveCamera, Texture, WebGLRenderer } from "three";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
 import { erosionShared, NOISE_GLSL } from "./inkErosionShader";
-import { INK_FRONT_GLSL, inkOrigin, inkSky, SKY_REACH } from "./inkFront";
+import { INK_FRONT_GLSL, inkDream, inkOrigin, inkSky, SKY_REACH } from "./inkFront";
 import { inkShared } from "./inkMaterial";
 import { FULL_WORLD } from "./worldLayers";
 import type { WorldLayers } from "./worldLayers";
@@ -258,6 +258,7 @@ export class WorldMemoryPass {
           uEye: { value: new Vector3() },
           uInkOrigin: inkOrigin,
           uInkSky: inkSky,
+          uInkDream: inkDream,
         },
         vertexShader: vertex,
         fragmentShader: compositeFragment,
@@ -275,6 +276,9 @@ export class WorldMemoryPass {
     this.target = { ...layers };
     if (immediate) Object.assign(this.current, layers);
   }
+
+  /** The picture shows a choice that has not been made: the paper's edge breathes. */
+  dreaming = false;
 
   /** The spot on the ground the ink spreads from. */
   setOrigin(x: number, z: number): void {
@@ -307,6 +311,9 @@ export class WorldMemoryPass {
       const next = this.current[key] + (this.target[key] - this.current[key]) * k;
       this.current[key] = Math.abs(next - this.target[key]) < 0.002 ? this.target[key] : next;
     }
+    inkDream.value.x += ((this.dreaming ? 1 : 0) - inkDream.value.x) * (1 - Math.exp(-dt * 4));
+    if (inkDream.value.x < 0.002) inkDream.value.set(0, 0);
+    else inkDream.value.y += dt;
     const { ink, saturation, sky } = this.current;
     this.fogColor.lerpColors(TWILIGHT_FOG, PAPER_FOG, sky);
     inkSky.value = sky;

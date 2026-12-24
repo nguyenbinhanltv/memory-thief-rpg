@@ -150,6 +150,8 @@ export class RoninView extends Actor {
   private readonly blades = new Map<BladeId, Object3D>();
   private readonly scarf: InkMaterial;
   private gone = 0;
+  /** The blade he would be left with, while he thinks about burning the one he holds. */
+  imagined: BladeId | null = null;
   /** Out of the picture for a moment, because he would stand in front of the lens. */
   aside = false;
 
@@ -215,7 +217,7 @@ export class RoninView extends Actor {
   update(player: Player, simDt: number, realDt: number, alpha: number, held: number): void {
     this.place(player.prev, player.pos, player.prevYaw, player.yaw, alpha);
     this.puppet.update(simDt, this.pose(player));
-    for (const [id, blade] of this.blades) blade.visible = id === player.blade.id && holds(this.gone);
+    for (const [id, blade] of this.blades) blade.visible = id === (this.imagined ?? player.blade.id) && holds(this.gone);
     this.root.updateMatrixWorld(true);
     for (const cloth of this.cloths) {
       // A cloak that is not there needs no solver, and must not come back mid-swing.

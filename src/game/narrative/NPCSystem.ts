@@ -1,6 +1,6 @@
 import { Emitter } from "../engine/Emitter";
 import type { MemoryCard, MemoryEngine, PurgeEvent } from "../engine/MemoryEngine";
-import type { Allegiance } from "../types";
+import type { Allegiance, BondKind } from "../types";
 import { DIALOGUE } from "./dialogue";
 import type { Choice, DialogueLine, LineCondition, Trigger } from "./dialogue";
 import type { EndingId } from "./endings";
@@ -78,6 +78,9 @@ export class NPCSystem {
   private echoes = 0;
   /** Memories the ronin burned by his own hand. */
   private willing = 0;
+  /** The Bond the ronin has just held over the fire, and whether the master has ever remarked on it. */
+  private weighed: BondKind | null = null;
+  private remarked = false;
   private lastPurge: PurgeEvent | null = null;
   private lastPin: MemoryCard | null = null;
   /** Cards he has already seen under the anchor. He says it once. */
@@ -268,6 +271,8 @@ export class NPCSystem {
     this.lessons = 0;
     this.echoes = 0;
     this.willing = 0;
+    this.weighed = null;
+    this.remarked = false;
     this.lastPurge = null;
     this.lastPin = null;
     this.noticed.clear();
@@ -285,8 +290,14 @@ export class NPCSystem {
     this.events.clear();
   }
 
+  /** Called right before the fire: a Bond he thought about long enough to be seen. The master says so once. */
+  weigh(bond: BondKind | null): void {
+    this.weighed = this.remarked ? null : bond;
+  }
+
   private onPurge(event: PurgeEvent): void {
     this.lastPurge = event;
+    if (event.card.bond) this.weighed = null;
     // Throwing away what was never his is no fault in his eyes.
     if (event.willing && event.card.origin === "own") this.willing += 1;
     const { domain, origin } = event.card;
@@ -305,6 +316,7 @@ export class NPCSystem {
       return;
     }
     this.bark("purge");
+    this.weighed = null;
   }
 
   private setAllegiance(to: Allegiance): void {
@@ -334,6 +346,7 @@ export class NPCSystem {
 
   private speak(line: DialogueLine, mode: SpokenLine["mode"]): void {
     if (line.id.startsWith("told-")) this.told = true;
+    if (line.when?.weighed) this.remarked = true;
     this.events.emit("line", {
       id: line.id,
       speaker: this.speaker,
@@ -369,6 +382,7 @@ export class NPCSystem {
       (when.pond === undefined || this.memory.layerStrength("reflection") > 0 === when.pond) &&
       (when.willing === undefined ||
         (this.lastPurge?.willing === true && this.willing >= when.willing[0] && this.willing <= when.willing[1])) &&
+      (when.weighed === undefined || when.weighed === this.weighed) &&
       (when.lessons === undefined || (this.lessons >= when.lessons[0] && this.lessons <= when.lessons[1])) &&
       (when.burnedCard === undefined || this.lastPurge?.card.id === when.burnedCard) &&
       (when.worldLost === undefined || (lost >= when.worldLost[0] && lost <= when.worldLost[1])) &&

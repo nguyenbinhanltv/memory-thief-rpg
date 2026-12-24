@@ -83,6 +83,31 @@ describe("Memory Deck", () => {
   });
 });
 
+describe("A loss that is only imagined", () => {
+  it("is exactly what the fire would do, and nobody hears of it", () => {
+    for (const id of ["nhat-thiem", "hoang-hon", "den-long", "ten-su-phu", "loi-the"]) {
+      const memory = new MemoryEngine();
+      memory.togglePin("ho-soi-trang");
+      const before = memory.state;
+      let heard = 0;
+      for (const event of ["change", "purge", "pin"] as const) memory.events.on(event, () => (heard += 1));
+      const after = memory.imagine(id);
+      expect(memory.state).toBe(before);
+      expect(heard).toBe(0);
+      memory.purge(id);
+      expect(after.state, id).toEqual(memory.state);
+    }
+  });
+
+  it("knows whose hand lit it", () => {
+    const memory = new MemoryEngine();
+    memory.purge("nhat-thiem");
+    expect(memory.state).toMatchObject({ purges: 1, byHand: 0 });
+    memory.purge("nguyet-luan", true);
+    expect(memory.state).toMatchObject({ purges: 2, byHand: 1 });
+  });
+});
+
 describe("The words on a card", () => {
   const OWN = ["nhat-thiem", "nguyet-luan", "hoang-hon", "ten-su-phu", "ho-soi-trang", "den-long", "loi-the"];
 

@@ -37,6 +37,7 @@ import { lampFire, MOVE_STROKES, SKILL_STROKES, SKILL_TONE } from "./vfx/strokes
 import { Vfx } from "./vfx/Vfx";
 import type { Tone } from "./vfx/Vfx";
 import { BLANK_WORLD, worldLayers } from "./vfx/worldLayers";
+import type { WorldLayers } from "./vfx/worldLayers";
 import { WorldMemoryPass } from "./vfx/worldMemoryPass";
 import { EnemyView, MentorView, RoninView } from "./world/ActorView";
 import { eyeParts } from "./world/Eyes";
@@ -52,6 +53,8 @@ const PURGE_DELAY = 0.65;
 /** As long as the voice animation in styles.css. */
 const VOICE_TIME = 4.2;
 /** A fall gives time to look at what goes: seconds, and the share of them before the fire. */
+/** How much of a loss is shown while it is only a thought. The rest belongs to the fire. */
+const THOUGHT: Record<keyof WorldLayers, number> = { saturation: 0.7, ink: 0.7, sky: 0.7, lantern: 0.94, reflection: 0.9 };
 const BURN = { life: 2.4, hold: 0.36 };
 /** In the middle of a fight there is less. */
 const BLAZE = { life: 1.5, hold: 0.16 };
@@ -89,6 +92,13 @@ export class Game {
   private ronin!: RoninView;
   private mentor!: MentorView;
   private last!: LastPicture;
+  /** The card the player is looking at in the purge dialog, and for how many seconds he has looked at each. */
+  private thought: string | null = null;
+  private readonly pondered = new Map<string, number>();
+  /** The dialog leaves the courtyard in sight. */
+  private roomy = false;
+  /** A World memory has burned: the paper has its place. */
+  private inked = false;
   private eyes!: EyeParts;
   /** Seconds since the master began to forget, while the world stands still and watches. */
   private forgetting: number | null = null;
@@ -323,8 +333,9 @@ export class Game {
     this.arena.reset(this.pass);
     this.last.reset();
     this.pass.setOrigin(0, 0);
+    this.inked = false;
     this.pass.wound = 0;
-    this.pass.focus = 0;
+    this.wake();
     this.ronin.setOath(1, true);
     this.ronin.snap(this.combat.player);
     this.mentor.root.visible = true;
@@ -431,9 +442,11 @@ export class Game {
   /** The player chose what to forget. */
   confirmPurge(id: string): void {
     if (!this.memory.state.purgePending) return;
+    // What he held over the fire for a while and then put down again. Passing over it with the arrow keys is not a thought.
+    const held = this.memory.cards().filter((card) => card.bond && card.id !== id && (this.pondered.get(card.id) ?? 0) > 1.5);
+    this.npc.weigh((held.find((card) => card.bond === "name") ?? held[0])?.bond ?? null);
     if (!this.memory.purge(id)) return;
     this.combat.recover();
-    this.pass.focus = 0;
     this.loop.paused = false;
     if (this.forgetting === null) {
       // The world holds its breath while the card burns.
@@ -441,6 +454,54 @@ export class Game {
       this.slowLeft = BURN.life * 0.82;
     }
     this.ui.set({ purge: null, phase: "playing" });
+  }
+
+  /**
+   * The player is looking at one card in the dialog: the courtyard behind it shows what would be gone. What the
+   * master would do is not shown: that has its own moment.
+   */
+  imagine(id: string): void {
+    if (this.ui.get().phase !== "purge") return;
+    this.thought = id;
+    const { memory, pass, ronin, vfx } = this;
+    const { player } = this.combat;
+    const card = memory.find(id);
+    const after = memory.imagine(id);
+    const now = worldLayers(memory);
+    const then = worldLayers(after);
+    for (const key of Object.keys(then) as (keyof WorldLayers)[]) then[key] = MathUtils.lerp(now[key], then[key], THOUGHT[key]);
+    if (card?.domain === "World") this.spreadFrom(player.pos);
+    pass.setTarget(then);
+    pass.dreaming = card?.domain === "World" && !this.rig.calm;
+    ronin.setOath(after.bondStrength("oath"));
+    const blade = player.blade.id;
+    ronin.imagined = blade === "katana" || after.state.active.some((c) => c?.blade === blade && c.decay !== "Voided") ? null : "katana";
+    vfx.ghost(card?.domain === "Combat" ? this.scratch.set(player.pos.x, 0.95, player.pos.z) : null, player.yaw, id === "nguyet-luan");
+  }
+
+  /** Nothing is only imagined any more. */
+  private wake(): void {
+    this.thought = null;
+    this.pondered.clear();
+    this.pass.dreaming = false;
+    this.pass.focus = 0;
+    this.rig.lift = 0;
+    this.ronin.imagined = null;
+    this.vfx.ghost(null);
+  }
+
+  /** Paper that is already there keeps its place. Only the first of it spreads from where the ronin stands. */
+  private spreadFrom({ x, z }: { x: number; z: number }): void {
+    if (this.inked) return;
+    this.pass.setOrigin(x, z);
+  }
+
+  /** With room for both, the dialog lies along the lower edge and the courtyard is lit. Without, it covers the picture. */
+  private stagePurge(): void {
+    const roomy = matchMedia("(min-width: 1160px) and (min-height: 640px)").matches;
+    this.roomy = roomy;
+    this.pass.focus = roomy ? 0 : 1;
+    this.rig.lift = roomy ? 1 : 0;
   }
 
   /** Debug: burn a card without taking damage. */
@@ -576,7 +637,10 @@ export class Game {
     this.vfx.updateCard(realDt);
     this.pass.update(realDt, this.loop.simTime);
     // On the last page the wound has nothing left to say.
-    this.pass.wound = this.lastPlace ? 0 : Math.max(0, this.combat.wound - 0.12) * 0.95;
+    const wound = this.lastPlace ? 0 : Math.max(0, this.combat.wound - 0.12) * 0.95;
+    // While he chooses, the picture has to show what he is choosing.
+    this.pass.wound = this.thought !== null && this.roomy ? Math.min(0.3, wound) : wound;
+    if (this.thought !== null) this.pondered.set(this.thought, (this.pondered.get(this.thought) ?? 0) + realDt);
     inkShared.uPixelHeight.value = this.height;
     this.arena.update(this.pass, this.loop.simTime);
     const subject = this.subject();
@@ -751,7 +815,11 @@ export class Game {
     memory.events.on("change", (state) => ui.set({ memory: state }));
     memory.events.on("purge", ({ card, previous, kept, willing }) => {
       if (kept) this.toast(`Neo tan ra. “${kept.name}” vẫn còn đây`);
-      if (card.domain === "World") this.pass.setOrigin(combat.player.pos.x, combat.player.pos.z);
+      this.wake();
+      if (card.domain === "World") {
+        this.spreadFrom(combat.player.pos);
+        this.inked = true;
+      }
       this.pass.setTarget(worldLayers(memory));
       this.ronin.setOath(memory.bondStrength("oath"));
       const { life, hold } = willing && this.forgetting === null ? BLAZE : BURN;
@@ -1057,7 +1125,8 @@ export class Game {
       return;
     }
     this.loop.paused = true;
-    this.pass.focus = 1;
+    this.pondered.clear();
+    this.stagePurge();
     this.ui.set({
       phase: "purge",
       extract: null,
@@ -1297,5 +1366,6 @@ export class Game {
     this.height = height * ratio;
     this.pass.resize(width, height, ratio);
     this.rig.resize(width / height);
+    if (this.ui.get().phase === "purge") this.stagePurge();
   }
 }

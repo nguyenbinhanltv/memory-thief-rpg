@@ -31,6 +31,9 @@ export function PurgeModal({ game, purge, memory, swallowed }: PurgeProps) {
     };
   }, []);
 
+  // The courtyard behind the dialog shows what would be gone.
+  useEffect(() => game.imagine(chosen), [game, chosen]);
+
   // Browsers let a second Escape close any dialog. This one has no way out but through.
   const reopen = () => {
     const node = dialog.current;
@@ -140,8 +143,12 @@ export function PurgeModal({ game, purge, memory, swallowed }: PurgeProps) {
           <button type="submit" className="primary" disabled={!armed}>
             Đốt “{preview.card.name}”
           </button>
-          {memory.anchors > 0 && (
-            <p className="tip">Ngươi còn Neo Thế Giới. Đặt nó trong màn tạm dừng (Esc) để giữ một ký ức qua lần đốt sau.</p>
+          {memory.purges > 0 && memory.byHand === 0 ? (
+            <p className="tip">
+              Lần sau khỏi đợi gục: giữ <kbd>F</kbd> rồi bấm số, tự tay đốt thì đòn cuối mạnh gấp ba.
+            </p>
+          ) : (
+            memory.anchors > 0 && <p className="tip">Ngươi còn Neo Thế Giới. Đặt nó trong màn tạm dừng (Esc) để giữ một ký ức qua lần đốt sau.</p>
           )}
         </section>
       </form>

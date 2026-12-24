@@ -50,6 +50,10 @@ export class CameraRig {
   private crowd = 0;
   private readonly second = { x: 0, z: 0 };
 
+  /** 1 while a panel covers the lower part of the screen: the picture moves up to stay beside it. */
+  lift = 0;
+  private lifted = 0;
+
   /** Less motion was asked for: no shake, no roll, no drift. */
   calm = false;
 
@@ -81,14 +85,27 @@ export class CameraRig {
     // Portrait screens see the same width of courtyard as a 4:3 window.
     this.camera.fov = aspect >= 1.2 ? 42 : MathUtils.radToDeg(2 * Math.atan((Math.tan(MathUtils.degToRad(21)) * 1.2) / aspect));
     this.camera.updateProjectionMatrix();
+    this.raise();
   }
 
   reset(): void {
+    this.lift = this.lifted = 0;
+    this.raise();
     this.orbit = 0;
     this.zoom = 1;
     this.trauma = this.kick = this.clock = this.crowd = 0;
     this.yaw = Math.PI;
     this.mode = "follow";
+  }
+
+  /** Shows a window of the view that begins lower. Nothing but the projection changes. */
+  private raise(): void {
+    const { camera, lifted } = this;
+    if (lifted > 0) camera.setViewOffset(camera.aspect * 1000, 1000, 0, 200 * lifted, camera.aspect * 1000, 1000);
+    else if (camera.view) {
+      camera.clearViewOffset();
+      camera.view = null;
+    }
   }
 
   /** Where a point of the world falls in the picture, in -1..1. */
@@ -115,6 +132,11 @@ export class CameraRig {
     this.at.lerp(this.wantAt, k);
     this.look.lerp(this.wantLook, k);
 
+    if (this.lifted !== this.lift) {
+      this.lifted += (this.lift - this.lifted) * (cut || this.calm ? 1 : 1 - Math.exp(-realDt * 6));
+      if (Math.abs(this.lift - this.lifted) < 0.001) this.lifted = this.lift;
+      this.raise();
+    }
     this.trauma = Math.max(0, this.trauma - realDt * 1.9);
     this.kick = Math.max(0, this.kick - realDt * 0.9);
     const s = this.trauma ** 2;
