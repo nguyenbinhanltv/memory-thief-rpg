@@ -184,8 +184,32 @@ const SCENES = {
     m.step(170);
     m.step(30);
     m.hurt(1499);
-    while (m.snapshot().enemies[0].hp > 0) m.attack(), m.advance(1);
+    // He asks for a name and is left alone until he remembers his own.
+    while (m.snapshot().enemies[0].hp > 0) {
+      if (m.snapshot().plea === null) m.attack();
+      m.advance(1);
+    }
     m.step(60);
+  },
+  "boss-begging"(m) {
+    m.step(30);
+    m.place(0.6, -1.2, Math.PI);
+    m.boss();
+    m.step(200);
+    m.hurt(1499);
+    while (m.snapshot().plea === null) m.attack(), m.advance(1);
+    m.step(170);
+  },
+  "boss-given"(m) {
+    m.step(30);
+    m.place(0.6, -1.2, Math.PI);
+    m.boss();
+    m.step(200);
+    m.hurt(1499);
+    while (m.snapshot().plea === null) m.attack(), m.advance(1);
+    while (m.snapshot().plea < 2) m.advance(1);
+    m.extract();
+    m.step(260);
   },
   "bond-stranger"(m) {
     m.step(30);

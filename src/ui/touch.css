@@ -18,7 +18,7 @@
 [data-touch] :is(kbd, .topbar .debug, .cue.extract svg, .talk-prompt, .deck-side, .deck .pin) { display: none; }
 [data-touch] button { min-height: 44px; min-width: 44px; }
 /* What the lit button does, and what it costs, stands above the buttons. */
-[data-touch] .cue.extract:not(.plea) { inset: auto calc(12px + var(--safe-r)) calc(268px + var(--safe-b)) auto; translate: none; }
+[data-touch] .cue.extract:not(.plea) { inset: auto calc(12px + var(--safe-r)) calc(236px + var(--safe-b)) auto; translate: none; }
 /* Two answers side by side, for two thumbs. */
 [data-touch] .plea ul { grid-auto-flow: column; }
 [data-touch] .plea button { padding: 0 0.9rem; text-align: center; }

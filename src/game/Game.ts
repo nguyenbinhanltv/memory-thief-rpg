@@ -505,7 +505,7 @@ export class Game {
     ronin.setOath(after.bondStrength("oath"));
     const blade = player.blade.id;
     ronin.imagined = blade === "katana" || after.state.active.some((c) => c?.blade === blade && c.decay !== "Voided") ? null : "katana";
-    vfx.ghost(card?.domain === "Combat" ? this.scratch.set(player.pos.x, 0.95, player.pos.z) : null, player.yaw, id === "nguyet-luan");
+    vfx.ghost(card?.domain === "Combat" ? this.scratch.set(player.pos.x, 0.95, player.pos.z) : null, player.yaw, id === "nguyet-luan", then.ink > 0.2 ? "ink" : "moon");
   }
 
   /** Nothing is only imagined any more. */

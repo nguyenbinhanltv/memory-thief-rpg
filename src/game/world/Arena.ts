@@ -312,6 +312,7 @@ export class Arena {
           uFog: { value: new Color() },
           uInkOrigin: { value: null },
           uInkSky: { value: 0 },
+          uInkDream: { value: 0 },
         },
         vertexShader: pondVertex,
         fragmentShader: pondFragment,

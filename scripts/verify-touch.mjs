@@ -245,7 +245,7 @@ try {
       for (let i = 0; i < 40 && !(await state()).extract; i++) await run(() => window.__MEMORY_THIEF__.advance(1));
       await step(2);
       await page.waitForTimeout(80);
-      return { pad: await page.locator(".pad.steal").innerText(), line: await page.locator(".cue.extract p").innerText(), faults: await run(inspect) };
+      return { pad: await page.locator(".pad.steal").innerText(), line: (await page.locator(".cue.extract p").isVisible()) ? await page.locator(".cue.extract p").innerText() : "hidden", faults: await run(inspect) };
     };
     const theft = await offered(() => {
       const m = window.__MEMORY_THIEF__;
@@ -429,17 +429,32 @@ try {
     await frame.locator("dialog.purge").waitFor();
     const cards = await frame.locator("dialog.purge input").evaluateAll((nodes) => nodes.map((n) => n.value));
     const tops = new Set();
-    for (const [width, height] of [[1160, 640], [1366, 768], [1440, 810]]) {
+    const falls = [[1160, 640], [1366, 768], [1440, 810]].flatMap((size) => [[1, ...size], [2, ...size]]).sort((a, b) => a[0] - b[0]);
+    let fallen = 1;
+    for (const [fall, width, height] of falls) {
+      if (fall > fallen) {
+        // The second fall: faded sentences, and longer ones.
+        fallen = fall;
+        await frame.evaluate(() => {
+          const m = window.__MEMORY_THIEF__;
+          m.confirmPurge("ho-soi-trang");
+          m.step(200);
+          m.lethal();
+          for (let i = 0; i < 200 && m.snapshot().phase !== "purge"; i++) m.advance(1);
+        });
+        await frame.locator("dialog.purge").waitFor();
+        cards.splice(cards.indexOf("ho-soi-trang"), 1);
+      }
       await page.setViewportSize({ width, height });
       await page.waitForTimeout(150);
       for (const id of cards) {
         await frame.locator(`dialog.purge input[value="${id}"]`).check({ force: true });
         await page.waitForTimeout(40);
-        tops.add(await frame.locator("dialog.purge").evaluate((n) => [innerWidth, Math.round(n.getBoundingClientRect().top), n.scrollHeight - n.clientHeight].join("+")));
+        tops.add(await frame.locator("dialog.purge").evaluate((n, nth) => [nth, innerWidth, Math.round(n.getBoundingClientRect().top), n.scrollHeight - n.clientHeight].join("+"), fall));
       }
-      await page.screenshot({ path: join(out, `${width}x${height}-purge.png`) });
+      await page.screenshot({ path: join(out, `${width}x${height}-purge-${fall}.png`) });
     }
-    check("in English the dialog does not move and cuts nothing off either", cards.length === 8 && tops.size === 3 && [...tops].every((top) => top.endsWith("+0")), [...tops].join(" "));
+    check("in English the dialog does not move and cuts nothing off either", cards.length === 7 && tops.size === 6 && [...tops].every((top) => top.endsWith("+0")), [...tops].join(" "));
     check("1440x860: nothing overlaps or is cut", wrong.length === 0, wrong.slice(0, 5).join(" | "));
   } finally {
     problems.push(...site.problems);

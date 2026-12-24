@@ -15,9 +15,28 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] Nhường Tên: at his last letter the boss begs for a name, and you can give him your master's
+Empty. The next round starts with a fresh look at the whole game: play it, list what is missing, rank it.
 
 ## Rounds
+
+### 19 (2026-12-24): a name to give
+
+- **Feature.** The blow that would end the boss beside your master does not. He goes down on his knees and asks for a
+  name. `E` hands him the master's: nothing burns, he is whole, and you no longer know whose lantern that is. `J` ends
+  it, and he goes without one. Whoever just stands there sees him remember his own. For 1.4 s a mashed key is no
+  answer. 40 bot runs per answer: he asks in 40 of 40, and every answer ends the story as it should. Never asked when
+  there is no name to give. Sixth ending: *Nhường Tên*, three of them in the last picture.
+- **GLSL.** What had burned on him closes again like a mended bowl: the break stays, filled with gold (`uMend`). The
+  light inside him turns from cold to lamp.
+- **Dialogue.** Fourteen lines, all in both languages: the plea, the master who will not blame you, the greeting for a
+  pupil who comes home, a talk about two pupils, two words for the dead after a refusal and after waiting, and a dream
+  at the start of the next run.
+- **Review of round 18.** Three readers, three sceptics, 14 different findings, all confirmed, all fixed with the
+  sceptics' corrections. The worst: in the English game, which is the default, the boss and his soldiers still spoke
+  Vietnamese. After the forgetting the next tap on a phone burned a memory without a price. At the edge of an imagined
+  paper the ronin blinked between ink and colour. A stolen eighth card broke the purge dialog.
+- **Checks.** 204 unit tests, 153 WebGL checks, 36 on a touch screen and in English. Eleven features were broken on
+  purpose in a copy. Ten were caught; the eleventh check read hidden text and has been repaired.
 
 ### 18 (2026-12-24): what it would cost
 

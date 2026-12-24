@@ -1149,6 +1149,19 @@ try {
     losses["den-long"].lantern < 0.2 && losses["den-long"].lights < 0.2 && losses["ho-soi-trang"].pond < 0.2 && losses["ho-soi-trang"].lights > 0.4 && losses["loi-the"].cloak < 0.05 && losses["nhat-thiem"].stroke && losses["nhat-thiem"].cloak > 0.95 && losses["nhat-thiem"].blade === "cleaver" && losses["manh-thich-hon"].blade === "katana" && !losses["hoang-hon"].stroke && kept0.blade === "cleaver" && kept0.cloak > 0.95 && !kept0.stroke,
     JSON.stringify([losses["den-long"], losses["loi-the"], losses["manh-thich-hon"], kept0]),
   );
+  // Whoever has used F knows that it exists.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(60);
+    m.forcePurge("Combat", "nguyet-luan", true);
+    m.step(200);
+    m.lethal();
+    m.step(60);
+  });
+  await page.locator("dialog.purge").waitFor();
+  const learned = await page.locator("dialog.purge .tip").innerText();
+  check("the dialog stops explaining F once it has been used", !learned.includes("giữ F"), learned);
   // The same fire looks the same, whatever was looked at before it.
   const outcome = async (...looks) => {
     await fallen("den-long");
@@ -1161,7 +1174,7 @@ try {
     return (await page.screenshot({ clip: { x: 200, y: 330, width: 1000, height: 260 } })).toString("base64");
   };
   const detour = await difference(await outcome(), await outcome("hoang-hon", "ho-soi-trang"));
-  check("a detour through other cards does not change the picture afterwards", detour < 0.05, `${(detour * 100).toFixed(2)}% of the pixels`);
+  check("a detour through other cards does not change the picture afterwards", detour < 0.01, `${(detour * 100).toFixed(2)}% of the pixels`);
 
   // A soldier's move carries his sentence, and the prompt says what it pushes out.
   const parryNow = async (move) => {

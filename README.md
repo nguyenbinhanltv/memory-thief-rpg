@@ -11,8 +11,8 @@ a blade, the colour of the sky, the reflection on the pond) and changes how your
 | ![World purged](docs/screenshots/world-purged.jpg) | ![Bond purged](docs/screenshots/bond-purged.jpg) |
 | **The moment he forgets you** | **A memory that was cracked before it burned** |
 | ![Forgets](docs/screenshots/forgets.jpg) | ![Cracked card](docs/screenshots/card-cracked.jpg) |
-| **The choice: the courtyard shows what would be gone** | |
-| ![Choice](docs/screenshots/choice.jpg) | |
+| **The choice: the courtyard shows what would be gone** | **A name for the one who eats them** |
+| ![Choice](docs/screenshots/choice.jpg) | ![Given](docs/screenshots/given.jpg) |
 
 ## Run it
 
@@ -117,7 +117,8 @@ boss holds a memory of yours.
 | Bond | His name leaves the dialogue box, or the sect cloak burns | Ally → Stranger at once, Hostile 9 s later or on the second Bond; joins the boss fight, or waits until it is over |
 
 **Endings.** *Remembered Self* with both Bond memories kept, *No-Self (Vô Ngã)* with every World and
-Bond memory burned, *Memory Thief* when you took a burned Bond back from the master, and *Fragmented
+Bond memory burned, *Memory Thief* when you took a burned Bond back from the master, *The Name Given Away
+(Nhường Tên)* when you handed it to the boss, *Someone Remembers* when you lowered the sword, and *Fragmented
 Self* for everything in between. The run exports as Markdown.
 
 **Swallowed names.** Below half strength the boss swallows a skill with every hit he lands, two at most.
@@ -128,6 +129,11 @@ While he holds one of your moves he fights with it. Parry that stroke and exactl
 
 **His old name.** He was the master's pupil once. Call the master beside him and he stops to listen, one time
 only. From then on he hungers for that name, so anchor it if you mean to keep it.
+
+**His last letter.** The blow that would end him beside your master does not. He goes down on his knees and asks for
+a name. Give him your master's with `E`: nothing burns, he is whole again, and you are the one who no longer knows
+whose lantern that is. Cut him down with `J` and he goes without one. Or wait. For the first moment a key that was
+being mashed is no answer.
 
 **Stealing yourself back.** A hostile master below half strength can be parried and robbed of what he
 remembers of you. The Bond returns, cracked. He puts the staff down and does not know you any more.
