@@ -14,6 +14,8 @@ export type MoveId =
   | "b_back"
   | "b_slam"
   | "b_devour"
+  | "s_thiem"
+  | "s_nguyet"
   | "m_staff"
   | "m_thrust"
   | "m_flare";
@@ -68,6 +70,15 @@ export const MOVES: Record<MoveId, MoveDef> = {
     range: [3.4, 14], shape: { kind: "lane", length: 7.4, width: 2.1 }, damage: 55, parryable: true,
     steals: "thon_danh", lunge: 5.8, weight: 3,
   },
+  // The ronin's own lessons, thrown back by the boss while he holds the memory
+  s_thiem: {
+    id: "s_thiem", name: "Nhất Thiểm", windup: 0.8, active: 0.16, recovery: 1.0, cooldown: 5,
+    range: [2, 7], shape: { kind: "lane", length: 6.2, width: 1.9 }, damage: 38, parryable: true, lunge: 5.2, weight: 5,
+  },
+  s_nguyet: {
+    id: "s_nguyet", name: "Nguyệt Luân", windup: 0.95, active: 0.12, recovery: 1.0, cooldown: 5,
+    range: [3, 12], shape: { kind: "lane", length: 11, width: 2 }, damage: 34, parryable: true, lunge: 0, weight: 5,
+  },
   m_staff: {
     id: "m_staff", name: "Trượng Hồi", windup: 0.6, active: 0.12, recovery: 0.6, cooldown: 1.0,
     range: [0, 2.7], shape: { kind: "arc", radius: 2.9, angle: 150 }, damage: 28, parryable: true, lunge: 0.5, weight: 2,
@@ -81,6 +92,15 @@ export const MOVES: Record<MoveId, MoveDef> = {
     id: "m_flare", name: "Đăng Hỏa", windup: 1.05, active: 0.14, recovery: 1.1, cooldown: 6.5,
     range: [0, 6.5], shape: { kind: "circle", radius: 3.4 }, damage: 48, parryable: true, lunge: 0, weight: 2,
   },
+};
+
+/** What the boss can do with a memory while it is in his belly. The others only keep him warm. */
+export const SWALLOWED_MOVE: Partial<Record<SkillId, MoveId>> = {
+  nhat_thiem: "s_thiem",
+  nguyet_luan: "s_nguyet",
+  thich_hon: "g_lunge",
+  van_danh: "b_slam",
+  thon_danh: "b_devour",
 };
 
 export interface EnemyDef {
@@ -163,7 +183,7 @@ export const SKILLS: Record<SkillId, SkillDef> = {
     damage: 0, shape: { kind: "circle", radius: 14 }, lunge: 0, vfx: "quầng chiều tà làm chậm địch",
   },
   goi_ten: {
-    id: "goi_ten", name: "Gọi Tên Người", hint: "Sư phụ thắp đèn giúp ngươi", cooldown: 16, windup: 0.18, active: 0.1, recovery: 0.2,
+    id: "goi_ten", name: "Gọi Tên Người", hint: "Sư phụ thắp đèn giúp ngươi. Nó cũng nghe thấy", cooldown: 16, windup: 0.18, active: 0.1, recovery: 0.2,
     damage: 38, shape: { kind: "circle", radius: 14 }, lunge: 0, vfx: "lửa đèn của Sư phụ",
   },
   thich_hon: {

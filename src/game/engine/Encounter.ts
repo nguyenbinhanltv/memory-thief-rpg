@@ -38,6 +38,9 @@ export class Encounter {
   private readonly points: SpawnPoints;
   private rest = 0;
 
+  /** The master has seen the boss use one of his lessons. */
+  private lessonLost = false;
+
   constructor(combat: CombatSystem, npc: NPCSystem, memory: MemoryEngine, points: SpawnPoints) {
     this.combat = combat;
     this.npc = npc;
@@ -49,6 +52,11 @@ export class Encounter {
     });
     combat.events.on("frayed", ({ on }) => on && npc.bark("frayed"));
     combat.events.on("halved", () => npc.bark("bossHalf"));
+    combat.events.on("windup", ({ move }) => {
+      if (this.lessonLost || (move.id !== "s_thiem" && move.id !== "s_nguyet")) return;
+      this.lessonLost = true;
+      npc.bark("borrowed");
+    });
     npc.events.on("engage", () => {
       if (!this.mentorFoe) this.mentorFoe = combat.spawn("mentor", this.mentorAt);
     });
@@ -123,6 +131,7 @@ export class Encounter {
   }
 
   reset(): void {
+    this.lessonLost = false;
     this.stage = "prologue";
     this.wave = 0;
     this.time = 0;

@@ -50,6 +50,8 @@ export class EnemyAI {
   time = 0;
   move: MoveDef | null = null;
   readonly stolen = new Set<MoveId>();
+  /** Moves of the ronin's own that he can use while he holds the memory. */
+  readonly borrowed = new Set<MoveId>();
   /** Scales the current move's windup (boss phase two). */
   windupTime = 0;
   /** Ground speed, for the walk cycle. */
@@ -102,12 +104,16 @@ export class EnemyAI {
   }
 
   availableMoves(): MoveId[] {
+    return [...new Set([...this.ownMoves(), ...this.borrowed])];
+  }
+
+  private ownMoves(): MoveId[] {
     return this.def.moves.filter((id) => !this.stolen.has(id));
   }
 
-  /** Moves that still carry a skill fragment. */
+  /** Moves of his own that still carry a skill fragment. */
   fragments(): MoveDef[] {
-    return this.availableMoves()
+    return this.ownMoves()
       .map((id) => MOVES[id])
       .filter((move) => move.steals);
   }
@@ -223,6 +229,13 @@ export class EnemyAI {
       this.enter("hurt");
     }
     return false;
+  }
+
+  /** Something stops him dead: open to blows, but nobody parried, so there is nothing to take. */
+  falter(): void {
+    if (!this.alive || this.state === "spawn" || this.state === "stagger") return;
+    this.move = null;
+    this.enter("stagger");
   }
 
   /** Walk out of the fight without dying. */

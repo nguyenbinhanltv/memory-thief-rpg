@@ -116,7 +116,7 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
   paint-order: stroke fill;
 }
 .foe-name .word { display: flex; }
-.foe-name .word > span { transition: opacity 0.9s, filter 0.9s, translate 0.9s; }
+.foe-name .word > span { transition: opacity 0.9s, filter 0.9s, translate 0.9s; animation: written 0.9s backwards; }
 .foe-name [data-erased] { opacity: 0.13; filter: blur(3px); translate: 0 5px; }
 .foe-hint {
   display: inline-block;
@@ -157,7 +157,10 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
   animation: toast 2.8s forwards;
 }
 
+.toast[data-voice="boss"] { color: #c9c1ff; font: 600 19px/1.4 var(--text); text-wrap: balance; animation-duration: 4.2s; }
+
 @keyframes cue-in { from { opacity: 0; scale: 1.25; } }
+@keyframes written { from { opacity: 0; filter: blur(6px); } }
 @keyframes toast { 0% { opacity: 0; translate: -50% 10px; } 8%, 78% { opacity: 1; translate: -50% 0; } 100% { opacity: 0; } }
 
 .lower {
@@ -504,4 +507,5 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   .toast { animation: toast 2.8s forwards !important; }
+  .toast[data-voice="boss"] { animation-duration: 4.2s !important; }
 }

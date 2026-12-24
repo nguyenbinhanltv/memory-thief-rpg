@@ -227,6 +227,7 @@ export class CameraRig {
         cz -= Math.sin(a) * middle * k;
       }
       const a = this.yaw + side;
+      if (focus) d = Math.max(d, this.fit({ x: cx, z: cz }, [player, focus], a).needed);
       this.wantAt.set(cx - Math.sin(a) * d, 1.55 + s.focusHeight * 0.12 + 0.6 * k, cz - Math.cos(a) * d);
       this.wantLook.set(cx, 0.95 + s.focusHeight * 0.2, cz);
       return;

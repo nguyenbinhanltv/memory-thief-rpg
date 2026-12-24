@@ -1,12 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
-import { STOLEN_CARDS } from "../src/game/combat/moves";
+import { SKILLS, STOLEN_CARDS } from "../src/game/combat/moves";
 import { MemoryEngine } from "../src/game/engine/MemoryEngine";
+import { bossSays } from "../src/game/narrative/bossVoice";
 import { DIALOGUE } from "../src/game/narrative/dialogue";
 import { decideEnding, ENDINGS, endingText } from "../src/game/narrative/endings";
 import { HOSTILE_DELAY, NPCSystem, TURN_BEAT } from "../src/game/narrative/NPCSystem";
 import { rememberEnding, seenEndings } from "../src/game/narrative/seenEndings";
 import { objectiveFor } from "../src/game/narrative/objective";
 import type { SpokenLine } from "../src/game/narrative/NPCSystem";
+import type { SkillId } from "../src/game/types";
 
 function setup() {
   const memory = new MemoryEngine();
@@ -312,6 +314,30 @@ describe("The hollow Mentor", () => {
     npc.setStage("aftermath");
     npc.bark("bossDown");
     expect(last().id).toBe("hollow-down");
+  });
+});
+
+describe("The Name Eater", () => {
+  it("has something to say about every memory he can eat, and a last word for every run", () => {
+    const tastes = (Object.keys(SKILLS) as SkillId[]).map((skill) => bossSays("swallow", { skill }));
+    expect(tastes.every((text) => text.length > 5)).toBe(true);
+    expect(bossSays("dying")).toContain("Tuyết Hành");
+    expect(bossSays("dying", { worldLost: 2 })).toContain("Tuyết rơi");
+    expect(bossSays("dying", { worldLost: 3, answered: true })).toContain("cả hai đứa");
+    expect(bossSays("dying", { answered: true, mentorDown: true })).toBe("Sư phụ đâu?");
+  });
+
+  it("is told by the master, from wherever he stands, that a lesson was stolen", () => {
+    for (const setup of [[], ["ten-su-phu"], ["ten-su-phu", "loi-the"]]) {
+      const memory = new MemoryEngine();
+      const npc = new NPCSystem(memory);
+      const said: string[] = [];
+      setup.forEach((id) => memory.purge(id));
+      npc.events.on("line", (line) => said.push(line.id));
+      expect(npc.bark("borrowed")).toBe(true);
+      expect(npc.bark("calledBoth")).toBe(true);
+      expect(new Set(said).size).toBe(2);
+    }
   });
 });
 

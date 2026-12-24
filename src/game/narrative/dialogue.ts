@@ -13,6 +13,8 @@ export type Trigger =
   | "engage"
   | "hollow"
   | "called"
+  | "calledBoth"
+  | "borrowed"
   | "known"
   | "echo"
   | "bossHalf"
@@ -358,6 +360,17 @@ export const DIALOGUE: DialogueLine[] = [
   { id: "called-stranger-dark", trigger: "called", when: { allegiance: "Stranger", worldLost: [2, 9] }, priority: 2, text: "Đừng gọi." },
   { id: "called-hostile", trigger: "called", when: { allegiance: "Hostile", worldLost: [0, 1] }, priority: 2, text: "Đừng gọi ta bằng tên ấy. Ngươi không có quyền." },
   { id: "called-hostile-dark", trigger: "called", when: { allegiance: "Hostile", worldLost: [2, 9] }, priority: 2, text: "Im." },
+  // The boss was his pupil, and he heard it too
+  { id: "both-ally", trigger: "calledBoth", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Ta đây. Cả hai đứa." },
+  { id: "both-ally-dark", trigger: "calledBoth", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 2, text: "Ừ. Cả hai đứa." },
+  { id: "both-stranger", trigger: "calledBoth", when: { allegiance: "Stranger" }, priority: 2, text: "Sao nó cũng quay lại? Hai ngươi gọi ai?" },
+  { id: "both-hostile", trigger: "calledBoth", when: { allegiance: "Hostile" }, priority: 2, text: "Im. Nó nghe thấy rồi." },
+  { id: "both-hollow", trigger: "calledBoth", when: { hollow: true }, priority: 3, text: "Hai đứa gọi chung một tên. Chắc người ấy tốt lắm." },
+  // The first time the boss uses one of his lessons
+  { id: "borrowed-ally", trigger: "borrowed", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Thế ấy ta dạy con, không dạy nó. Đỡ lấy, rồi đòi lại!" },
+  { id: "borrowed-ally-dark", trigger: "borrowed", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 2, text: "Của con đấy. Đòi lại." },
+  { id: "borrowed-stranger", trigger: "borrowed", when: { allegiance: "Stranger" }, priority: 2, text: "Thế kiếm ấy... ta từng dạy cho ai đó." },
+  { id: "borrowed-hostile", trigger: "borrowed", when: { allegiance: "Hostile" }, priority: 2, text: "Đến kiếm của ngươi cũng bỏ ngươi mà đi." },
   { id: "called-hollow", trigger: "called", when: { hollow: true }, priority: 3, text: "Tên đẹp đấy. Của ai vậy?" },
 
   // The ronin is about to break

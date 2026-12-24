@@ -2,7 +2,7 @@ import { NoToneMapping, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "thre
 import { CombatSystem, RECLAIM_BELOW } from "./combat/CombatSystem";
 import type { DenyReason } from "./combat/CombatSystem";
 import type { EnemyAI } from "./combat/EnemyAI";
-import { angleDelta, BLADES, ENEMIES, PARRY_LEAD, SKILLS } from "./combat/moves";
+import { angleDelta, BLADES, ENEMIES, PARRY_LEAD, SKILLS, SWALLOWED_MOVE } from "./combat/moves";
 import type { SkillDef } from "./combat/moves";
 import { CameraRig } from "./engine/CameraRig";
 import { DisposalRegistry } from "./engine/DisposalRegistry";
@@ -13,6 +13,8 @@ import type { Command } from "./engine/Input";
 import { MemoryEngine } from "./engine/MemoryEngine";
 import type { MemoryCard } from "./engine/MemoryEngine";
 import { createRandom } from "./engine/random";
+import { bossSays } from "./narrative/bossVoice";
+import type { BossFacts, BossMoment } from "./narrative/bossVoice";
 import { previewBurn } from "./narrative/consequences";
 import type { BurnFate } from "./narrative/consequences";
 import { exportRun } from "./narrative/endings";
@@ -29,12 +31,15 @@ import { WorldMemoryPass } from "./vfx/worldMemoryPass";
 import { EnemyView, MentorView, RoninView } from "./world/ActorView";
 import { Arena } from "./world/Arena";
 import { Assets } from "./world/Assets";
+import { deathTime } from "./world/dissolve";
 
 const TALK_RANGE = 2.6;
 const BARK_TIME = 5.2;
 const PURGE_DELAY = 0.65;
 const BURN_TIME = 1.5;
 const HUD_INTERVAL = 1 / 20;
+/** What the boss was called before he ate everything, this name included. */
+const TRUE_NAME = "Tuyết Hành";
 
 const SKILL_TONE: Record<SkillId, Tone> = {
   nhat_thiem: "moon",
@@ -98,6 +103,8 @@ export class Game {
   /** Where the Mentor stands in the last picture. */
   private lastPlace: Vec2 | null = null;
   /** The parry lesson was given. Once per visit, not once per run. */
+  /** Boss and ronin called the master in one voice, and he answered them both. */
+  private bothCalled = false;
   private taught = false;
   /** When each refusal was last explained, so a mashed key does not repeat itself. */
   private readonly refused = new Map<string, number>();
@@ -270,6 +277,7 @@ export class Game {
     this.lastPlace = null;
     this.refused.clear();
     this.reached.clear();
+    this.bothCalled = false;
     this.pass.setTarget(worldLayers(this.memory), true);
     this.pass.setOrigin(0, 0);
     this.pass.wound = 0;
@@ -592,8 +600,9 @@ export class Game {
       if (combo === 2) vfx.slash(at, yaw, { ...base, roll: 1.36, pitch: 0.12 });
       else vfx.slash(at, yaw, { ...base, mirror: combo === 1, roll: combo === 1 ? 0.24 : -0.2, pitch: 0.06 });
     });
-    c.on("skill", ({ skill, yaw, answered, blaze }) => {
-      this.skillVfx(skill, yaw, answered);
+    c.on("skill", ({ skill, yaw, answered, blaze, startled }) => {
+      if (startled) this.bothCalled = answered;
+      this.skillVfx(skill, yaw, answered, startled);
       if (!blaze) return;
       this.loop.hitStop(60);
       this.rig.shake(0.7);
@@ -614,6 +623,9 @@ export class Game {
       const dir = new Vector3(enemy.pos.x - from.x, 0.4, enemy.pos.z - from.z).normalize();
       vfx.splat(at, heavy ? 1.15 : 0.75, "ink", 0.4);
       vfx.spray(at, heavy ? 22 : 11, enemy.def.kind === "boss" ? "spirit" : "ink", 4.2, { dir });
+      if (killed && enemy.def.kind === "boss") {
+        this.bossSays("dying", { mentorDown: npc.state.defeated, answered: this.bothCalled, worldLost: npc.worldLost });
+      }
       if (killed) {
         vfx.spray(at, 60, enemy.def.kind === "boss" ? "spirit" : "cinnabar", 5, { homing: enemy.def.kind === "boss", size: 1.3 });
         vfx.ring(at, enemy.def.radius * 7, "ink", 1.1);
@@ -709,15 +721,27 @@ export class Game {
       vfx.streak(chest, Math.atan2(mouth.x - chest.x, mouth.z - chest.z), mouth.distanceTo(chest), 0.7, "spirit", 0.8);
       vfx.splat(mouth.clone(), 0.8, "spirit", 0.6);
       ui.set({ swallowed: [...combat.swallowed] });
-      this.toast(`Nó nuốt mất ${card.name}`);
+      this.bossSays("swallow", { skill: card.skill });
     });
-    c.on("regurgitate", ({ enemy, cards, torn }) => {
+    c.on("innerFire", ({ enemy }) => {
+      const at = this.point(enemy, enemy.def.height * 0.55);
+      this.enemyViews.get(enemy)?.hitFlash("#ff7a2e", 1, 1.6);
+      vfx.spray(at, 60, "cinnabar", 4.5);
+      this.bossSays("burned");
+    });
+    c.on("startled", ({ enemy }) => {
+      this.enemyViews.get(enemy)?.hitFlash("#ffb45e", 1, 2);
+      vfx.ring(this.point(enemy), 4, "lamp", 1.2);
+      this.bossSays("called");
+    });
+    c.on("regurgitate", ({ enemy, torn }) => {
       const at = this.point(enemy, enemy.def.height * 0.6);
       this.rig.punch(torn ? 0.7 : 0);
       vfx.splat(at, 1.4, "moon", 0.7);
       vfx.spray(at, 90, "moon", 4.4, { homing: true, size: 1.2 });
       ui.set({ extract: null, swallowed: [...combat.swallowed] });
-      this.toast(torn ? `Đã đoạt lại: ${cards[0]!.name}` : "Những cái tên bay về");
+      // The deck shows what came back. When he dies his last words are already on the screen.
+      if (torn) this.bossSays("torn");
     });
     c.on("extractFailed", ({ enemy }) => {
       ui.set({ extract: null });
@@ -812,7 +836,7 @@ export class Game {
     };
   }
 
-  private skillVfx(skill: SkillDef, yaw: number, answered: boolean): void {
+  private skillVfx(skill: SkillDef, yaw: number, answered: boolean, startled: boolean): void {
     const { vfx, combat } = this;
     const { pos } = combat.player;
     const tone = SKILL_TONE[skill.id];
@@ -831,9 +855,9 @@ export class Game {
         vfx.vortex(at, 4, tone, 1.4);
         break;
       case "goi_ten": {
-        const heard = this.npc.bark("called");
+        const heard = this.npc.bark(startled ? "calledBoth" : "called");
         if (!answered) {
-          if (!heard) this.toast("Không ai thưa");
+          if (!heard && !startled) this.toast("Không ai thưa");
           break;
         }
         const lamp = this.mentor.world("lantern_socket");
@@ -877,7 +901,18 @@ export class Game {
         vfx.slash(at, yaw, { radius: 2.3, roll: 1.3, tone: "cinnabar", life: 0.4 });
         break;
       case "g_lunge":
-        vfx.streak(at, yaw, 4.6, 0.9, "cinnabar", 0.45);
+        vfx.streak(at, yaw, 4.6, 0.9, enemy.borrowed.has("g_lunge") ? "eaten" : "cinnabar", 0.45);
+        break;
+      // Your own stroke comes back at you, with bites taken out of it.
+      case "s_thiem":
+        vfx.streak(at, yaw, 6.6, 1.5, "eaten", 0.75, 0.5);
+        vfx.streak(at, yaw, 6.2, 0.8, "ink", 0.8, 1.3);
+        this.rig.shake(0.4);
+        break;
+      case "s_nguyet":
+        vfx.slash(at, yaw, { radius: 2.9, mirror: true, roll: 0.3, tone: "eaten", life: 0.6 });
+        vfx.streak(at, yaw, 11, 1.9, "eaten", 0.8, 0.12);
+        this.rig.shake(0.3);
         break;
       case "b_sweep":
       case "b_back":
@@ -933,6 +968,10 @@ export class Game {
     return new Vector3(enemy.pos.x, y, enemy.pos.z);
   }
 
+  private bossSays(moment: BossMoment, facts?: BossFacts): void {
+    this.ui.set({ toast: { key: ++this.key, text: `“${bossSays(moment, facts)}”`, voice: "boss" } });
+  }
+
   private toast(text: string): void {
     this.ui.set({ toast: { key: ++this.key, text } });
   }
@@ -948,7 +987,7 @@ export class Game {
 
   /** Discrete values derived from the simulation. UiBridge ignores the ones that did not change. */
   private syncUi(): void {
-    const { combat, encounter, npc, ui } = this;
+    const { combat, encounter, memory, npc, ui } = this;
     const at = encounter.mentorAt;
     const near = Math.hypot(at.x - combat.player.pos.x, at.z - combat.player.pos.z) < TALK_RANGE;
     const calm = !combat.enemies.some((e) => e.alive);
@@ -958,7 +997,13 @@ export class Game {
     if (state.extract && !combat.extractState) ui.set({ extract: null });
     if (state.parryCue !== null && !combat.enemies.some((e) => e.state === "windup")) ui.set({ parryCue: null });
 
-    const foe = encounter.boss?.alive ? encounter.boss : encounter.mentorFoe?.alive ? encounter.mentorFoe : null;
+    const { boss } = encounter;
+    if (boss?.state === "dead" && boss.time < deathTime(boss)) {
+      // The bar writes his real name while the stolen ones leave him.
+      if (state.foe?.name !== TRUE_NAME) ui.set({ foe: { name: TRUE_NAME, erased: 0, hint: "Nó nhớ ra rồi" } });
+      return;
+    }
+    const foe = boss?.alive ? boss : encounter.mentorFoe?.alive ? encounter.mentorFoe : null;
     if (!foe) {
       if (state.foe) ui.set({ foe: null });
       return;
@@ -968,7 +1013,11 @@ export class Game {
     const letters = name.replaceAll(" ", "").length;
     const erased = Math.min(letters, Math.floor((1 - foe.hp / foe.def.hp) * (letters + 0.999)));
     const held = combat.swallowed.length;
-    const hint = foe.def.kind === "boss" && held ? `Đang ngậm ${held} ký ức của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" ? `Còn ${foe.fragments().length} đòn có thể đoạt` : combat.reclaimable(foe) ? "Đỡ đòn để đoạt lại ký ức về mình" : "Người từng dạy ngươi cầm kiếm";
+    const using = combat.swallowed
+      .map((id) => memory.find(id))
+      .filter((card) => card?.skill && foe.borrowed.has(SWALLOWED_MOVE[card.skill]!))
+      .map((card) => card!.name);
+    const hint = using.length ? `Nó đang dùng ${using.join(" và ")} của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" && held ? `Đang ngậm ${held} ký ức của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" ? `Còn ${foe.fragments().length} đòn có thể đoạt` : combat.reclaimable(foe) ? "Đỡ đòn để đoạt lại ký ức về mình" : "Người từng dạy ngươi cầm kiếm";
     if (state.foe?.name !== name || state.foe.erased !== erased || state.foe.hint !== hint) {
       ui.set({ foe: { name: name, erased, hint } });
     }

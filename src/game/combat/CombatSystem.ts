@@ -3,15 +3,15 @@ import type { MemoryCard, MemoryEngine } from "../engine/MemoryEngine";
 import type { NPCSystem } from "../narrative/NPCSystem";
 import type { SkillId, Vec2 } from "../types";
 import { EnemyAI, EXTRACT_WINDOW } from "./EnemyAI";
-import { BLADES, inShape, MOVES, SKILLS, STOLEN_CARDS } from "./moves";
+import { BLADES, inShape, MOVES, SKILLS, STOLEN_CARDS, SWALLOWED_MOVE } from "./moves";
 import type { AttackDef, EnemyKind, MoveDef, SkillDef } from "./moves";
 import { Player } from "./Player";
 import type { MoveIntent } from "./Player";
 
 export interface CombatEvents {
   swing: { combo: number; yaw: number };
-  /** `blaze`: the memory itself is burning in this cast. */
-  skill: { skill: SkillDef; yaw: number; strength: number; answered: boolean; blaze: boolean };
+  /** `blaze`: the memory itself is burning in this cast. `startled`: the boss heard the name too. */
+  skill: { skill: SkillDef; yaw: number; strength: number; answered: boolean; blaze: boolean; startled: boolean };
   windup: { enemy: EnemyAI; move: MoveDef };
   strike: { enemy: EnemyAI; move: MoveDef };
   enemyHit: { enemy: EnemyAI; damage: number; killed: boolean; heavy: boolean };
@@ -35,6 +35,10 @@ export interface CombatEvents {
   /** Half the boss's name is gone. From here on its hits swallow memories. */
   halved: { enemy: EnemyAI };
   swallow: { enemy: EnemyAI; card: MemoryCard };
+  /** A memory caught fire in his belly. Sent before the damage, so his last words can win. */
+  innerFire: { enemy: EnemyAI; card: MemoryCard };
+  /** Somebody called the master's name, and an old pupil stopped to listen. */
+  startled: { enemy: EnemyAI };
   /** A swallowed memory came back: torn out by an extract, or freed by the boss's death. */
   regurgitate: { enemy: EnemyAI; cards: MemoryCard[]; torn: boolean };
   spawn: { enemy: EnemyAI };
@@ -97,6 +101,8 @@ export class CombatSystem {
   private readonly random: () => number;
   private readonly later: { left: number; run: () => void }[] = [];
   frayed = false;
+  /** The boss has heard the master's name. From now on it is what he hungers for. */
+  heardName = false;
   private waiting: { index: number; left: number; burn: boolean } | null = null;
   /** Card being burned by the cast in progress. */
   private blaze: string | null = null;
@@ -122,7 +128,24 @@ export class CombatSystem {
 
   private forgetSwallowed(id: string): void {
     const at = this.swallowed.indexOf(id);
-    if (at >= 0) this.swallowed.splice(at, 1);
+    if (at < 0) return;
+    this.swallowed.splice(at, 1);
+    this.arm();
+  }
+
+  /** The boss fights with exactly what is in his belly now. */
+  private arm(): void {
+    const boss = this.enemies.find((e) => e.def.kind === "boss");
+    if (!boss) return;
+    boss.borrowed.clear();
+    for (const id of this.swallowed) {
+      const move = this.moveIn(this.memory.find(id));
+      if (move) boss.borrowed.add(move);
+    }
+  }
+
+  private moveIn(card: MemoryCard | null) {
+    return card?.skill ? SWALLOWED_MOVE[card.skill] : undefined;
   }
 
   get target(): EnemyAI | null {
@@ -266,8 +289,10 @@ export class CombatSystem {
 
   /** What a parry on this enemy would give back, if it has swallowed something. */
   get inBelly(): MemoryCard | null {
-    const id = this.swallowed.at(-1);
-    return id ? this.memory.find(id) : null;
+    // Parry your own stroke and exactly that memory comes back. Otherwise the last one he took.
+    const parried = this.extractState?.enemy.move?.id;
+    const cards = this.swallowed.map((id) => this.memory.find(id));
+    return cards.find((card) => parried && this.moveIn(card) === parried) ?? cards.at(-1) ?? null;
   }
 
   /** The living enemy a stolen card was taken from. */
@@ -305,6 +330,7 @@ export class CombatSystem {
   tryExtract(): boolean {
     const open = this.extractState;
     if (!open) return false;
+    const mine = this.inBelly;
     this.extractState = null;
     this.player.extract(this.yawTo(open.enemy.pos));
     const bond = this.reclaimable(open.enemy);
@@ -319,14 +345,12 @@ export class CombatSystem {
       this.lower(open.enemy);
       return true;
     }
-    if (open.enemy.def.kind === "boss" && this.swallowed.length) {
+    if (open.enemy.def.kind === "boss" && mine) {
       // Your own memory comes first, before anything of his.
-      const back = this.memory.find(this.swallowed.pop()!);
-      if (back) {
-        if (back.skill) this.cooldowns.delete(back.skill);
-        this.events.emit("regurgitate", { enemy: open.enemy, cards: [back], torn: true });
-        return true;
-      }
+      this.forgetSwallowed(mine.id);
+      if (mine.skill) this.cooldowns.delete(mine.skill);
+      this.events.emit("regurgitate", { enemy: open.enemy, cards: [mine], torn: true });
+      return true;
     }
     const taken = open.enemy.extract();
     if (!taken) {
@@ -363,6 +387,17 @@ export class CombatSystem {
   cycleBlade(): void {
     const list = this.blades();
     this.player.blade = BLADES[list[(list.indexOf(this.player.blade.id) + 1) % list.length]!];
+  }
+
+  /** Once in a run: the boss was called by that voice too, and he has not forgotten how to stop for it. */
+  private startle(): boolean {
+    if (this.heardName) return false;
+    const boss = this.enemies.find((e) => e.def.kind === "boss" && e.alive && e.state !== "spawn" && e.state !== "stagger");
+    if (!boss) return false;
+    this.heardName = true;
+    boss.falter();
+    this.events.emit("startled", { enemy: boss });
+    return true;
   }
 
   private setFrayed(on: boolean): void {
@@ -411,6 +446,7 @@ export class CombatSystem {
     this.extractState = null;
     this.waiting = null;
     this.blaze = null;
+    this.heardName = false;
     this.slowed = 0;
     this.sinceHit = this.sinceAttack = 99;
     this.player.reset(at, yaw);
@@ -434,6 +470,7 @@ export class CombatSystem {
     this.events.emit("enemyHit", { enemy, damage, killed, heavy });
     if (killed && enemy.def.kind === "boss") {
       const cards = this.swallowed.splice(0).map((id) => this.memory.find(id)).filter((card) => card !== null);
+      this.arm();
       if (cards.length) this.events.emit("regurgitate", { enemy, cards, torn: false });
     } else if (whole && enemy.enraged) this.events.emit("halved", { enemy });
   }
@@ -446,9 +483,11 @@ export class CombatSystem {
     ) as MemoryCard[];
     if (!food.length) return;
     const own = food.filter((card) => card.domain === "Combat");
-    const pick = own.length ? own : food;
+    const name = this.heardName ? food.filter((card) => card.skill === "goi_ten") : [];
+    const pick = name.length ? name : own.length ? own : food;
     const card = pick[Math.floor(this.random() * pick.length)]!;
     this.swallowed.push(card.id);
+    this.arm();
     this.events.emit("swallow", { enemy, card });
   }
 
@@ -457,7 +496,12 @@ export class CombatSystem {
     if (!this.swallowed.includes(card.id)) return;
     this.forgetSwallowed(card.id);
     const boss = this.enemies.find((e) => e.alive && e.def.kind === "boss");
-    if (boss) this.damageEnemy(boss, INNER_FIRE, 0, true);
+    if (!boss) return;
+    this.events.emit("innerFire", { enemy: boss, card });
+    this.damageEnemy(boss, INNER_FIRE, 0, true);
+    // He was in the middle of using it: the stroke burns out of his hands.
+    const move = this.moveIn(card);
+    if (boss.attacking && boss.move?.id === move && !boss.availableMoves().includes(move!)) boss.falter();
   }
 
   private playerStrike(attack: AttackDef, combo: number): void {
@@ -484,7 +528,8 @@ export class CombatSystem {
     const origin = { ...player.pos };
     const yaw = player.yaw;
     const answered = blaze || skill.id !== "goi_ten" || this.npc.state.allegiance === "Ally";
-    this.events.emit("skill", { skill, yaw, strength, answered, blaze });
+    const startled = skill.id === "goi_ten" && this.startle();
+    this.events.emit("skill", { skill, yaw, strength, answered, blaze, startled });
     const sweep = (knock: number) => {
       for (const enemy of [...this.enemies]) {
         if (inShape(origin, yaw, skill.shape, enemy.pos, enemy.def.radius)) this.damageEnemy(enemy, damage, knock, true);
@@ -544,7 +589,8 @@ export class CombatSystem {
     this.events.emit("playerHit", { enemy, damage });
     if (this.composure <= 0) {
       player.kneel();
-      this.events.emit("lethal", { cause: `${move.name} của ${enemy.def.kind === "mentor" ? this.npc.speaker : enemy.def.name}` });
+      const who = enemy.def.kind === "mentor" ? this.npc.speaker : enemy.def.name;
+      this.events.emit("lethal", { cause: enemy.borrowed.has(move.id) ? `${move.name} của chính ngươi, trong tay ${who}` : `${move.name} của ${who}` });
     } else {
       this.swallow(enemy);
       if (this.composure <= FRAY) this.setFrayed(true);

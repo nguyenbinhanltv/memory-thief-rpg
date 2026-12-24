@@ -271,6 +271,9 @@ export const MOVE_CLIPS: Record<MoveId, Clip> = {
   b_back: sweepRight(50),
   b_slam: overhead(38, 80),
   b_devour: thrust,
+  // The same strokes the ronin makes with them
+  s_thiem: draw,
+  s_nguyet: sweepRight(50),
   m_staff: staffSweep,
   m_thrust: staffThrust,
   m_flare: flare,

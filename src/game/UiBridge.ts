@@ -29,7 +29,7 @@ export interface UiState {
   foe: { name: string; erased: number; hint: string } | null;
   objective: string;
   blade: { id: BladeId; name: string; count: number };
-  toast: { key: number; text: string } | null;
+  toast: { key: number; text: string; voice?: "boss" } | null;
   logOpen: boolean;
   perfOpen: boolean;
   summary: RunSummary | null;

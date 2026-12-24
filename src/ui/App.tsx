@@ -78,7 +78,7 @@ function PlayHud({ game, state, hidden, covered }: PlayHudProps) {
       <TopBar game={game} />
       {state.parryCue !== null && !state.extract && <ParryCue key={state.parryCue.key} lesson={state.parryCue.lesson} />}
       {state.extract && <ExtractPrompt key={state.extract.key} game={game} extract={state.extract} />}
-      {state.toast && <Toast key={state.toast.key} text={state.toast.text} />}
+      {state.toast && <Toast key={state.toast.key} text={state.toast.text} voice={state.toast.voice} />}
       <div className="lower">
         {state.canTalk && state.line?.mode !== "talk" && (
           <p className="talk-prompt">

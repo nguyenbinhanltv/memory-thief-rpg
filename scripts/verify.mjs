@@ -52,7 +52,19 @@ async function shot(name, area = { x: 0, y: 0, width: 1, height: 1 }) {
     const n = px.length / 4;
     let square = 0;
     for (let i = 0; i < px.length; i += 4) square += ((px[i] + px[i + 1] + px[i + 2]) / 765 - light / n) ** 2;
-    return { saturation: saturation / n, light: light / n, red: red / n, spread: Math.sqrt(square / n) };
+    // Hard steps between neighbours, at full size: what the eye reads as stairs along a line.
+    canvas.width = Math.round(box.width * image.width);
+    canvas.height = Math.round(box.height * image.height);
+    c.drawImage(image, -Math.round(box.x * image.width), -Math.round(box.y * image.height));
+    const { data: full } = c.getImageData(0, 0, canvas.width, canvas.height);
+    const luma = (i) => full[i] * 0.299 + full[i + 1] * 0.587 + full[i + 2] * 0.114;
+    let steps = 0;
+    for (let y = 0; y < canvas.height; y++)
+      for (let x = 1; x < canvas.width; x++) {
+        const i = (y * canvas.width + x) * 4;
+        if (Math.abs(luma(i) - luma(i - 4)) > 110) steps += 1;
+      }
+    return { saturation: saturation / n, light: light / n, red: red / n, spread: Math.sqrt(square / n), steps };
   }, [png, area]);
 }
 
@@ -351,6 +363,8 @@ try {
     m.step(38);
   });
   const danger = await shot("ink-danger");
+  const lines = await shot("ink-danger", { x: 0.667, y: 0.395, width: 0.326, height: 0.123 });
+  check("ink: outlines are smooth, not stairs", lines.steps < 1800, `${lines.steps} hard steps, 4491 without the pass`);
   // The forgotten water is a drawing now: dark strokes on it, not a blank page.
   await run(() => {
     window.__MEMORY_THIEF__.setCamera("overview");
@@ -548,6 +562,7 @@ try {
   const eaten = await state();
   await shot("boss-half");
   check("half: his hit swallows a skill and the deck shows it", eaten.swallowed.length === 1 && (await page.locator(".card[data-held]").count()) === 1, eaten.swallowed[0]);
+  check("half: he says what it tastes like", (await page.locator('.toast[data-voice="boss"]').count()) === 1);
   check("half: somebody says so", halved.npc.line === "half-ally", halved.npc.line);
   // His backswing may land too, so count what he holds just before the parry.
   await until((s) => s.enemies[0].state === "approach", 300);
@@ -564,6 +579,37 @@ try {
     torn >= 0 && freed.swallowed.length === holding.length - 1 && (await page.locator(".card[data-held]").count()) === freed.swallowed.length,
     `${holding.join(", ")} -> ${freed.swallowed.join(", ") || "nothing"}; phase ${freed.phase}, composure ${freed.player.composure.toFixed(0)}`,
   );
+
+  // ---------------------------------------------------------------- the name he used to have
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.place(0.6, -1.2, Math.PI);
+    m.boss();
+    m.step(100);
+    m.place(0.6, 3.4, Math.PI);
+    m.rest();
+    m.skill(3);
+    m.step(30);
+  });
+  const called = await state();
+  check("called: the boss stops for the master's name, and the master answers both", called.enemies[0].state === "stagger" && called.npc.line === "both-ally" && called.extract === null, `${called.enemies[0].state}, ${called.npc.line}`);
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.hurt(1499);
+    for (let i = 0; i < 300 && m.snapshot().enemies[0].hp > 0; i++) {
+      m.rest();
+      m.attack();
+      m.advance(1);
+    }
+    m.step(50);
+  });
+  const named = await page.locator(".foe").getAttribute("aria-label");
+  const last = await page.locator('.toast[data-voice="boss"]').textContent();
+  check("called: he dies under his real name", named?.startsWith("Tuyết Hành") === true && last?.includes("cả hai đứa") === true, `${named}; ${last}`);
+  await shot("boss-named");
+  await step(200);
+  check("called: and then the bar goes", (await page.locator(".foe").count()) === 0);
 
   // ---------------------------------------------------------------- whole runs, both named endings
   await run(() => {

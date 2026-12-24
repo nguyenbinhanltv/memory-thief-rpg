@@ -98,6 +98,51 @@ const SCENES = {
     for (let i = 0; i < 200 && !m.snapshot().swallowed.length; i++) m.advance(1);
     m.step(16);
   },
+  "boss-borrowed"(m) {
+    m.step(30);
+    m.place(0.6, -1.2, Math.PI);
+    m.boss();
+    m.step(150);
+    m.hurt(760);
+    m.setCamera("duel");
+    // Until he holds one of the master's lessons and it is the only thing he can throw.
+    for (let n = 0; n < 8 && !m.snapshot().swallowed.includes("nhat-thiem"); n++) {
+      m.rest();
+      m.force("b_sweep");
+      const held = m.snapshot().swallowed.length;
+      for (let i = 0; i < 200 && m.snapshot().swallowed.length === held; i++) m.advance(1);
+      m.step(150);
+    }
+    m.rest();
+    m.place(-3.4, 3.2);
+    m.setCamera("duel");
+    m.step(20);
+    m.force("s_nguyet");
+    for (let i = 0; i < 120 && m.snapshot().enemies[0].strikeIn !== null; i++) m.advance(1);
+    m.step(12);
+  },
+  "boss-called"(m) {
+    m.step(30);
+    m.place(0.6, -1.2, Math.PI);
+    m.boss();
+    m.step(100);
+    m.place(0.4, 0.6, Math.PI);
+    m.rest();
+    m.setCamera("duel");
+    m.skill(3);
+    m.step(40);
+  },
+  "boss-named"(m) {
+    m.step(30);
+    m.place(0.6, -1.2, Math.PI);
+    m.boss();
+    m.step(170);
+    m.setCamera("duel");
+    m.step(30);
+    m.hurt(1499);
+    while (m.snapshot().enemies[0].hp > 0) m.attack(), m.advance(1);
+    m.step(60);
+  },
   "bond-stranger"(m) {
     m.step(30);
     m.place(-1.7, 2.5, -2.2);

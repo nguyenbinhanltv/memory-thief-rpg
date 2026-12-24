@@ -45,7 +45,7 @@ export function FoeName({ foe }: { foe: UiState["foe"] }) {
   const total = foe.name.replaceAll(" ", "").length;
   return (
     <div className="foe" role="status" aria-label={`${foe.name}, đã xóa ${foe.erased} trên ${total} chữ`}>
-      <p className="foe-name" aria-hidden="true">
+      <p className="foe-name" aria-hidden="true" key={foe.name}>
         {foe.name.split(" ").map((word, w) => (
           <span className="word" key={w}>
             {[...word].map((letter, l) => {
@@ -129,9 +129,10 @@ export function BurnPrices({ options, memory }: { options: BurnPreview[]; memory
   );
 }
 
-export function Toast({ text }: { text: string }) {
+export function Toast({ text, voice }: { text: string; voice?: "boss" }) {
   return (
-    <p className="toast" role="status">
+    <p className="toast" role="status" data-voice={voice}>
+      {voice === "boss" && <span className="sr-only">Kẻ Nuốt Tên: </span>}
       {text}
     </p>
   );

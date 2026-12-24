@@ -248,6 +248,81 @@ describe("The boss's second half", () => {
     expect(combat.useSlot(memory.state.active.findIndex((c) => c?.id === id))).toBe(true);
   });
 
+  /** The boss holding exactly these cards. */
+  function holding(...ids: string[]) {
+    const run = eaten();
+    const { combat, enemy, memory } = run;
+    // Put the pick beyond chance: everything else is burned or already inside.
+    for (const id of [...combat.swallowed]) {
+      enemy.force("b_slam");
+      enemy.parried();
+      combat.extractState = { enemy, left: 1 };
+      combat.tryExtract();
+      expect(combat.swallowed).not.toContain(id);
+    }
+    const pin = memory.state.active.find((c) => c?.id === "nguyet-luan" && !ids.includes(c.id));
+    if (pin) memory.togglePin(pin.id);
+    for (let i = 0; i < ids.length; i++) {
+      combat.composure = 100;
+      combat.player.stand(0);
+      combat.player.safe = 0;
+      enemy.pos.x = combat.player.pos.x;
+      enemy.pos.z = combat.player.pos.z - 1.6;
+      enemy.yaw = 0;
+      enemy.force("b_sweep");
+      until(run, () => combat.swallowed.length > i);
+    }
+    expect([...combat.swallowed].sort()).toEqual([...ids].sort());
+    return run;
+  }
+
+  it("strikes with what he swallowed, and only while he holds it", () => {
+    const { combat, enemy, memory } = holding("nhat-thiem", "nguyet-luan");
+    expect(enemy.availableMoves()).toEqual(expect.arrayContaining(["s_thiem", "s_nguyet"]));
+    // Your own strokes are not his to be robbed of.
+    expect(enemy.fragments().map((m) => m.id)).toEqual(["b_slam", "b_devour"]);
+    // Parry a stroke, get exactly that memory back, whatever he ate last.
+    for (const [move, id] of [["s_thiem", "nhat-thiem"], ["s_nguyet", "nguyet-luan"]] as const) {
+      enemy.force(move);
+      enemy.parried();
+      combat.extractState = { enemy, left: 1 };
+      expect(combat.inBelly?.id).toBe(id);
+      expect(combat.tryExtract()).toBe(true);
+      expect(combat.swallowed).not.toContain(id);
+      expect(enemy.availableMoves()).not.toContain(move);
+    }
+    expect(memory.find("nhat-thiem")?.decay).toBe("Intact");
+  });
+
+  it("drops the stroke when the memory burns in the middle of it", () => {
+    const { combat, enemy, memory } = holding("nhat-thiem");
+    const said = vi.fn();
+    combat.events.on("innerFire", said);
+    enemy.force("s_thiem");
+    combat.update(FIXED_STEP, still);
+    memory.purge("nhat-thiem", true);
+    expect(said).toHaveBeenCalledOnce();
+    expect(enemy.state).toBe("stagger");
+    expect(enemy.move).toBeNull();
+    expect(combat.extractState).toBeNull();
+    expect(combat.tryExtract()).toBe(false);
+  });
+
+  it("names the blade that killed you when it was your own", () => {
+    const { combat, enemy } = holding("nhat-thiem");
+    const lethal = vi.fn();
+    combat.events.on("lethal", lethal);
+    combat.composure = 1;
+    combat.player.stand(0);
+    combat.player.safe = 0;
+    enemy.pos.x = combat.player.pos.x;
+    enemy.pos.z = combat.player.pos.z - 2.4;
+    enemy.yaw = 0;
+    enemy.force("s_thiem");
+    for (let i = 0; i < 90 && !lethal.mock.calls.length; i++) combat.update(FIXED_STEP, still);
+    expect(lethal.mock.calls[0]![0].cause).toBe("Nhất Thiểm của chính ngươi, trong tay Kẻ Nuốt Tên");
+  });
+
   it("burns from the inside when that memory is purged, and lets go of the rest when it dies", () => {
     const { combat, enemy, memory, npc } = eaten(2);
     const [first, second] = [...combat.swallowed];
@@ -265,6 +340,46 @@ describe("The boss's second half", () => {
     until({ combat, enemy, memory, npc } as ReturnType<typeof duel>, () => !enemy.alive);
     expect(back.mock.calls[0]![0].torn).toBe(false);
     expect(combat.swallowed).toEqual([]);
+  });
+});
+
+describe("Calling the master beside his first pupil", () => {
+  const NAME = 3;
+
+  it("stops the boss once, with nothing to extract", () => {
+    const { combat, enemy } = duel("boss");
+    const startled = vi.fn();
+    combat.events.on("startled", startled);
+    enemy.force("b_slam");
+    expect(combat.useSlot(NAME)).toBe(true);
+    for (let i = 0; i < 20; i++) combat.update(FIXED_STEP, still);
+    expect(enemy.state).toBe("stagger");
+    expect(combat.extractState).toBeNull();
+    combat.cooldowns.clear();
+    enemy.state = "approach";
+    combat.player.stand(0);
+    expect(combat.useSlot(NAME)).toBe(true);
+    for (let i = 0; i < 20; i++) combat.update(FIXED_STEP, still);
+    expect(startled).toHaveBeenCalledOnce();
+    combat.reset({ x: 0, z: 4 }, 0);
+    expect(combat.heardName).toBe(false);
+  });
+
+  it("makes him hungry for that name, unless it is anchored", () => {
+    for (const anchored of [false, true]) {
+      for (let seed = 1; seed <= 12; seed++) {
+        const run = createRun(seed);
+        const { combat, memory } = run;
+        const enemy = combat.spawn("boss", { x: 0, z: combat.player.pos.z - 1.6 });
+        enemy.state = "approach";
+        enemy.hp = enemy.def.hp * 0.4;
+        if (anchored) memory.togglePin("ten-su-phu");
+        combat.heardName = true;
+        enemy.force("b_sweep");
+        until({ ...run, enemy }, () => combat.swallowed.length > 0);
+        expect(combat.swallowed[0] === "ten-su-phu").toBe(!anchored);
+      }
+    }
   });
 });
 
