@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generator": "scripts/blender/build_assets.py (Blender 5.3.0)",
+  "generator": "Blender 5.3.0",
   "assets": {
     "ronin": {
       "file": "ronin.glb",
