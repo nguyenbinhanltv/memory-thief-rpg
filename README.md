@@ -128,8 +128,8 @@ boss holds a memory of yours.
 | Bond | His name leaves the dialogue box, or the sect cloak burns | Ally → Stranger at once, Hostile 9 s later or on the second Bond; joins the boss fight, or waits until it is over |
 
 **Do not answer.** Between the last soldier and the boss something under the gate calls you by your name. Say nothing and it
-has to look for you. Answer, and it eats a memory with every hit, but you hear each of them coming, and the name is
-yours again when it falls.
+has to look for you. Answer, and it eats a memory with every hit, but every blow gives itself away early, and the
+name is yours again when it falls.
 
 **Whoever is robbed.** A soldier without his move has nothing left to fight for. He puts the blade down and goes to stand
 at a stone lantern. When the fight is over, `E` beside him gives it back. There is one card for all of them: a second

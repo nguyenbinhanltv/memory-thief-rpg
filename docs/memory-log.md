@@ -30,8 +30,8 @@ The last round of the loop. The user stopped it here.
 - **Feature.** "Something under the gate is reading your name. Do not answer", said the master, and then nothing happened
   for five seconds. Now it calls three times into that silence, a mouth and a few embers over the water, a step nearer
   every time, and `E` answers. Whoever says nothing is not found at once: it stands open for a moment, looking round.
-  Whoever says yes is eaten from the first hit and not only below half, but it says the name before every blow, so
-  each can be heard coming. And when it falls it gives the name back: Vãn Quy, Latehome. The screen never shows it
+  Whoever says yes is eaten from the first hit and not only below half, but the warning before a blow comes early for
+  the whole fight, also when the master no longer helps. And when it falls it gives the name back: Vãn Quy, Latehome. The screen never shows it
   before. Walking on towards the gate ends the wait.
 - **GLSL.** Somebody is sitting on the moon. It was a white hole in the sky. Now there is a banyan on it and the man from
   the old tale under it, for as long as the pond that mirrors him is remembered. Then only the tree is left.
