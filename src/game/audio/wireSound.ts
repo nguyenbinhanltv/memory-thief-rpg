@@ -1,0 +1,46 @@
+import type { CombatSystem } from "../combat/CombatSystem";
+import type { Encounter } from "../engine/Encounter";
+import type { MemoryEngine } from "../engine/MemoryEngine";
+import type { NPCSystem } from "../narrative/NPCSystem";
+import type { Soundscape } from "./Soundscape";
+
+interface Sources {
+  combat: CombatSystem;
+  memory: MemoryEngine;
+  npc: NPCSystem;
+  encounter: Encounter;
+}
+
+/** Which event makes which sound. Nothing here can change the game. */
+export function wireSound(sound: Soundscape, { combat, memory, npc, encounter }: Sources): void {
+  const c = combat.events;
+  c.on("swing", ({ combo }) => sound.play(combo === 2 ? "heavySwing" : "swing"));
+  c.on("skill", ({ skill, blaze }) => {
+    sound.skill(skill.id);
+    if (blaze) sound.play("burn");
+  });
+  c.on("enemyHit", ({ enemy, killed, heavy }) => {
+    sound.play(heavy || killed ? "heavyHit" : "hit");
+    if (killed) sound.play(enemy.def.kind === "boss" ? "bossFalls" : "dissolve");
+  });
+  c.on("strike", ({ move }) => sound.play(move.damage >= 45 ? "heavySwing" : "swing"));
+  c.on("playerHit", () => sound.play("hurt"));
+  c.on("dodged", () => sound.play("dodge"));
+  c.on("parry", () => sound.play("parry"));
+  c.on("extract", () => sound.play("extract"));
+  c.on("extractFailed", () => sound.play("nothing"));
+  c.on("reclaim", () => sound.play("extract"));
+  c.on("lowered", () => sound.play("home"));
+  c.on("denied", ({ reason }) => sound.play(reason === "burned" ? "dry" : "nothing"));
+  c.on("swallow", () => sound.play("swallow"));
+  c.on("recalled", () => sound.play("swallow"));
+  c.on("regurgitate", ({ torn }) => torn && sound.play("tornBack"));
+  c.on("innerFire", () => sound.play("burn"));
+  c.on("halved", () => sound.play("boss"));
+  c.on("spawn", ({ enemy }) => sound.play(enemy.def.kind === "boss" ? "boss" : enemy.def.kind === "mentor" ? "turned" : "soldier"));
+  c.on("lethal", () => sound.play("fall"));
+  memory.events.on("purge", ({ willing }) => willing || sound.play("burn"));
+  npc.events.on("line", () => sound.play("word"));
+  npc.events.on("allegiance", ({ to }) => sound.play(to === "Ally" ? "home" : "turned"));
+  encounter.events.on("ended", ({ survived, ending }) => survived && ending !== "no-self" && sound.play("home"));
+}
