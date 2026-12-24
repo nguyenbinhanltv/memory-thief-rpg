@@ -54,6 +54,32 @@ async function shot(name) {
   }, png);
 }
 
+/** Share of pixels that differ visibly between two PNG screenshots. */
+const difference = (a, b) =>
+  run(
+    async (pair) => {
+      const [x, y] = await Promise.all(
+        pair.map(async (data) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${data}`;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const c = canvas.getContext("2d");
+          c.drawImage(image, 0, 0);
+          return c.getImageData(0, 0, image.width, image.height).data;
+        }),
+      );
+      let changed = 0;
+      for (let i = 0; i < x.length; i += 4) {
+        if (Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2])) > 6) changed += 1;
+      }
+      return changed / (x.length / 4);
+    },
+    [a.toString("base64"), b.toString("base64")],
+  );
+
 /** Moves the held clock tick by tick until a predicate over the snapshot holds. -1: it never did. */
 async function until(test, limit = 600) {
   for (let i = 0; i < limit; i++) {
@@ -73,7 +99,8 @@ async function playToEnding(prefer) {
         if (s.phase !== "playing") return s.phase;
         const windup = s.enemies.find((e) => e.state === "windup");
         if (windup && windup.strikeIn < 0.12 && windup.strikeIn > 0.05 && s.tick % 7 < 4) m.parry();
-        else if (s.extract) m.extract();
+        // The bot never robs the master: that is another ending, checked on its own above.
+        else if (s.extract && s.extract.kind !== "mentor") m.extract();
         else {
           const foe = s.enemies.find((e) => e.state !== "dead");
           if (foe && Math.hypot(foe.x - s.player.x, foe.z - s.player.z) > 2.6 && s.player.state === "move") {
@@ -114,10 +141,31 @@ try {
   check("React hears about events, not frames", live1.uiRevision - live0.uiRevision <= 5, `${live1.uiRevision - live0.uiRevision} updates in ${elapsed} ticks`);
   check("pixel ratio is capped at 2", live1.render.pixelRatio <= 2, live1.render.pixelRatio);
 
+  // ---------------------------------------------------------------- the same script gives the same picture
+  await run(() => window.__MEMORY_THIEF__.hold());
+  const twin = [];
+  for (const extra of [7, 131]) {
+    await run((n) => {
+      const m = window.__MEMORY_THIEF__;
+      m.step(n);
+      m.restart();
+      m.place(0, 0, Math.PI);
+      m.begin();
+      m.step(110);
+      m.force("g_chop");
+      m.attack();
+      m.step(30);
+    }, extra);
+    const style = await page.addStyleTag({ content: ".hud{visibility:hidden}" });
+    twin.push(await page.screenshot());
+    await style.evaluate((n) => n.remove());
+  }
+  const drift = await difference(...twin);
+  check("restart resets the picture, not only the rules", drift < 0.0005, `${(drift * 100).toFixed(3)}% of pixels differ`);
+
   // ---------------------------------------------------------------- 1. intact world, Ally Mentor
   await run(() => {
     const m = window.__MEMORY_THIEF__;
-    m.hold();
     m.restart();
     m.step(70);
   });
@@ -274,6 +322,8 @@ try {
   check("bond: Ally -> Stranger at once, buff and hints revoked", stranger.npc.allegiance === "Stranger" && !stranger.npc.buff && !stranger.npc.hints);
   check("bond: his name is gone", stranger.npc.speaker === "Người cầm đèn" && (await page.locator(".dialogue h2").textContent()) === "Người cầm đèn");
   await until((s) => s.npc.allegiance === "Hostile", 700);
+  await step(1);
+  const { programs } = (await state()).render;
   check("bond: Stranger -> Hostile", (await state()).npc.allegiance === "Hostile");
   await run(() => {
     const m = window.__MEMORY_THIEF__;
@@ -285,6 +335,7 @@ try {
   const hostile = await state();
   await shot("bond-purged");
   check("bond: the Mentor joins the boss fight", hostile.npc.engaged && hostile.enemies.some((e) => e.kind === "mentor") && hostile.enemies.some((e) => e.kind === "boss"));
+  check("bond: his fight compiles no new shader", hostile.render.programs === programs, `${programs} -> ${hostile.render.programs}`);
   check("bond: dialogue shows the Hostile badge", (await page.locator(".dialogue .badge").textContent()) === "Thù địch", hostile.npc.line);
 
   // ---------------------------------------------------------------- log

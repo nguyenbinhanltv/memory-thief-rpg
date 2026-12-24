@@ -16,15 +16,13 @@ The running log of the polish loop. Each round starts by reading this file and e
 From the review of round 1. Order is provisional; the ranked list replaces it when it arrives.
 
 Bugs
-- [ ] Cloak and scarf leave the body above 60 Hz and in slow motion (`Cloth.update` moves in whole steps).
-- [ ] The hostile master's red lantern lights nothing: its `PointLight` hangs on the hidden model.
-- [ ] Reference shots differ between runs: puppet, cloth, camera and VFX clocks survive `restart()`.
 - [ ] Purge lines say false things about stolen fragments, the pond and the lanterns; "Tối." in a white world.
 - [ ] Without WebGL the page is blank; a lost context lets the fight go on unseen.
+- [ ] Pigment and burn holes swim over moving bodies and cloth. Dissolved bodies keep a full shadow.
+- [ ] Splat, ring and vortex have a radial seam where `atan` wraps. Petals teleport in mid-air.
 - [ ] Scarf tails cut through the cloak. Feet sink into the stone.
 
 Features
-- [ ] Grunts can be stun-locked by mashing `J`, so the first fight often has nothing to parry.
 - [ ] Burning a stolen fragment gives the move back to its owner.
 - [ ] The pond, the lanterns and blade decay should cost something in play.
 - [ ] The boss's second half should show: its hits swallow a skill until you extract it back.
@@ -32,18 +30,30 @@ Features
 - [ ] Pause menu: list the memories you carry, what each key does, and a visible anchor button.
 
 Graphics and GLSL
-- [ ] Stage the boss's entrance: nobody sees it being written into the world.
 - [ ] Ink arrives as a wash front, and lantern light holds it back.
-- [ ] The burning card: thin white-hot ember and real char instead of a peach stain.
 - [ ] A body for each allegiance: the master stands the same as Ally and as Stranger.
 - [ ] Text and focus ring that fail on parchment, worst on the No-Self ending.
 
 Dialogue
-- [ ] "Gọi Tên Người" calls him by name and he never answers.
 - [ ] Parry the hostile master and he starts to recognise his own teaching.
 - [ ] Endings never say that you killed him. No boss intro for an Ally in ink. One steal line, up to five times.
 
 ## Rounds
+
+### 3 (2026-12-24): somebody answers
+
+- **Feature.** Grunts have poise. After two flinches they brace, glow red and answer with a real attack.
+  Mashing `J` used to kill the first one before it ever swung, so there was nothing to parry.
+- **Graphics.** The camera drops low and looks up at Kẻ Nuốt Tên while it is written into the world, eyes
+  and mouth first. The hostile master's red lantern now lights him and the stones around him, and flares
+  before Đăng Hỏa.
+- **GLSL.** The burning card has four bands from paper to hole: brown scorch, black char, one thin live
+  ember, nothing. The edge is frayed and a few sparks survive in the char.
+- **Dialogue.** Gọi Tên Người shouts his name, and he answers: eight lines, from "Ta đây, con." to "Im."
+  Nobody answers once he is dead.
+- **Fixes.** Cloak and scarf stay on the body at any frame rate and in slow motion (they were up to 20 cm
+  off at 144 Hz). `restart()` resets the picture too, so the reference shots are identical every time.
+- **Checks.** 52 unit tests, 50 WebGL checks, among them a pixel comparison of the same scene run twice.
 
 ### 2 (2026-12-24): what the review broke
 

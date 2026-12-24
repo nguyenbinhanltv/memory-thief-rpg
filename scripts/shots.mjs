@@ -39,6 +39,12 @@ const SCENES = {
     m.force("g_lunge");
     m.step(38);
   },
+  "boss-arrival"(m) {
+    m.step(30);
+    m.place(1.5, 0.5, 0);
+    m.boss();
+    m.step(56);
+  },
   "bond-purged"(m) {
     m.step(30);
     m.forcePurge("Bond", "ten-su-phu");
