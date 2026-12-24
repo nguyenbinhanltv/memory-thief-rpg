@@ -79,10 +79,10 @@ marks are what the voices sing. Only what reaches the screen is translated:
 
 ## Put it online
 
-The game runs at <https://memory-thief.alandev.io.vn>. `deploy/release.sh` checks and builds it, then rolls
-that exact build out to a k3s cluster. The code stays private: only `dist/` is published, without source
-maps, on the branch `play-memory-thief` of the public portfolio repository. <https://alandev.io.vn> may show the
-game inside a frame; Escape on the title or in the pause menu then closes it (`src/game/frame.ts`).
+The game runs at <https://memory-thief.alandev.io.vn>. `deploy/release.sh` checks and builds it, puts
+`dist/` on the branch `play-memory-thief` of the portfolio repository and the manifest that names that exact build
+on the branch `deploy` of this one. Argo CD (`deploy/argocd.yaml`) follows `deploy` and keeps one pod of it
+running on a k3s cluster. <https://alandev.io.vn> may show the game inside a frame; Escape on the title or in the pause menu then closes it (`src/game/frame.ts`).
 
 ## Rules
 

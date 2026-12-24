@@ -24,7 +24,7 @@ spec:
         fsGroup: 101
         seccompProfile: { type: RuntimeDefault }
       initContainers:
-        # Downloads one exact build. This repository is private, so the build lies in a public one, see release.sh.
+        # Downloads one exact build, so no image registry is needed. release.sh sets the commit.
         - name: fetch
           image: &image nginxinc/nginx-unprivileged:1.30.6-alpine
           command: [sh, -ec]

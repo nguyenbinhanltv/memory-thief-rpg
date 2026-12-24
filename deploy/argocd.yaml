@@ -1,0 +1,24 @@
+# Tells Argo CD to run the game. Apply it once:
+#   kubectl --kubeconfig /path/to/kubeconfig.yaml apply -f deploy/argocd.yaml
+# release.sh writes the finished manifest to the branch `deploy`; Argo CD keeps the cluster equal to it.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: memory-thief-rpg
+  namespace: argocd
+spec:
+  project: default
+  source:
+    # The repository is public, so Argo CD needs no credentials.
+    repoURL: https://github.com/nguyenbinhanltv/memory-thief-rpg.git
+    targetRevision: deploy
+    path: .
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: indie-game-libraries
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true]
+    retry:
+      limit: 5
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }
