@@ -29,7 +29,7 @@ class Actor {
   private readonly glowColor: Color;
   private flash = 0;
 
-  constructor(kind: EnemyKind | "ronin", assets: Assets, materials: InkMaterials, registry: DisposalRegistry) {
+  constructor(kind: EnemyKind | "ronin", assets: Assets, materials: InkMaterials, registry: DisposalRegistry, phase = 0) {
     const { asset, base, glow, blade } = SPECIES[kind];
     this.registry = registry;
     this.root = assets.clone(asset);
@@ -37,7 +37,7 @@ class Actor {
     this.glowColor = this.dress.glow.color.clone();
     if (blade) this.socket("weapon_grip").add(assets.clone("blades", `blade_${blade}`));
     dress(this.root, this.dress);
-    this.puppet = new Puppet(this.root, base);
+    this.puppet = new Puppet(this.root, base, phase);
   }
 
   socket(name: string): Object3D {
@@ -56,9 +56,10 @@ class Actor {
     for (const m of [this.dress.ink, this.dress.steel]) m.ink.uFlashColor.value.set(color).multiplyScalar(1.6);
   }
 
-  setErode(value: number): void {
+  /** `glow` defaults to dying before the body does. */
+  setErode(value: number, glow = Math.max(0, 1 - value * 1.4)): void {
     for (const m of [this.dress.ink, this.dress.steel]) m.ink.uErode.value = value;
-    this.dress.glow.color.copy(this.glowColor).multiplyScalar(Math.max(0, 1 - value * 1.4));
+    this.dress.glow.color.copy(this.glowColor).multiplyScalar(glow);
   }
 
   setGlow(color: string, power: number): void {
@@ -129,6 +130,7 @@ export class RoninView extends Actor {
   }
 
   snap(player: Player): void {
+    this.hitFlash("#ffffff", 0);
     this.place(player.pos, player.pos, player.yaw, 1);
     this.puppet.settle(this.pose(player));
     for (const cloth of this.cloths) cloth.reset();
@@ -171,8 +173,8 @@ export class EnemyView extends Actor {
   readonly enemy: EnemyAI;
   private readonly halo: Object3D | undefined;
 
-  constructor(enemy: EnemyAI, scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry) {
-    super(enemy.def.kind, assets, materials, registry);
+  constructor(enemy: EnemyAI, scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry, phase: number) {
+    super(enemy.def.kind, assets, materials, registry, phase);
     this.enemy = enemy;
     this.halo = this.root.getObjectByName("halo") ?? undefined;
     scene.add(this.root);
@@ -189,9 +191,13 @@ export class EnemyView extends Actor {
     const { enemy } = this;
     this.place(enemy.prev, enemy.pos, enemy.yaw, alpha);
     this.puppet.update(simDt, this.pose());
-    if (this.halo) this.halo.rotation.z += simDt * (enemy.attacking ? 1.5 : 0.35);
+    if (this.halo) this.halo.rotation.z += simDt * (enemy.state === "spawn" ? 3.4 : enemy.attacking ? 1.5 : 0.35);
     // Written in on arrival, erased on death.
-    if (enemy.state === "spawn") this.setErode(MathUtils.clamp(1 - enemy.time / 1.25, 0, 1));
+    if (enemy.state === "spawn") {
+      // Eyes and mouth first, then the body around them.
+      const left = MathUtils.clamp(1 - enemy.time / 1.25, 0, 1);
+      this.setErode(left, MathUtils.clamp((1 - left) * 5, 0, 1));
+    }
     else if (enemy.state === "dead") this.setErode(MathUtils.clamp((enemy.time - 0.15) / (this.deathTime - 0.3), 0, 1));
     else if (this.dress.ink.ink.uErode.value > 0) this.setErode(0);
     this.fade(realDt);
@@ -223,21 +229,34 @@ const LAMP: Record<Allegiance, { color: string; power: number; light: number }> 
 
 /** The Mentor while he is not fighting. His lantern shows whose side he is on. */
 export class MentorView extends Actor {
-  readonly lamp = new PointLight("#ffb45e", 9, 7, 1.7);
+  /**
+   * His light. It lives in the scene, not on a body, because he changes bodies when he fights and
+   * hiding a light would also force every lit material to recompile.
+   */
+  readonly lamp = new PointLight("#ffb45e", 0, 7, 1.7);
+  private reach = 0;
+  private flicker = 0;
   private yaw = 0;
   private speed = 0;
 
   constructor(scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry) {
     super("mentor", assets, materials, registry);
-    this.socket("lantern_socket").add(this.lamp);
-    scene.add(this.root);
+    scene.add(this.root, this.lamp);
   }
 
   setAllegiance(allegiance: Allegiance): void {
     const { color, power, light } = LAMP[allegiance];
     this.setGlow(color, power);
     this.lamp.color.set(color);
-    this.lamp.intensity = light;
+    this.reach = light;
+  }
+
+  /** The lamp follows whoever holds the staff now; `null` when he has fallen. `boost` announces a flare. */
+  carry(holder: Actor | null, realDt: number, boost = 0): void {
+    if (holder) holder.world("lantern_socket", this.lamp.position);
+    this.flicker += realDt;
+    const want = holder ? this.reach * (0.92 + 0.08 * Math.sin(this.flicker * 8.3)) * (1 + boost) : 0;
+    this.lamp.intensity += (want - this.lamp.intensity) * (1 - Math.exp(-realDt * 6));
   }
 
   /** `at` is moved toward `goal` here: a walk with no gameplay meaning. */
@@ -259,6 +278,9 @@ export class MentorView extends Actor {
   }
 
   snap(at: Vec2, look: Vec2): void {
+    this.flicker = 0;
+    this.lamp.intensity = this.reach;
+    this.hitFlash("#ffffff", 0);
     this.yaw = Math.atan2(look.x - at.x, look.z - at.z);
     this.place(at, at, this.yaw, 1);
     this.puppet.settle({ speed: 0, forward: 1, left: 0, clip: null, phase: 0, held: null });

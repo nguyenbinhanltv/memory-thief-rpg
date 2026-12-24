@@ -358,6 +358,8 @@ export class Vfx {
     for (const pool of this.pools.values()) for (const e of pool) this.free(e);
     this.free(this.cardEffect);
     this.drop.life.fill(0);
+    this.drop.next = 0;
+    this.seed = 0;
     this.scrub(null);
   }
 

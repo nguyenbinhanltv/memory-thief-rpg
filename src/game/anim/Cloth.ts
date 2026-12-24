@@ -19,6 +19,7 @@ export interface ClothOptions {
 
 const STEP = 1 / 60;
 const GRAVITY = -7.5;
+const pinned = new Vector3();
 
 /**
  * A small verlet cloth pinned to a socket: the scarf tails and the sect cloak. It keeps its points
@@ -70,6 +71,8 @@ export class Cloth {
   /** Snap to the resting drape: after a teleport, a reset or the first frame. */
   reset(): void {
     this.started = false;
+    this.carry = 0;
+    this.time = 0;
   }
 
   /** `yaw` is the wearer's facing: cloth never swings round to the chest. */
@@ -86,9 +89,31 @@ export class Cloth {
       this.simulate(body, yaw);
     }
     const position = this.mesh.geometry.getAttribute("position") as Float32BufferAttribute;
-    (position.array as Float32Array).set(this.now);
+    this.settleOnSocket(position.array as Float32Array);
     position.needsUpdate = true;
     this.mesh.geometry.computeVertexNormals();
+  }
+
+  /**
+   * The solver moves in whole 1/60 s steps while the body is drawn between them. Shift each column
+   * so its pinned point sits exactly on the socket, fading to nothing at the free end.
+   */
+  private settleOnSocket(out: Float32Array): void {
+    const { columns, rows } = this.options;
+    const { now } = this;
+    for (let k = 0; k < columns; k++) {
+      this.rest(k, 0, pinned);
+      const dx = pinned.x - now[k * 3]!;
+      const dy = pinned.y - now[k * 3 + 1]!;
+      const dz = pinned.z - now[k * 3 + 2]!;
+      for (let r = 0; r < rows; r++) {
+        const i = (r * columns + k) * 3;
+        const hold = 1 - r / (rows - 1);
+        out[i] = now[i]! + dx * hold;
+        out[i + 1] = now[i + 1]! + dy * hold;
+        out[i + 2] = now[i + 2]! + dz * hold;
+      }
+    }
   }
 
   private rest(k: number, r: number, out: Vector3): Vector3 {

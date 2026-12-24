@@ -14,6 +14,8 @@ export interface CameraSubject {
   focus: Vec2 | null;
   focusHeight: number;
   mentor: Vec2;
+  /** 0..1 while the boss is being written into the world: the camera goes low and looks up at it. */
+  reveal: number;
 }
 
 /** Third-person framing that keeps the ronin and the current opponent in one picture. */
@@ -64,7 +66,7 @@ export class CameraRig {
   reset(): void {
     this.orbit = 0;
     this.zoom = 1;
-    this.trauma = this.kick = 0;
+    this.trauma = this.kick = this.clock = 0;
     this.yaw = Math.PI;
     this.mode = "follow";
   }
@@ -127,12 +129,19 @@ export class CameraRig {
       // Swing behind the ronin, slowly enough that movement keys stay predictable.
       // A little off the line between the two, so the ronin does not hide the opponent.
       const want = Math.atan2(dx, dz) + 0.3;
-      const turn = MathUtils.clamp((gap - 1.2) / 3, 0, 1) * 1.5;
+      const turn = MathUtils.clamp((gap - 1.2) / 3, 0, 1) * (1.5 + 2.2 * s.reveal);
       this.yaw += angleDelta(this.yaw, want) * (1 - Math.exp(-dt * turn));
       distance = 5.4 + Math.min(gap, 9) * 0.36 + s.focusHeight * 0.45;
       height = 2.2 + gap * 0.08 + s.focusHeight * 0.14;
       const share = MathUtils.clamp(0.2 + gap * 0.035, 0.2, 0.44);
       this.wantLook.set(player.x + dx * share, 0.95 + s.focusHeight * 0.13, player.z + dz * share);
+      if (s.reveal > 0) {
+        const k = s.reveal;
+        height = MathUtils.lerp(height, 1.0, k);
+        distance *= 1 - 0.34 * k;
+        const far = MathUtils.lerp(share, 0.7, k);
+        this.wantLook.set(player.x + dx * far, MathUtils.lerp(this.wantLook.y, 1.95, k), player.z + dz * far);
+      }
     } else {
       this.wantLook.set(player.x, 1.42, player.z);
     }

@@ -45,9 +45,12 @@ export class Puppet {
   private readonly hips: Object3D;
   private lift = 0;
   private cycle = 0;
-  private clock = Math.random() * 10;
+  private clock: number;
+  private readonly phase: number;
 
-  constructor(root: Object3D, base: BaseId) {
+  /** `phase` desynchronises the breathing of several characters without real randomness. */
+  constructor(root: Object3D, base: BaseId, phase: number) {
+    this.clock = this.phase = phase;
     this.root = root;
     this.baseId = base;
     this.base = BASE[base];
@@ -81,6 +84,9 @@ export class Puppet {
 
   /** Put every joint on its pose at once: spawns, resets and screenshots. */
   settle(input: PuppetInput): void {
+    this.clock = this.phase;
+    this.cycle = 0;
+    this.lift = 0;
     this.update(1, { ...input, snap: 1e3 });
   }
 
