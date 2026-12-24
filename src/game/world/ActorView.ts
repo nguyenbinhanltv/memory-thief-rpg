@@ -28,6 +28,7 @@ class Actor {
   protected readonly registry: DisposalRegistry;
   private readonly glowColor: Color;
   private flash = 0;
+  private flashRate = 7;
 
   constructor(kind: EnemyKind | "ronin", assets: Assets, materials: InkMaterials, registry: DisposalRegistry, phase = 0) {
     const { asset, base, glow, blade } = SPECIES[kind];
@@ -51,8 +52,10 @@ class Actor {
     return this.socket(name).getWorldPosition(out);
   }
 
-  hitFlash(color: string, amount = 1): void {
+  /** `rate` is how fast it dies: a parry lingers through the hit-stop. */
+  hitFlash(color: string, amount = 1, rate = 7): void {
     this.flash = amount;
+    this.flashRate = rate;
     for (const m of [this.dress.ink, this.dress.steel]) m.ink.uFlashColor.value.set(color).multiplyScalar(1.6);
   }
 
@@ -74,7 +77,7 @@ class Actor {
 
   /** Real time: the flash must fade during hit-stop. */
   protected fade(realDt: number): void {
-    this.flash = Math.max(0, this.flash - realDt * 7);
+    this.flash = Math.max(0, this.flash - realDt * this.flashRate);
     for (const m of [this.dress.ink, this.dress.steel]) m.ink.uFlash.value = this.flash * 0.95;
   }
 

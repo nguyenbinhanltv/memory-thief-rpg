@@ -163,8 +163,10 @@ export class InkMaterials {
             float sky = smoothstep(-0.15, 0.55, bounce.y) * 0.55 + smoothstep(0.72, 0.95, bounce.y) * 1.3;
             outgoingLight = outgoingLight * 0.45 + diffuseColor.rgb * (0.10 + sky * mix(vec3(0.72, 0.80, 1.05), vec3(0.9), uInk));
           #endif
-          // The flash wraps the silhouette and leaves the middle readable.
-          outgoingLight = mix(outgoingLight, uFlashColor, uFlash * (0.16 + 0.84 * smoothstep(0.25, 0.85, 1.0 - facing)));
+          // The flash is a hot contour. The lacquer and lacing inside it stay as dark as they were.
+          float grazing = 1.0 - facing;
+          outgoingLight = mix(outgoingLight, uFlashColor, uFlash * mix(0.03, 0.9, pow(grazing, 4.5)));
+          outgoingLight += uFlashColor * uFlash * smoothstep(0.72, 0.96, grazing) * 1.4;
           outgoingLight += vec3(2.3, 0.50, 0.09) * inkEmber * (1.0 - 0.6 * uInk);
           #include <opaque_fragment>`,
         );
