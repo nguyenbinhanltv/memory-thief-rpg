@@ -156,6 +156,9 @@ function Volume({ game, sound }: { game: Game; sound: UiState["sound"] }) {
 }
 
 export function PauseMenu({ game, state }: { game: Game; state: UiState }) {
+  // Focus without scrolling: in a low window the heading would be gone before anybody has read it.
+  const resume = useRef<HTMLButtonElement>(null);
+  useEffect(() => resume.current?.focus({ preventScroll: true }), []);
   return (
     <div className="screen pause" role="dialog" aria-modal="true" aria-labelledby="pause-title">
       <h1 id="pause-title">Tạm dừng</h1>
@@ -167,7 +170,7 @@ export function PauseMenu({ game, state }: { game: Game; state: UiState }) {
         </div>
       </div>
       <div className="actions">
-        <button type="button" className="primary" autoFocus onClick={() => game.setPaused(false)}>
+        <button type="button" className="primary" ref={resume} onClick={() => game.setPaused(false)}>
           Tiếp tục
         </button>
         <button type="button" onClick={() => game.restart()}>

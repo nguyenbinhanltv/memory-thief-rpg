@@ -479,6 +479,10 @@ export class Game {
     if (!this.ready || (this.halted && simDt === 0)) return;
     this.timers(realDt);
     this.rig.turn(this.input.turning * realDt * 1.9);
+    // `F` can go down or stay down across a talk, a pause or a fall. Never burn without showing the price. Here and
+    // not in a tick: slow motion runs only five of those a second.
+    const arming = this.input.burning && !this.npc.inConversation && this.ui.get().phase === "playing";
+    if (arming !== (this.ui.get().arming !== null)) this.arm(arming);
     const { vfx } = this;
     const { player } = this.combat;
     if (this.lastPlace) player.yaw += angleDelta(player.yaw, Math.PI) * (1 - Math.exp(-realDt * 2.5));
@@ -950,7 +954,9 @@ export class Game {
       const at = new Vector3(pos.x, 1.1, pos.z);
       this.vfx.slash(at, yaw, { radius: 2.2, roll: 0.5, tone: "ink", life: 1.1, dry: true });
       this.vfx.spray(at, 16, "ink", 1.6);
-      if (!this.reached.has(card.id)) {
+      // What the master says over the dead boss is not to be talked over.
+      const farewell = this.encounter.stage === "aftermath" && this.barkLeft > 0;
+      if (!farewell && !this.reached.has(card.id)) {
         this.reached.add(card.id);
         this.npc.bark("reach");
       }
@@ -1135,9 +1141,6 @@ export class Game {
     const canTalk = near && calm && this.beatLeft <= 0 && !npc.inConversation && !npc.state.defeated && !encounter.mentorFoe?.alive && encounter.stage !== "ended";
     const state = ui.get();
     if (state.canTalk !== canTalk) ui.set({ canTalk });
-    // `F` can go down or stay down across a talk or a pause. Never burn without showing the price.
-    const arming = this.input.burning && !npc.inConversation;
-    if (arming !== (state.arming !== null)) this.arm(arming);
     if (state.extract) {
       const now = combat.extractState && this.offer(combat.extractState.enemy);
       if (!now) ui.set({ extract: null });

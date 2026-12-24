@@ -151,6 +151,9 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
   left: 50%;
   top: 112px;
   translate: -50% 0;
+  width: max-content;
+  max-width: min(92vw, 640px);
+  text-align: center;
   padding: 0.4rem 1.1rem;
   background: var(--panel);
   border-radius: 4px;
@@ -410,7 +413,10 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 
 /* ---------------------------------------------------------------- full screens */
 
-.screen { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; gap: 1.2rem; padding: clamp(20px, 6vw, 88px); overflow: auto; }
+.screen { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: start; gap: 1.2rem; padding: clamp(20px, 6vw, 88px); overflow: auto; }
+/* Centred while it fits. Taller than the window it starts at the top, where scrolling can reach it. */
+.screen > :first-child { margin-top: auto; }
+.screen > :last-child { margin-bottom: auto; }
 .screen .actions { display: flex; flex-wrap: wrap; gap: 0.7rem; }
 .screen .lede { max-width: 46ch; font-size: 17.5px; line-height: 1.6; text-wrap: pretty; }
 .screen > .primary { align-self: start; }
@@ -478,7 +484,6 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
   /* The text runs under the picture here, so the page behind it has to be even. */
   .ending { background: rgb(16 19 18 / 0.82); }
   .ending[data-ending="no-self"] { background: rgb(240 234 223 / 0.86); }
-  .pause { justify-content: start; }
   .pause-body { grid-template-columns: minmax(0, 1fr); }
   .deck { gap: 12px; }
   .deck-side { position: absolute; right: 0; bottom: 142px; justify-items: end; }
@@ -496,8 +501,11 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
   .card-name { font-size: 10px; }
   .decay { font-size: 9.5px; line-height: 12px; }
   .card[data-decay="Voided"] .decay, .card[data-small][data-decay="Voided"] .decay { translate: 0 -54px; }
-  .deck-side { bottom: auto; top: -64px; }
-  .deck .card > kbd { display: none; }
+  .deck-side { position: static; order: -1; display: flex; align-self: end; }
+  .deck .card > kbd { top: 3px; left: 3px; font-size: 9.5px; }
+  .cue { top: 46%; }
+  .toast { top: 196px; }
+  .toast[data-below] { top: 244px; }
   .purge { padding: 1.1rem; }
   .purge .card { width: 74px; height: 104px; }
   .title { background: rgb(16 19 18 / 0.72); }
@@ -507,7 +515,8 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
   .foe { top: 122px; width: 100%; }
   .controls { grid-template-columns: 1fr; }
 }
-@media (max-height: 700px) {
+@media (max-height: 700px) and (min-width: 761px) {
+  .cue { top: 46%; }
   .card { width: 78px; height: 104px; }
   .card[data-small] { width: 74px; height: 100px; }
   .card-name { font-size: 10.5px; }
@@ -515,6 +524,46 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
   .card[data-small] .glyph { width: 28px; height: 28px; }
   .card[data-decay="Voided"] .decay { translate: 0 -58px; }
   .card[data-small][data-decay="Voided"] .decay { translate: 0 -56px; }
+}
+
+@media (max-width: 480px) {
+  .cue { top: 43%; }
+  .status { top: 50px; }
+  .foe { top: 160px; }
+  .toast { top: 236px; }
+  .toast[data-below] { top: 300px; }
+}
+/* A phone on its side, or a laptop at 200 %. The fight comes first: one row of cards and one line of text. */
+@media (max-width: 1000px) and (max-height: 520px) {
+  .screen { padding: 16px 22px; gap: 0.8rem; }
+  .title h1 { font-size: 44px; }
+  .ending h1 { font-size: 40px; }
+  .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.35rem 1.2rem; font-size: 13px; }
+  .status { max-width: 190px; padding: 0.4rem 0.6rem; }
+  .status > :not(.objective, .frayed) { display: none; }
+  .status .objective { margin: 0; }
+  .foe { top: 8px; width: auto; max-width: 340px; }
+  .foe-name { font-size: 24px; }
+  .foe-hint { margin-top: 12px; font-size: 11.5px; }
+  .toast, .toast[data-voice] { top: 82px; padding: 0.25rem 0.8rem; font-size: 15px; }
+  .toast[data-below] { top: 116px; }
+  .cue { top: 36%; }
+  .extract svg { width: 64px; height: 64px; }
+  .deck { flex-direction: row; align-items: end; justify-content: center; gap: 10px; }
+  .deck h2 { display: none; }
+  .deck ol { gap: 4px; }
+  .card { width: 62px; height: 80px; grid-template-rows: 14px 1fr auto 11px; padding: 3px 2px; }
+  .card[data-small] { width: 50px; height: 72px; grid-template-rows: 14px 1fr auto 11px; padding: 3px 2px; }
+  .deck .glyph, .card[data-small] .glyph { width: 22px; height: 22px; }
+  .card-name { font-size: 9.5px; line-height: 1.15; }
+  .card .domain { font-size: 9px; }
+  .card[data-decay="Voided"] .decay, .card[data-small][data-decay="Voided"] .decay { translate: 0 -46px; }
+  .deck-side { position: absolute; right: 0; top: auto; bottom: 0; font-size: 11.5px; }
+  .deck-side .anchor-count { display: none; }
+  .dialogue { padding: 0.55rem 0.8rem; }
+  .dialogue[data-mode="bark"] { width: min(300px, 46%); }
+  .dialogue p { font-size: 14px; line-height: 1.4; }
+  .prices { max-height: 200px; overflow: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {

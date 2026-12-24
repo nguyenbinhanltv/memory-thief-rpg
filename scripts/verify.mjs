@@ -870,6 +870,61 @@ try {
   const left = await run(() => window.__MEMORY_THIEF__.teardown());
   check("teardown frees every tracked resource", left.geometries === 0 && left.textures === 0 && left.tracked === 0, JSON.stringify(left));
 
+  // ---------------------------------------------------------------- 200 % zoom and low windows
+  for (const [width, height] of [[720, 405], [1280, 600], [390, 780]]) {
+    const small = await openGame({ width, height });
+    const on = (fn) => small.page.evaluate(fn);
+    // Tops of headings that scrolling could never reach, and pairs of boxes that lie on each other.
+    const hidden = () => on(() => [...document.querySelectorAll(".screen h1")].filter((h) => h.getBoundingClientRect().top < -1).length);
+    const clash = (...pairs) =>
+      small.page.evaluate((list) => {
+        const box = (q) => document.querySelector(q)?.getBoundingClientRect();
+        return list
+          .filter(([a, b]) => {
+            const [p, q] = [box(a), box(b)];
+            return p && q && p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1;
+          })
+          .map((pair) => pair.join(" on "));
+      }, pairs);
+    const faults = [];
+    if (await hidden()) faults.push("title cut off");
+    await on(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.start();
+      m.hold();
+      m.restart();
+      m.step(30);
+      m.place(0.6, -1.2, Math.PI);
+      m.boss();
+      m.step(150);
+      m.hurt(760);
+      m.force("b_sweep");
+      for (let i = 0; i < 200 && !m.snapshot().swallowed.length; i++) m.advance(1);
+      m.rest();
+      m.step(30);
+      m.force("b_slam");
+      for (let i = 0; i < 200 && (m.snapshot().enemies[0].strikeIn ?? 1) > 0.13; i++) m.advance(1);
+      m.step(1);
+    });
+    await small.page.waitForTimeout(150);
+    faults.push(...(await clash([".parry-cue", ".foe"], [".parry-cue", ".toast"], [".parry-cue", ".deck ol"], [".toast", ".foe-name"], [".toast", ".foe-hint"], [".topbar", ".foe-name .word:last-child"], [".topbar", ".foe-hint"], [".status", ".foe-hint"])));
+    if ((await on(() => [...document.querySelectorAll(".deck .card > kbd")].filter((k) => k.getClientRects().length).length)) < 5) faults.push("skill keys missing");
+    await on(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.parry();
+      for (let i = 0; i < 30 && !m.snapshot().extract; i++) m.advance(1);
+      m.step(1);
+    });
+    await small.page.waitForTimeout(150);
+    faults.push(...(await clash([".extract", ".foe"], [".extract", ".toast"], [".extract", ".deck ol"], [".extract p", ".deck-side"])));
+    await small.page.keyboard.press("Escape");
+    await small.page.waitForTimeout(150);
+    if (await hidden()) faults.push("pause cut off");
+    problems.push(...small.problems);
+    await small.close();
+    check(`everything has its place at ${width} x ${height}`, faults.length === 0, faults.join(", "));
+  }
+
   // ---------------------------------------------------------------- a dense screen
   const dense = await openGame({ width: 640, height: 360, scale: 3 });
   const pixels = await dense.page.evaluate(() => document.querySelector("canvas.stage").width);
