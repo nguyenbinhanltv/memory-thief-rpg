@@ -13,32 +13,41 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 ## Backlog
 
-From the review of round 1. Order is provisional; the ranked list replaces it when it arrives.
+In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-Bugs
-- [ ] Purge lines say false things about stolen fragments, the pond and the lanterns; "Tối." in a white world.
-- [ ] Without WebGL the page is blank; a lost context lets the fight go on unseen.
-- [ ] Pigment and burn holes swim over moving bodies and cloth. Dissolved bodies keep a full shadow.
-- [ ] Splat, ring and vortex have a radial seam where `atan` wraps. Petals teleport in mid-air.
-- [ ] Scarf tails cut through the cloak. Feet sink into the stone.
-
-Features
-- [ ] Burning a stolen fragment gives the move back to its owner.
-- [ ] The pond, the lanterns and blade decay should cost something in play.
-- [ ] The boss's second half should show: its hits swallow a skill until you extract it back.
-- [ ] Skill keys are not buffered; a stolen move should follow straight from the extract.
-- [ ] Pause menu: list the memories you carry, what each key does, and a visible anchor button.
-
-Graphics and GLSL
-- [ ] Ink arrives as a wash front, and lantern light holds it back.
-- [ ] A body for each allegiance: the master stands the same as Ally and as Stranger.
-- [ ] Text and focus ring that fail on parchment, worst on the No-Self ending.
-
-Dialogue
-- [ ] Parry the hostile master and he starts to recognise his own teaching.
-- [ ] Endings never say that you killed him. No boss intro for an Ally in ink. One steal line, up to five times.
+- [ ] Parry the Hostile Mentor and he starts to remember who taught that guard
+- [ ] The boss's second half
+- [ ] A body for each allegiance: Ally, Stranger and Hostile read from the silhouette alone
+- [ ] Erosion belongs to the body: ragged shadows, a full-length dissolve, pigment that does not swim
+- [ ] The pond, the lanterns and stolen blades have a price in the fight
+- [ ] Four small shader faults: splat seam, lopsided bloom, thin paper outline, teleporting petals
+- [ ] Endings that say what you did, including that you killed your master
+- [ ] Pause menu lists the memories you carry, with a visible anchor button, and text stays readable on parchment
+- [ ] Skill keys are buffered
+- [ ] Stage the boss: the camera watches him being written in, and half his name falling is heard
+- [ ] Hot edges that keep their ink: parry rim on the enemy, ember and char on the burning card
+- [ ] Cloak and scarf stay on the body at every frame rate, and the scarf lies on top of the cloak
+- [ ] Figures stand on the stone, and stand still when the run ends
+- [ ] Pause, log and deck keep their state: no surprise resume, no dead W key, no re-burning cards
+- [ ] The Hostile turn gets its own beat, and objective, name and voice agree with the fight
+- [ ] The page without WebGL
+- [ ] Repeatable reference shots and an erosion check that reads pixels
 
 ## Rounds
+
+### 4 (2026-12-24): each memory takes its own colour
+
+- **Graphics and GLSL.** Paper no longer fades in over the whole frame. It spreads as a torn wash from the
+  spot where the memory burned, and rises into the sky from the horizon. The sky belongs to Hoàng Hôn: burn
+  the pond first and the dusk stays. Lantern light that is still remembered keeps its amber, and in a white
+  world the master's lamp is the last warm thing.
+- **Feature.** Burn a stolen move and its living owner remembers it. The purge dialog says so first.
+- **Dialogue.** The master grieves for what really burned: the pond, the lanterns, his second lesson, a move
+  that was never his. A burned theft no longer costs his parry hints.
+- **Fixes.** The master steps back to his watch point when a fight starts. The price of Lời Thề names the
+  skill it silences.
+- **Backlog.** Replaced by the verified, ranked list: 24 entries, ten of them already done.
+- **Checks.** 55 unit tests, 50 WebGL checks.
 
 ### 3 (2026-12-24): somebody answers
 

@@ -64,8 +64,8 @@ your deck, and that enemy cannot use it again. Fragments fill the empty slot fir
 
 | Burned | In the scene | The master |
 | --- | --- | --- |
-| Combat | The skill, its strokes and any stolen blade disappear; basic cuts get thinner | Disappointed, stops calling out parries |
-| World | Colour, lanterns or the pond's reflection go; the picture turns to ink on parchment | Speaks less, and darker |
+| Combat | The skill, its strokes and any stolen blade disappear; basic cuts get thinner. A stolen move goes back to its living owner | Disappointed, stops calling out parries, unless the move was stolen |
+| World | The sky's colour, the lanterns or the pond's reflection goes; ink on parchment spreads from where you burned it | Speaks less, and darker |
 | Bond | His name leaves the dialogue box, or the sect cloak burns | Ally → Stranger at once, Hostile 9 s later or on the second Bond; joins the boss fight, or waits until it is over |
 
 **Endings.** *Remembered Self* with both Bond memories kept, *No-Self (Vô Ngã)* with every World and
@@ -89,7 +89,7 @@ src/game/world/       Assets, Arena, ActorView
 src/game/Game.ts      wires the simulation to the picture and the UI
 src/game/snapshot.ts  window.__MEMORY_THIEF__
 src/ui/               React overlay
-docs/memory-log.md    what each polish round changed, and the backlog
+docs/                 memory-log.md (what each polish round changed), polish-backlog.md
 ```
 
 - Combat, memory, narrative and the encounter run without Three.js, at a fixed 60 Hz on their own
