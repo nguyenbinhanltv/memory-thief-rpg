@@ -1357,7 +1357,8 @@ describe("Reading his own name", () => {
   }
 
   it("gives back what was cut out of him, never more, and nothing to whoever is cut off", () => {
-    expect(read(({ enemy }) => enemy.hit(RECITE.after, 0, 0))).toBeCloseTo(RECITE.heal, 0);
+    // A number and not RECITE.heal: with a heal of zero there is no threat.
+    expect(read(({ enemy }) => enemy.hit(RECITE.after, 0, 0))).toBeGreaterThan(80);
     expect(read(({ enemy }) => enemy.hit(RECITE.after, 0, 0), true)).toBeLessThanOrEqual(0);
     const small = read((run) => {
       run.enemy.digest();
@@ -1367,6 +1368,26 @@ describe("Reading his own name", () => {
       run.enemy.hit(5, 0, 0);
     });
     expect(small).toBeLessThanOrEqual(5.01);
+  });
+
+  it("follows a swallow, and then he tries the stolen stroke first", () => {
+    const run = duel("boss");
+    const { combat, enemy } = run;
+    enemy.hp = enemy.def.hp * 0.5;
+    enemy.force("b_sweep");
+    until(run, () => combat.swallowed.length === 1);
+    const [stroke] = [...enemy.borrowed];
+    // Hold him in his recovery while he chews, or he would eat again and use it up.
+    for (let t = 0; t < 2.5; t += FIXED_STEP) {
+      Object.assign(enemy, { state: "recover", time: 0 });
+      combat.update(FIXED_STEP, still);
+    }
+    enemy.hit(1, 0, 0);
+    expect(enemy.state).toBe("fading");
+    until(run, () => enemy.state === "recite", 1);
+    Object.assign(combat.player.pos, { x: enemy.pos.x * 0.6, z: enemy.pos.z * 0.6 });
+    until(run, () => enemy.state !== "recite", 3);
+    expect(enemy.move?.id).toBe(stroke);
   });
 
   it("can be cut off by either lesson, even with the master's staff in the ronin's face", () => {

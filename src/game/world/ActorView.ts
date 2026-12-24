@@ -281,7 +281,7 @@ export class EnemyView extends Actor {
     // Written in on arrival, scarred at half, erased on death.
     const gone = dissolve(enemy);
     if (gone) this.setErode(gone.body, gone.glow);
-    else if (this.dress.ink.ink.uErode.value > 0) this.setErode(0);
+    else this.setErode(0);
     this.fade(realDt);
   }
 

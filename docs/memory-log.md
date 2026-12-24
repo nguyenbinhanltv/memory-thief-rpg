@@ -15,12 +15,32 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] He opens his eyes: the moment the master forgets you is on screen
 - [ ] The purge dialog shows the loss in the courtyard before you confirm it
-- [ ] Whose words are on the card: your own fade, a stolen one is a dead man's, and the prompt says what it pushes out
 - [ ] Nhường Tên: at his last letter the boss begs for a name, and you can give him your master's
 
 ## Rounds
+
+### 17 (2026-12-24): he opens his eyes
+
+- **Feature.** The moment the master forgets you is on screen. The world stands still, the picture is his face with
+  the memory burning beside him: his lamp goes out, his eyes open, and only then he asks who you are. They had
+  been shut in every picture, because he does not need to look at somebody he knows. Nothing explains it.
+- **Dialogue.** The words on a card fade with it. "Một ngàn ngọn đèn, và ai đó nắm tay ta." becomes "Nhiều đèn lắm...",
+  then "Tay ta còn ấm, không biết vì sao." The purge dialog shows what the others will still say. A bond taken
+  back speaks in the master's words. A soldier's move carries the sentence he can no longer say when he dies, and
+  one ending line if you bring it down the mountain. The prompt names the memory that a theft pushes out.
+- **GLSL.** A faded card has patches where its ink has sunk into the paper. A cracked one is broken along straight
+  lines into pieces that no longer fit, text and picture alike, before the fire reaches it.
+- **Graphics.** The ink memories: a sword in the hands that learn it, the child at the hand that waits for him, no
+  more red blotches on skin. The boss's core goes out with his body instead of hanging in the air as a black egg.
+  In nearly square windows the last page keeps its sword, its lamp and the master.
+- **Review of rounds 15 and 16.** Both are complete: 17 findings of round 16, all confirmed by a second reader, all
+  fixed, and the open rest of round 15. The worst: with the hostile master beside him the reading boss could
+  hardly be cut off (21 % against 79 %), because both lessons flew at the master. The boss also got back 100
+  strength after losing five. A question of the master's closed by a second tap of `E` was gone for the run.
+- **Checks.** 170 unit tests, 124 WebGL checks. Four checks of round 16 stayed green without their feature and now
+  measure the result: the voice at the loudspeaker, the letters, the light of the lamp, the erosion of the ronin.
+  Nobody has judged the sound by ear yet.
 
 ### 16 (2026-12-24): look at what you burn
 

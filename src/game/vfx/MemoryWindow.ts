@@ -63,14 +63,14 @@ const MEMORIES: Record<string, Memory> = {
       { who: "ronin", at: [0.62, 0, 0.05], yaw: -1.35, size: 0.52, pose: { ...KNEEL, torso: [2, 0, 0], head: [-26, 0, 0], arm_upper_L: [-20, 0, 6] } },
     ],
   },
-  // Both hands out to receive the sword.
+  // He swears on the sword he has just been given: upright, never towards the giver.
   "loi-the": {
     fit: 0.84,
     figures: [
       { who: "master", at: [-0.55, 0, 0], yaw: 1.4, size: 1, pose: { torso: [8, 0, 0], head: [12, 0, 0], arm_upper_L: [-70, -6, 0], arm_lower_L: [-10, 0, 0] } },
       {
         who: "ronin", at: [0.6, 0, 0], yaw: -1.5, size: 0.68,
-        pose: { ...KNEEL, arm_upper_L: [-86, -10, 0], arm_lower_L: [-20, 0, 0], arm_upper_R: [-86, 10, 0], arm_lower_R: [-20, 0, 0], weapon_grip: [90, 0, 0], head: [22, 0, 0] },
+        pose: { ...KNEEL, arm_upper_L: [-86, -10, 0], arm_lower_L: [-20, 0, 0], arm_upper_R: [-86, 10, 0], arm_lower_R: [-20, 0, 0], weapon_grip: [0, 0, 0], head: [22, 0, 0] },
         sword: true,
       },
     ],
