@@ -207,7 +207,7 @@ export class CameraRig {
       const d = MathUtils.lerp(3.1, 2.1, k);
       this.wantAt.set(mentor.x + fx * d, 1.5 + 0.12 * k, mentor.z + fz * d);
       // Narrow windows push him less to the side, or his lamp goes out where nobody can see it.
-      const side = 0.31 * MathUtils.clamp(this.camera.aspect / 1.78, 0.65, 1) * d;
+      const side = 0.31 * MathUtils.clamp(this.camera.aspect / (16 / 9), 0.65, 1) * d;
       this.wantLook.set(mentor.x + fz * side, 1.62 + 0.12 * k, mentor.z - fx * side);
       return;
     }

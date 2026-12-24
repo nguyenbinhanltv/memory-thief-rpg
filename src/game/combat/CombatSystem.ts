@@ -629,10 +629,11 @@ export class CombatSystem {
       case "nhat_thiem": {
         const struck = new Set(this.enemies.filter((e) => inShape(origin, yaw, skill.shape, e.pos, e.def.radius)));
         sweep(4);
-        // The dash carries the edge: whoever only the end of it reaches is cut there.
+        // The dash carries the edge: whoever only the end of it reaches is cut there, unless a blow has stopped it.
         this.later.push({
           left: skill.active,
           run: () => {
+            if (player.state !== "skill") return;
             for (const e of [...this.enemies]) {
               if (!struck.has(e) && inShape(player.pos, yaw, skill.shape, e.pos, e.def.radius)) this.damageEnemy(e, damage, 4, true);
             }

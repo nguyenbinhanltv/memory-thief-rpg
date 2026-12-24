@@ -208,7 +208,7 @@ void main() {
   // What had already been forgotten: the ink has sunk back into the paper, patch by patch.
   float sunk = uFill * smoothstep(0.47, 0.73, ink_fbm(q * 3.4 + uSeed * 1.7));
   // The sentence has already lost its words. What is left of it can be read.
-  sunk *= 1.0 - 0.6 * smoothstep(0.12, 0.15, vUv.y) * (1.0 - smoothstep(0.30, 0.33, vUv.y));
+  sunk *= 1.0 - 0.7 * smoothstep(0.12, 0.15, vUv.y) * (1.0 - smoothstep(0.30, 0.33, vUv.y));
   face.rgb = mix(face.rgb, max(face.rgb, vec3(0.871, 0.823, 0.737)), sunk * 0.78);
   float fray = (ink_noise(q * vec2(52.0, 38.0) + uSeed) - 0.5) * 0.045;
   float front = ink_fbm(q * 4.0 + uSeed) * 0.75 + (vUv.y * 0.75 + vUv.x * 0.25) * 0.72 + fray;

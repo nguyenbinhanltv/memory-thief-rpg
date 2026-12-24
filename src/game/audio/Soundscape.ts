@@ -81,7 +81,7 @@ export class Soundscape {
   private halted = false;
   private voices!: GainNode;
   /** Lines being spoken or waiting for their turn, so that the next one can cut every one of them short. */
-  private lines: { bus: GainNode; until: number }[] = [];
+  private lines: { bus: GainNode; until: number; pitch: number }[] = [];
   private hushed = false;
   private level: number;
   private silent: boolean;
@@ -142,11 +142,15 @@ export class Soundscape {
     this.sound(id, SKILL_SOUNDS[id]);
   }
 
-  /** Stops every line `wait` seconds from now: its box has closed, or somebody else has the floor. */
-  silence(wait = 0): void {
+  /**
+   * Stops every line `wait` seconds from now: its box has closed, or somebody else has the floor. With a `pitch`
+   * only the lines of whoever speaks there.
+   */
+  silence(wait = 0, pitch?: number): void {
     const now = this.ctx?.currentTime ?? 0;
     this.lines = this.lines.filter((line) => line.until > now);
     for (const line of this.lines) {
+      if (pitch !== undefined && line.pitch !== pitch) continue;
       line.bus.gain.setTargetAtTime(0, now + wait, 0.02);
       line.until = Math.min(line.until, now + wait);
     }
@@ -159,8 +163,8 @@ export class Soundscape {
   say(text: string, throat: Throat, longest = Infinity, wait = 0): void {
     const { ctx } = this;
     const said = syllables(text, throat.pace);
-    // Whoever has nothing left to say does not take the floor.
-    if (!said.length) return;
+    // Whoever has nothing left to say breaks off his own sentence, and nobody else's.
+    if (!said.length) return this.silence(0, throat.pitch);
     // Muted or not, whoever spoke before has lost it.
     this.silence(wait);
     if (!ctx || this.silent) return;
@@ -169,7 +173,7 @@ export class Soundscape {
     bus.connect(this.voices);
     const pace = throat.pace * Math.min(1, longest / length);
     const at = ctx.currentTime + wait + 0.03;
-    this.lines.push({ bus, until: at + speak({ ctx, out: bus, at }, text, { ...throat, pace }) });
+    this.lines.push({ bus, pitch: throat.pitch, until: at + speak({ ctx, out: bus, at }, text, { ...throat, pace }) });
   }
 
   /** Once per frame, in real time. */

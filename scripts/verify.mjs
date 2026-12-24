@@ -842,9 +842,12 @@ try {
       first.camera === "witness" && first.npc.line === null && first.face.eyes === 0 && first.face.lamp !== second.face.lamp && inside(first.face) && second.npc.line === "turn-stranger-name" && asked.endsWith("Ngươi là ai?") && second.face.eyes === 1 && inside(second.face) && still,
       `${first.npc.line} ${first.face.eyes} -> ${second.npc.line} ${second.face.eyes}, still ${still}`,
     );
-    await page.keyboard.up("KeyF");
     await step(90);
     const gone = await state();
+    // Only a new press of F brings the prices back over his question.
+    const kept = await page.locator("#spoken").innerText().catch(() => "");
+    check(`his question outlasts the scene after ${how}`, kept.endsWith("Ngươi là ai?"), kept);
+    await page.keyboard.up("KeyF");
     check(`and the world goes on after ${how}`, gone.camera === "follow" && gone.timeScale === 1 && gone.last.ronin && gone.tick > second.tick && gone.npc.allegiance === "Stranger");
   }
   // His eyes are what the scene is about: in no window may his own words cover them.
@@ -891,7 +894,7 @@ try {
   const then = await state();
   check(
     "whoever dies of a burning name is heard first, and then the master forgets",
-    mourning.camera === "follow" && mourning.npc.allegiance === "Stranger" && lastWords && then.camera === "witness" && then.npc.line === "turn-stranger-name" && then.face.eyes === 1,
+    mourning.camera === "follow" && mourning.npc.allegiance === "Stranger" && lastWords && then.camera === "witness" && then.npc.line === "turn-stranger-name" && then.face.eyes === 1 && then.charred !== null && then.words.startsWith("Vô Trần"),
     `${mourning.camera} ${mourning.npc.allegiance}, words ${lastWords} -> ${then.camera} ${then.npc.line}`,
   );
   await step(90);
@@ -958,6 +961,18 @@ try {
   await page.locator('dialog.purge input[value="den-long"]').check({ force: true });
   const faded = await page.locator("dialog.purge blockquote").innerText();
   const saidByFire = [];
+  await page.waitForTimeout(1700);
+  await run(() => window.__MEMORY_THIEF__.confirmPurge("ten-su-phu"));
+  await step(170);
+  await page.waitForTimeout(60);
+  const relit = await run(() => document.getAnimations().filter((a) => a.animationName === "burn" && a.playState === "running").map((a) => a.effect.target.closest(".card")?.dataset.card));
+  check("a memory burned long ago does not burn again when the deck comes back", !relit.includes("ho-soi-trang"), relit.join(", "));
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.lethal();
+    m.step(60);
+  });
+  await page.locator("dialog.purge").waitFor();
   await run(() => window.__MEMORY_THIEF__.confirmPurge("den-long"));
   await step(20);
   saidByFire.push((await state()).words);

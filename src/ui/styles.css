@@ -168,10 +168,11 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 }
 
 /* He is forgetting. Only his words stay. */
-.hud[data-witness] > :not(.lower) { visibility: hidden; }
-/* The deck gives its room back too, or the box would float over his eyes in a low window. */
-.hud[data-witness] .lower > :not(.dialogue) { display: none; }
-.hud[inert] .toast { animation-play-state: paused !important; }
+.hud[data-witness] > :not(.lower), .hud[data-witness] .lower > :not(.dialogue) { visibility: hidden; }
+/* The deck gives its room back, or the box would float over his eyes in a low window. `display: none` would light
+   every burned card again when it comes back. */
+.hud[data-witness] .lower > :not(.dialogue) { position: absolute; }
+.hud[inert] .toast, .hud[data-witness] .toast { animation-play-state: paused !important; }
 .toast[data-below] { top: 162px; }
 .toast[data-voice] { color: var(--paper-2); font: 600 19px/1.4 var(--text); text-wrap: balance; animation-duration: 4.2s; }
 .toast[data-voice="boss"] { color: #c9c1ff; }

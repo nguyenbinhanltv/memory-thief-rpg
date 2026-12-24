@@ -1398,7 +1398,7 @@ describe("Reading his own name", () => {
         const { combat, enemy } = run;
         for (let k = 0; k < i; k++) combat.update(FIXED_STEP, still);
         const { pos } = combat.player;
-        combat.spawn("mentor", { x: pos.x + 2.4, z: pos.z });
+        combat.spawn("mentor", { x: pos.x + 2.4, z: pos.z }).state = "approach";
         combat.events.on("recite", ({ how }) => how === "broken" && (cut += 1));
         enemy.hit(RECITE.after, 0, 0);
         until(run, () => enemy.state === "recite" || enemy.state === "approach", 3);
@@ -1410,6 +1410,20 @@ describe("Reading his own name", () => {
       }
       expect(cut, `slot ${slot}`).toBe(20);
     }
+  });
+
+  it("is out of reach for a dash that a blow has stopped", () => {
+    const run = duel("boss");
+    const { combat, enemy } = run;
+    enemy.hit(RECITE.after, 0, 0);
+    until(run, () => enemy.state === "recite", 3);
+    combat.useSlot(0);
+    let cast = false;
+    combat.events.on("skill", () => (cast = true));
+    until(run, () => cast, 1);
+    combat.player.kneel();
+    for (let t = 0; t < 0.4; t += FIXED_STEP) combat.update(FIXED_STEP, still);
+    expect(enemy.state).toBe("recite");
   });
 
   it("is not saved by having melted away in front of a crescent", () => {

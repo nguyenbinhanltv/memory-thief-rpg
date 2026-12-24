@@ -106,6 +106,9 @@ export class Game {
   private forgetting: number | null = null;
   /** He has forgotten in the silence over the dead boss. The picture of it comes with his question. */
   private late = false;
+  /** The card belongs to that picture. */
+  private lateCard: MemoryCard | null = null;
+  private heldOver = false;
   /** What he will say when he has looked. */
   private unsaid: SpokenLine | null = null;
   private readonly cleared: EnemyView[] = [];
@@ -313,7 +316,8 @@ export class Game {
     // Every run is dealt differently. Tests hold the clock, and get the same run each time.
     this.random = createRandom(this.loop.manual ? this.seed : this.seed + 7919 * this.runs++);
     this.endWitness();
-    this.late = false;
+    this.late = this.heldOver = false;
+    this.lateCard = null;
     this.memory.reset();
     this.npc.reset();
     for (const view of this.enemyViews.values()) view.dispose();
@@ -600,7 +604,8 @@ export class Game {
     this.rig.turn(this.input.turning * realDt * 1.9);
     // `F` can go down or stay down across a talk, a pause or a fall. Never burn without showing the price. Here and
     // not in a tick: slow motion runs only five of those a second.
-    const arming = this.input.burning && this.forgetting === null && !this.npc.inConversation && this.ui.get().phase === "playing";
+    if (!this.input.burning) this.heldOver = false;
+    const arming = this.input.burning && !this.heldOver && this.forgetting === null && !this.npc.inConversation && this.ui.get().phase === "playing";
     if (arming !== (this.ui.get().arming !== null)) this.arm(arming);
     const { vfx } = this;
     const { player } = this.combat;
@@ -629,7 +634,7 @@ export class Game {
       const at = this.encounter.mentorAt;
       const look = together && this.npc.state.hollow ? { x: at.x, z: at.z - 5 } : player.pos;
       if (this.forgetting === null) this.mentor.update(at, goal, look, simDt, realDt, this.npc.inConversation);
-      else this.watchHimForget(realDt);
+      else this.watchHimForget(realDt, alpha);
     }
     const foe = this.encounter.mentorFoe;
     const fighter = foe && this.enemyViews.get(foe);
@@ -738,7 +743,7 @@ export class Game {
   }
 
   /** Runs on real time. Returns while nothing else may move. */
-  private watchHimForget(realDt: number): void {
+  private watchHimForget(realDt: number, alpha: number): void {
     if (this.forgetting === null) return;
     const before = this.forgetting;
     const now = (this.forgetting += realDt);
@@ -751,30 +756,27 @@ export class Game {
     }
     this.mentor.forget(mentorAt, this.combat.player.pos, now, realDt);
     if (now < WITNESS.end) return;
-    this.endWitness();
+    this.endWitness(alpha);
     this.vfx.ring(this.scratch.set(mentorAt.x, 0, mentorAt.z), 3, "moon", 0.9);
     this.rig.update(0, 0, this.cameraSubject(), true);
   }
 
-  private endWitness(): void {
+  private endWitness(alpha = 1): void {
     if (this.forgetting === null) return;
+    // `F` that was down all the while does not cover his question with prices. It has to be pressed again.
+    this.heldOver = this.input.burning;
     this.forgetting = null;
     this.vfx.group.visible = true;
     this.ronin.aside = false;
     // The picture cuts back in this very frame, and he has to be in it.
-    this.ronin.update(this.combat.player, 0, 0, 1, this.combat.swallowed.length);
+    this.ronin.update(this.combat.player, 0, 0, alpha, this.combat.swallowed.length);
     for (const view of this.cleared.splice(0)) view.root.visible = true;
     this.loop.timeScale = this.purgeIn > 0 ? FALLING : 1;
     this.rig.mode = "follow";
     this.ui.set({ witness: false });
-    // What the picture left out comes back with its whole time: the boss's words, and a window that is still open.
-    const { voice } = this.ui.get();
-    if (voice) {
-      this.voiceLeft = VOICE_TIME;
-      this.ui.set({ voice: { ...voice, key: ++this.key } });
-    }
+    // A window that is still open gets its prompt back.
     const open = this.combat.extractState;
-    if (open) this.ui.set({ extract: { key: ++this.key, ...this.offer(open.enemy) } });
+    if (open?.enemy.alive) this.ui.set({ extract: { key: ++this.key, ...this.offer(open.enemy) } });
   }
 
   private subject() {
@@ -846,7 +848,9 @@ export class Game {
       this.ronin.setOath(memory.bondStrength("oath"));
       const { life, hold } = willing && this.forgetting === null ? BLAZE : BURN;
       // As it was a moment ago: the card in the fire still says what was known.
-      vfx.burnCard({ ...card, decay: previous }, life, hold);
+      const burning = { ...card, decay: previous };
+      if (this.late && card.domain === "Bond") this.lateCard = burning;
+      else vfx.burnCard(burning, life, hold);
       vfx.spray(this.chest, 36, card.domain === "Bond" ? "lamp" : "ink", 3.4);
       vfx.ring(this.chest, 6.5, card.domain === "World" ? "dusk" : "moon", 1);
       if (!combat.blades().includes(combat.player.blade.id)) combat.player.blade = BLADES.katana;
@@ -868,8 +872,10 @@ export class Game {
         this.late = false;
         if (line.id.startsWith("turn-stranger")) {
           this.witness();
+          if (this.lateCard) vfx.burnCard(this.lateCard, BURN.life, BURN.hold);
           this.sound.play("turned", WITNESS.dark);
         } else this.mentor.setAllegiance(npc.state.allegiance, npc.state.hollow);
+        this.lateCard = null;
       }
       if (line.mode === "talk") this.talked = true;
       ui.set({ objective: this.objective() });
