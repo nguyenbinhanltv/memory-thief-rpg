@@ -67,33 +67,33 @@ export type CardSeed = Omit<MemoryCard, "decay" | "pinned" | "origin">;
 export const STARTING_ACTIVE: readonly (CardSeed | null)[] = [
   {
     id: "nhat-thiem",
-    name: "Flash Cut",
+    name: "Nhất Thiểm",
     domain: "Combat",
     skill: "nhat_thiem",
-    text: "The first cut I ever learned, one morning in the snow.",
+    text: "Đường kiếm đầu tiên ta học được, vào một sáng tuyết rơi.",
   },
   {
     id: "nguyet-luan",
-    name: "Crescent Moon",
+    name: "Nguyệt Luân",
     domain: "Combat",
     skill: "nguyet_luan",
-    text: "The moon, broken in two on my blade.",
+    text: "Vầng trăng vỡ làm đôi trên lưỡi kiếm.",
   },
   {
     id: "hoang-hon",
-    name: "Mountain Dusk",
+    name: "Hoàng Hôn Thanh Vân",
     domain: "World",
     layer: "twilight",
     skill: "ta_duong",
-    text: "The colour of the sky on the day I left the mountain.",
+    text: "Màu trời trên đỉnh Thanh Vân, ngày ta rời núi.",
   },
   {
     id: "ten-su-phu",
-    name: "Master's Name",
+    name: "Tên Sư Phụ",
     domain: "Bond",
     bond: "name",
     skill: "goi_ten",
-    text: "Evenfall. He found me among the graves and took me home.",
+    text: "Vô Trần. Người nhặt ta về từ bãi tha ma.",
   },
   null,
 ];
@@ -101,24 +101,24 @@ export const STARTING_ACTIVE: readonly (CardSeed | null)[] = [
 export const STARTING_PASSIVE: readonly (CardSeed | null)[] = [
   {
     id: "ho-soi-trang",
-    name: "Moonlit Pond",
+    name: "Hồ Soi Trăng",
     domain: "World",
     layer: "reflection",
-    text: "The water that used to give me back my face.",
+    text: "Mặt nước từng trả lại khuôn mặt ta.",
   },
   {
     id: "den-long",
-    name: "Lantern Night",
+    name: "Đêm Hội Đèn Lồng",
     domain: "World",
     layer: "lantern",
-    text: "A thousand lights, and someone holding my hand.",
+    text: "Một ngàn ngọn đèn, và ai đó nắm tay ta.",
   },
   {
     id: "loi-the",
-    name: "Sword Oath",
+    name: "Lời Thề Tông Môn",
     domain: "Bond",
     bond: "oath",
-    text: "This sword will never strike the man who gave it to me.",
+    text: "Kiếm này không chém người đã trao nó cho ta.",
   },
 ];
 
@@ -238,9 +238,9 @@ export class MemoryEngine {
     const burned = this.find(id)!;
     const weakened = this.cards().filter((c) => weakenedIds.has(c.id));
     this.write(log, "purged", burned, `${DECAY_LABEL[previous]} → ${DECAY_LABEL.Voided}`);
-    for (const c of weakened) this.write(log, "decayed", c, `Weakened when “${burned.name}” burned`);
+    for (const c of weakened) this.write(log, "decayed", c, `Phai theo “${burned.name}”`);
     // An anchor holds through exactly one purge.
-    for (const c of this.cards()) if (c.pinned) this.write(log, "released", c, "The anchor held once, then broke");
+    for (const c of this.cards()) if (c.pinned) this.write(log, "released", c, "Neo đã giữ được một lần rồi tan");
     this.map((c) => (c.pinned ? { ...c, pinned: false } : c));
     this.set({ log, purgePending: false, purges: this.current.purges + 1 });
     const event: PurgeEvent = {
@@ -271,7 +271,7 @@ export class MemoryEngine {
     const replaced = active[slot];
     const card: MemoryCard = { ...seed, decay: "Intact", pinned: false, origin: "stolen" };
     const log = [...this.current.log];
-    this.write(log, "stolen", card, replaced ? `Took the place of “${replaced.name}”` : `Went into slot ${slot + 1}`);
+    this.write(log, "stolen", card, replaced ? `Thay cho “${replaced.name}”` : `Vào ô ${slot + 1}`);
     this.set({ active: active.map((c, i) => (i === slot ? card : c)), log });
     this.events.emit("steal", { card, slot, replaced });
     return { slot, replaced };
@@ -284,7 +284,7 @@ export class MemoryEngine {
     if (!card.pinned && this.current.anchors < 1) return false;
     const pinned = !card.pinned;
     const log = [...this.current.log];
-    this.write(log, pinned ? "anchored" : "released", card, pinned ? "Protected from the next fire" : "The anchor was taken back");
+    this.write(log, pinned ? "anchored" : "released", card, pinned ? "Được giữ qua lần đốt kế tiếp" : "Gỡ neo");
     this.map((c) => (c.id === id ? { ...c, pinned } : c));
     this.set({ anchors: this.current.anchors + (pinned ? -1 : 1), log });
     this.events.emit("pin", { card: this.find(id)!, pinned });
@@ -298,34 +298,34 @@ export class MemoryEngine {
 
   exportMarkdown(extra: string[] = []): string {
     const icon: Record<LogKind, string> = {
-      stolen: "Stolen",
-      purged: "Burned",
-      decayed: "Weakened",
-      anchored: "Anchored",
-      released: "Released",
+      stolen: "Đoạt",
+      purged: "Đốt",
+      decayed: "Phai",
+      anchored: "Neo",
+      released: "Gỡ",
     };
     const row = (card: MemoryCard | null, i: number) =>
       card
-        ? `| ${i + 1} | ${card.name} | ${DOMAIN_LABEL[card.domain]} | ${DECAY_LABEL[card.decay]}${card.pinned ? " (anchored)" : ""} |`
-        : `| ${i + 1} | (empty) | | |`;
+        ? `| ${i + 1} | ${card.name} | ${DOMAIN_LABEL[card.domain]} | ${DECAY_LABEL[card.decay]}${card.pinned ? " (neo)" : ""} |`
+        : `| ${i + 1} | (trống) | | |`;
     return [
-      "# Memory Thief: Memory Log",
+      "# Kẻ Đánh Cắp Ký Ức: Sổ Ký Ức",
       "",
       ...extra,
       ...(extra.length ? [""] : []),
-      "## Memories",
+      "## Bộ ký ức",
       "",
-      "| Slot | Memory | Kind | State |",
+      "| Ô | Ký ức | Loại | Trạng thái |",
       "| --- | --- | --- | --- |",
       ...[...this.current.active, ...this.current.passive].map(row),
       "",
-      "## What happened",
+      "## Dòng ghi chép",
       "",
       ...(this.current.log.length
         ? this.current.log.map(
             (e) => `- \`${formatTime(e.time)}\` **${icon[e.kind]}** ${e.cardName} (${DOMAIN_LABEL[e.domain]}): ${e.note}`,
           )
-        : ["Nothing lost, nothing taken."]),
+        : ["Chưa mất gì, cũng chưa lấy gì."]),
       "",
     ].join("\n");
   }

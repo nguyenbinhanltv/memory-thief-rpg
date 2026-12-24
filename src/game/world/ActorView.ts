@@ -42,7 +42,7 @@ class Actor {
 
   socket(name: string): Object3D {
     const node = this.root.getObjectByName(name);
-    if (!node) throw new Error(`The model has no socket "${name}".`);
+    if (!node) throw new Error(`Thiếu socket ${name}`);
     return node;
   }
 

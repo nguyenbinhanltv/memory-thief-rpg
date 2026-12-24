@@ -13,7 +13,7 @@ from mathutils import Vector
 args = sys.argv[sys.argv.index("--") + 1:]
 out = os.path.abspath(args[0])
 here = os.path.dirname(os.path.abspath(__file__))
-assets = os.path.normpath(os.path.join(here, "..", "..", "src", "models"))
+assets = os.path.normpath(os.path.join(here, "..", "..", "public", "assets"))
 names = args[1].split(",") if len(args) > 1 else [f[:-4] for f in sorted(os.listdir(assets)) if f.endswith(".glb")]
 os.makedirs(out, exist_ok=True)
 

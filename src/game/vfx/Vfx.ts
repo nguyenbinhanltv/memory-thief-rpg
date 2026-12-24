@@ -478,14 +478,13 @@ export class Vfx {
       c.arc(w / 2, 262, 112, a, a + 0.09);
       c.stroke();
     }
+    c.fillStyle = "#A8382B";
+    c.fillRect(w - 104, h - 116, 54, 54);
+    c.fillStyle = "#F0EADF";
+    c.font = '700 20px "Phudu", serif';
     c.textAlign = "center";
     c.textBaseline = "middle";
-    c.font = '700 24px "Phudu", serif';
-    const stamp = c.measureText(DOMAIN_LABEL[card.domain]).width + 32;
-    c.fillStyle = "#A8382B";
-    c.fillRect(w - 50 - stamp, h - 98, stamp, 46);
-    c.fillStyle = "#F0EADF";
-    c.fillText(DOMAIN_LABEL[card.domain], w - 50 - stamp / 2, h - 74);
+    c.fillText(DOMAIN_LABEL[card.domain], w - 77, h - 88);
     c.fillStyle = "#262A29";
     let size = 52;
     do c.font = `700 ${size}px "Phudu", serif`;

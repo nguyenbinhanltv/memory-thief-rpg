@@ -19,17 +19,17 @@ export interface Vec2 {
   z: number;
 }
 
-export const DOMAIN_LABEL: Record<Domain, string> = { Combat: "Combat", World: "World", Bond: "Bond" };
+export const DOMAIN_LABEL: Record<Domain, string> = { Combat: "Chiến", World: "Thế", Bond: "Duyên" };
 
 export const DECAY_LABEL: Record<Decay, string> = {
-  Intact: "Intact",
-  Faded: "Faded",
-  Fractured: "Cracked",
-  Voided: "Burned",
+  Intact: "Nguyên vẹn",
+  Faded: "Phai",
+  Fractured: "Rạn vỡ",
+  Voided: "Đã đốt",
 };
 
 export const ALLEGIANCE_LABEL: Record<Allegiance, string> = {
-  Ally: "Ally",
-  Stranger: "Stranger",
-  Hostile: "Hostile",
+  Ally: "Đồng minh",
+  Stranger: "Người lạ",
+  Hostile: "Thù địch",
 };

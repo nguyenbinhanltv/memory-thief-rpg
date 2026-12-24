@@ -4,46 +4,26 @@ import { formatTime } from "../game/engine/MemoryEngine";
 import { ENDINGS } from "../game/narrative/endings";
 import type { RunSummary } from "../game/narrative/endings";
 import { DECAY_LABEL } from "../game/types";
-import { framed, leaveFrame } from "../game/frame";
 import type { UiState } from "../game/UiBridge";
 import { AllegianceBadge } from "./DialogueBox";
 import { Glyph } from "./Glyph";
 import { downloadLog } from "./MemoryLog";
 
-const KEYS: [string[], string][] = [
-  [["W", "A", "S", "D"], "Move"],
-  [["J"], "Strike (or left mouse)"],
-  [["K"], "Parry (or right mouse)"],
-  [["E"], "Steal a move after a parry. Talk"],
-  [["Space"], "Dodge"],
-  [["1", "5"], "Use a skill memory"],
-  [["Q"], "Change blade"],
-  [["←", "→"], "Turn the camera (or middle mouse)"],
+const CONTROLS: [string[], string][] = [
+  [["W", "A", "S", "D"], "Di chuyển"],
+  [["J"], "Chém (hoặc chuột trái)"],
+  [["K"], "Đỡ đòn (hoặc chuột phải)"],
+  [["E"], "Đoạt đòn sau khi đỡ, nói chuyện"],
+  [["Space"], "Lướt né"],
+  [["1", "5"], "Dùng ký ức đang mang"],
+  [["Q"], "Đổi kiếm"],
+  [["←", "→"], "Xoay góc nhìn (hoặc kéo chuột giữa)"],
 ];
 
-const THUMBS: [string, string][] = [
-  ["Left side", "Drag to walk"],
-  ["Right side", "Drag to look, pinch to zoom"],
-  ["Buttons", "Strike, parry, dodge. Parry, then steal the move"],
-  ["Memories", "Tap one to use its skill"],
-];
-
-function Controls({ touch }: { touch: boolean }) {
-  if (touch) {
-    return (
-      <dl className="controls">
-        {THUMBS.map(([where, label]) => (
-          <div key={where}>
-            <dt>{where}</dt>
-            <dd>{label}</dd>
-          </div>
-        ))}
-      </dl>
-    );
-  }
+function Controls() {
   return (
     <dl className="controls">
-      {KEYS.map(([keys, label]) => (
+      {CONTROLS.map(([keys, label]) => (
         <div key={label}>
           <dt>
             {keys.map((key, i) => (
@@ -60,81 +40,52 @@ function Controls({ touch }: { touch: boolean }) {
   );
 }
 
-export function Problem({ text }: { text: string }) {
-  return (
-    <div className="screen loading">
-      <h1>The courtyard did not open</h1>
-      <p>{text}</p>
-      <button type="button" className="primary" onClick={() => location.reload()}>
-        Try again
-      </button>
-    </div>
-  );
-}
-
 export function LoadingScreen({ state }: { state: UiState }) {
-  if (state.phase === "error") return <Problem text={state.error ?? ""} />;
   return (
     <div className="screen loading">
-      <p role="status">Grinding ink... {Math.round(state.progress * 100)}%</p>
+      {state.phase === "error" ? (
+        <>
+          <h1>Không mở được sân đấu</h1>
+          <p>{state.error}</p>
+          <button type="button" className="primary" onClick={() => location.reload()}>
+            Tải lại
+          </button>
+        </>
+      ) : (
+        <p role="status">Đang mài mực... {Math.round(state.progress * 100)}%</p>
+      )}
     </div>
   );
 }
 
-export function RotateScreen() {
-  return (
-    <div className="screen loading rotate">
-      <svg viewBox="0 0 64 64" aria-hidden="true">
-        <rect x="21" y="8" width="22" height="40" rx="4" />
-        <path d="M50 30c4 12-4 24-18 26M37 51l-6 5 6 5" />
-      </svg>
-      <h1>Turn your phone sideways</h1>
-      <p>Memory Thief needs both of your thumbs.</p>
-    </div>
-  );
-}
-
-export function TitleScreen({ game, touch }: { game: Game; touch: boolean }) {
+export function TitleScreen({ game }: { game: Game }) {
   return (
     <div className="screen title">
       <h1>
-        <span>Memory</span> <span>Thief</span>
+        <span>Kẻ Đánh Cắp</span>
+        <span>Ký Ức</span>
       </h1>
-      <p className="lede">
-        You have no health bar. When a blow would kill you, you burn one of your memories to live. What you burn is gone: a skill, a
-        colour, a friend.
-      </p>
+      <p className="lede">Ngươi không có máu để đổ. Mỗi lần gục xuống, hãy đốt một ký ức để đứng dậy, rồi xem ai còn nhận ra mình.</p>
       <button type="button" className="primary" autoFocus onClick={() => game.start()}>
-        Play
+        Bước vào sân
       </button>
-      <Controls touch={touch} />
-      <p className="small">
-        <a href="./licenses.txt" target="_blank" rel="noopener">
-          Third-party licences
-        </a>
-        {framed && !touch && <span>Esc leaves the game</span>}
-      </p>
+      <Controls />
     </div>
   );
 }
 
-export function PauseMenu({ game, touch }: { game: Game; touch: boolean }) {
+export function PauseMenu({ game }: { game: Game }) {
   return (
     <div className="screen pause" role="dialog" aria-modal="true" aria-labelledby="pause-title">
-      <h1 id="pause-title">Paused</h1>
-      <Controls touch={touch} />
+      <h1 id="pause-title">Tạm dừng</h1>
+      <Controls />
       <div className="actions">
         <button type="button" className="primary" autoFocus onClick={() => game.setPaused(false)}>
-          Continue
+          Tiếp tục
         </button>
         <button type="button" onClick={() => game.restart()}>
-          Start over
+          Chơi lại từ đầu
         </button>
-        {framed && (
-          <button type="button" onClick={leaveFrame}>
-            Leave the game {!touch && <kbd>Esc</kbd>}
-          </button>
-        )}
       </div>
     </div>
   );
@@ -149,7 +100,7 @@ export function EndingScreen({ game, state, summary }: { game: Game; state: UiSt
       <h1>{ending.title}</h1>
       <p className="subtitle">
         {ending.subtitle}
-        {summary.survived ? "" : " You fell with nothing left to burn."}
+        {summary.survived ? "" : ". Ngươi gục xuống khi không còn gì để đốt."}
       </p>
       <p className="lede">{ending.text}</p>
       <ul className="remains">
@@ -162,12 +113,12 @@ export function EndingScreen({ game, state, summary }: { game: Game; state: UiSt
         ))}
       </ul>
       <p className="facts">
-        Time {formatTime(summary.time)}. Memories burned: {state.memory.purges}. {state.speaker}: <AllegianceBadge value={summary.mentor} />
-        {summary.mentorDefeated ? ", fallen" : ""}
+        Thời gian {formatTime(summary.time)}, đốt {state.memory.purges} lần. {state.speaker}: <AllegianceBadge value={summary.mentor} />
+        {summary.mentorDefeated ? " đã ngã xuống" : ""}
       </p>
       <div className="actions">
         <button type="button" className="primary" autoFocus onClick={() => game.restart()}>
-          Play again
+          Chơi lại
         </button>
         <button
           type="button"
@@ -176,7 +127,7 @@ export function EndingScreen({ game, state, summary }: { game: Game; state: UiSt
             setSaved(true);
           }}
         >
-          {saved ? "Memory log saved" : "Save the memory log"}
+          {saved ? "Đã tải sổ ký ức" : "Tải sổ ký ức"}
         </button>
       </div>
     </div>

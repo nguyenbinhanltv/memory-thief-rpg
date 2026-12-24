@@ -15,26 +15,26 @@ export interface Ending {
 export const ENDINGS: Record<EndingId, Ending> = {
   remembered: {
     id: "remembered",
-    title: "Remembered Self",
-    subtitle: "You kept both bonds.",
-    text: "You forgot a few sword cuts and a few evenings. But you know who waits for you at the foot of the mountain, and when he calls your name, you answer.",
+    title: "Còn Nhớ Mình",
+    subtitle: "Remembered Self",
+    text: "Ngươi quên vài đường kiếm, quên vài buổi chiều. Nhưng ngươi còn biết ai đợi mình ở chân núi, và ngươi thưa khi người ấy gọi tên.",
   },
   "no-self": {
     id: "no-self",
-    title: "No Self",
-    subtitle: "You burned the whole world, and everyone in it.",
-    text: "No sky, no water, no lantern. No one to call, no one to answer. All that is left on the white page is a sword, and it is hungry.",
+    title: "Vô Ngã",
+    subtitle: "No-Self",
+    text: "Không trời, không nước, không đèn. Không ai để gọi, không ai để thưa. Trên trang giấy trắng chỉ còn một thanh kiếm, và nó thấy đói.",
   },
   fragment: {
     id: "fragment",
-    title: "Fragmented Self",
-    subtitle: "You broke a bond to stay alive.",
-    text: "You remember that you have forgotten something. All the way down the mountain, a name sits on the tip of your tongue.",
+    title: "Kẻ Mảnh Vỡ",
+    subtitle: "Fragmented Self",
+    text: "Ngươi còn nhớ là mình đã quên. Có một cái tên nằm ngay đầu lưỡi, suốt đường xuống núi.",
   },
 };
 
 /**
- * Both Bond memories kept: Remembered Self. Every World and Bond memory burned: No Self.
+ * Both Bond memories kept: Remembered Self. Every World and Bond memory burned: No-Self.
  * Anything between is a third, partial ending, because the rules allow burning only some of them.
  */
 export function decideEnding(memory: MemoryEngine): EndingId {
@@ -56,10 +56,10 @@ export function exportRun(memory: MemoryEngine, run: RunSummary | null): string 
   if (!run) return memory.exportMarkdown();
   const ending = ENDINGS[run.ending];
   return memory.exportMarkdown([
-    `**Ending:** ${ending.title}. ${ending.subtitle}${run.survived ? "" : " You fell with nothing left to burn."}`,
+    `**Kết cục:** ${ending.title} (${ending.subtitle})${run.survived ? "" : ", gục ngã khi không còn gì để đốt"}`,
     "",
     `> ${ending.text}`,
     "",
-    `**Time:** ${formatTime(run.time)} · **Memories burned:** ${memory.state.purges} · **Your master:** ${ALLEGIANCE_LABEL[run.mentor]}${run.mentorDefeated ? ", fallen" : ""}`,
+    `**Thời gian:** ${formatTime(run.time)} · **Số lần đốt:** ${memory.state.purges} · **Sư phụ:** ${ALLEGIANCE_LABEL[run.mentor]}${run.mentorDefeated ? ", đã ngã xuống" : ""}`,
   ]);
 }

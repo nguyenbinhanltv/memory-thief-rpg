@@ -17,7 +17,7 @@ export interface AIContext {
   random: () => number;
   /** The director allows one new attack at a time. */
   mayAttack: boolean;
-  /** 1 = normal speed. The Long Dusk skill lowers it. */
+  /** 1 = normal speed. The Tà Dương skill lowers it. */
   pace: number;
 }
 

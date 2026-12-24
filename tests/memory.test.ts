@@ -26,7 +26,7 @@ describe("Memory Deck", () => {
     expect(memory.find("nhat-thiem")?.decay).toBe("Intact");
     expect(heard).toHaveBeenCalledOnce();
     expect(memory.state.log.map((e) => e.kind)).toEqual(["purged", "decayed", "decayed"]);
-    expect(memory.exportMarkdown()).toContain("`01:05` **Burned** Mountain Dusk");
+    expect(memory.exportMarkdown()).toContain("`01:05` **Đốt** Hoàng Hôn Thanh Vân");
   });
 
   it("decays Intact -> Faded -> Fractured but never burns a card by contagion", () => {
