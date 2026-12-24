@@ -27,4 +27,6 @@ export function worldLayers(memory: MemoryEngine): WorldLayers {
   };
 }
 
+/** Everything forgotten. */
+export const BLANK_WORLD: WorldLayers = { saturation: 0, lantern: 0, reflection: 0, ink: 1, sky: 1 };
 export const FULL_WORLD: WorldLayers = { saturation: 1, lantern: 1, reflection: 1, ink: 0, sky: 0 };

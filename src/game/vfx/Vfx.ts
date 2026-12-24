@@ -16,6 +16,8 @@ import {
 } from "three";
 import type { PerspectiveCamera, Scene } from "three";
 import type { EnemyAI } from "../combat/EnemyAI";
+import type { Projectile } from "../combat/CombatSystem";
+import { angleDelta } from "../combat/moves";
 import type { MoveDef } from "../combat/moves";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
 import type { MemoryCard } from "../engine/MemoryEngine";
@@ -149,6 +151,8 @@ export class Vfx {
     next: 0,
   };
   private readonly home = new Vector3();
+  /** How far the frame is between the last two ticks. */
+  private alpha = 1;
   private seed = 0;
 
   constructor(scene: Scene, camera: PerspectiveCamera, registry: DisposalRegistry) {
@@ -246,14 +250,16 @@ export class Vfx {
     effect.mesh.scale.set(radius, 1, radius);
   }
 
-  /** Flying crescent. The caller's position object is followed until it expires. */
-  crescent(pos: { x: number; z: number }, yaw: number, height: number, tone: Tone, life: number): void {
+  /** Flying crescent. The bolt is followed until it expires. */
+  crescent({ pos, prev, yaw, life }: Pick<Projectile, "pos" | "prev" | "yaw" | "life">, height: number, tone: Tone): void {
     const effect = this.take("ribbon", life, tone);
     effect.mesh.geometry = this.shapes.arc;
     effect.mesh.rotation.set(0, yaw, 0.32);
     effect.mesh.scale.set(1.5, 1.5, 1.25);
     effect.tick = (e, t) => {
-      e.mesh.position.set(pos.x - Math.sin(yaw) * 0.6, height, pos.z - Math.cos(yaw) * 0.6);
+      const x = MathUtils.lerp(prev.x, pos.x, this.alpha);
+      const z = MathUtils.lerp(prev.z, pos.z, this.alpha);
+      e.mesh.position.set(x - Math.sin(yaw) * 0.6, height, z - Math.cos(yaw) * 0.6);
       // Hold the stroke fully laid, then let it erode at the end of the flight.
       e.mesh.material.uniforms.uProgress.value = 0.3 + 0.7 * t ** 2.2;
     };
@@ -303,7 +309,8 @@ export class Vfx {
   }
 
   /** Calls back once per attack when the parry window is about to open. */
-  update(dt: number, home: Vector3, lead: number, onGlint: (enemy: EnemyAI, move: MoveDef) => void): void {
+  update(dt: number, alpha: number, home: Vector3, lead: number, onGlint: (enemy: EnemyAI, move: MoveDef) => void): void {
+    this.alpha = alpha;
     this.home.copy(home);
     for (let i = this.telegraphs.length - 1; i >= 0; i--) {
       const t = this.telegraphs[i]!;
@@ -311,8 +318,11 @@ export class Vfx {
       const live = enemy.alive && enemy.move === move && enemy.state === "windup";
       if (live) {
         const forward = move.shape.kind === "circle" ? (move.shape.forward ?? 0) : 0;
-        effect.mesh.position.set(enemy.pos.x + Math.sin(enemy.yaw) * forward, 0.045, enemy.pos.z + Math.cos(enemy.yaw) * forward);
-        effect.mesh.rotation.set(0, enemy.yaw, 0);
+        const yaw = enemy.prevYaw + angleDelta(enemy.prevYaw, enemy.yaw) * alpha;
+        const x = MathUtils.lerp(enemy.prev.x, enemy.pos.x, alpha);
+        const z = MathUtils.lerp(enemy.prev.z, enemy.pos.z, alpha);
+        effect.mesh.position.set(x + Math.sin(yaw) * forward, 0.045, z + Math.cos(yaw) * forward);
+        effect.mesh.rotation.set(0, yaw, 0);
         effect.mesh.material.uniforms.uFill.value = enemy.phase;
         // Dim lanterns: the mark comes late and faint. On paper only late, or it would be gone.
         const late = 0.4 * (1 - t.light);

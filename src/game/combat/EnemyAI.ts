@@ -44,6 +44,7 @@ export class EnemyAI {
   readonly pos: Vec2;
   readonly prev: Vec2;
   yaw = 0;
+  prevYaw = 0;
   hp: number;
   state: EnemyState = "spawn";
   /** Seconds in the current state. */
@@ -121,6 +122,7 @@ export class EnemyAI {
   update(dt: number, ctx: AIContext): void {
     this.prev.x = this.pos.x;
     this.prev.z = this.pos.z;
+    this.prevYaw = this.yaw;
     this.speedNow = 0;
     if (!this.alive) {
       this.time += dt;

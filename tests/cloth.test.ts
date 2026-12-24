@@ -34,4 +34,24 @@ describe("Cloth", () => {
       registry.disposeAll();
     }
   });
+
+  it("moves in every frame of a fast screen, hem included", () => {
+    const socket = new Object3D();
+    const cloth = new Cloth(socket, undefined as unknown as InkMaterial, options, new DisposalRegistry());
+    const body = new Vector3();
+    const hem = options.columns * options.rows - 3;
+    const last = new Vector3();
+    const now = new Vector3();
+    const steps: number[] = [];
+    for (let i = 0; i < 216; i++) {
+      body.x += 4.6 / 144;
+      socket.position.set(body.x, 1.45, -0.13);
+      cloth.update(1 / 144, body, 0);
+      now.fromBufferAttribute(cloth.mesh.geometry.getAttribute("position"), hem);
+      if (i > 72) steps.push(now.distanceTo(last));
+      last.copy(now);
+    }
+    expect(Math.min(...steps)).toBeGreaterThan(0.02);
+    expect(Math.max(...steps)).toBeLessThan(0.046);
+  });
 });

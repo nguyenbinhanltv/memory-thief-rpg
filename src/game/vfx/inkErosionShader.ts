@@ -237,8 +237,8 @@ void main() {
   vec3 off3 = q3 - ray * along3;
   off3.y *= 0.45;  // a standing figure, not a ball
   float veil = smoothstep(0.42, 0.92, length(off3));
-  // The paint is brighter than white, so even a trace of it still reads as the stroke.
-  body *= mix(mix(0.012, 1.0, veil), 1.0, step(len - 0.15, along3));
+  // The paint is brighter than white: even one percent of it would read as a film over his coat.
+  body *= mix(veil, 1.0, step(len - 0.15, along3));
 #endif
 
   body *= uOpacity;
@@ -317,7 +317,8 @@ export function createErosionMaterial(kind: ErosionKind, options: ErosionOptions
     depthWrite: options.onTop ?? false,
     depthFunc: options.onTop ? AlwaysDepth : LessEqualDepth,
     side: DoubleSide,
-    // The target's alpha counts how much of the scene is still uncovered. The grade keeps outlines off the paint.
+    // The alpha of the HDR target means "not painted over": opaque things write 1 and strokes eat it away.
+    // The grade reads it to keep outlines off the paint.
     blending: options.onTop ? NormalBlending : CustomBlending,
     blendSrc: SrcAlphaFactor,
     blendDst: OneMinusSrcAlphaFactor,

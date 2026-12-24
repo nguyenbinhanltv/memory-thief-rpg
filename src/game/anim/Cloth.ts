@@ -104,23 +104,25 @@ export class Cloth {
   }
 
   /**
-   * The solver moves in whole 1/60 s steps while the body is drawn between them. Shift each column
-   * so its pinned point sits exactly on the socket, fading to nothing at the free end.
+   * The solver moves in whole 1/60 s steps. Draw the cloth between the last two, like the body, and
+   * shift each column so its pinned point sits exactly on the socket, fading to nothing at the free end.
    */
   private settleOnSocket(out: Float32Array): void {
     const { columns, rows } = this.options;
-    const { now } = this;
+    const { now, old } = this;
+    const a = this.carry / STEP;
+    for (let i = 0; i < out.length; i++) out[i] = old[i]! + (now[i]! - old[i]!) * a;
     for (let k = 0; k < columns; k++) {
       this.rest(k, 0, pinned);
-      const dx = pinned.x - now[k * 3]!;
-      const dy = pinned.y - now[k * 3 + 1]!;
-      const dz = pinned.z - now[k * 3 + 2]!;
+      const dx = pinned.x - out[k * 3]!;
+      const dy = pinned.y - out[k * 3 + 1]!;
+      const dz = pinned.z - out[k * 3 + 2]!;
       for (let r = 0; r < rows; r++) {
         const i = (r * columns + k) * 3;
         const hold = 1 - r / (rows - 1);
-        out[i] = now[i]! + dx * hold;
-        out[i + 1] = now[i + 1]! + dy * hold;
-        out[i + 2] = now[i + 2]! + dz * hold;
+        out[i]! += dx * hold;
+        out[i + 1]! += dy * hold;
+        out[i + 2]! += dz * hold;
       }
     }
   }
@@ -148,9 +150,13 @@ export class Cloth {
     const { now, old } = this;
     const v = new Vector3();
     const gust = wind * (0.7 + 0.5 * Math.sin(this.time * 0.9) + 0.3 * Math.sin(this.time * 2.7));
+    // The pinned row is moved by the socket, not by the solver. It still has a place it came from.
+    for (let i = 0; i < columns * 3; i++) old[i] = now[i]!;
+    const accel = [0, GRAVITY, 0];
     for (let i = columns * 3; i < now.length; i += 3) {
       const flutter = Math.sin(this.time * 5 + now[i]! * 3 + now[i + 1]! * 4) * 0.5 * wind;
-      const accel = [gust * 0.9 + flutter, GRAVITY, gust * 0.35 + flutter * 0.6];
+      accel[0] = gust * 0.9 + flutter;
+      accel[2] = gust * 0.35 + flutter * 0.6;
       for (let a = 0; a < 3; a++) {
         const p = now[i + a]!;
         const next = p + (p - old[i + a]!) * 0.965 + accel[a]! * STEP * STEP;
