@@ -483,6 +483,43 @@ try {
   await shot("ending-no-self");
   check("burning every World and Bond memory ends in No-Self", empty.summary.ending === "no-self", `mentor ${empty.summary.mentor}, defeated ${empty.summary.mentorDefeated}`);
 
+  await page.reload();
+  await page.locator(".seen").waitFor();
+  check("the title remembers the endings already seen", (await page.locator(".seen li[data-seen]").count()) === 3, await page.locator(".seen h2").innerText());
+
+  // ---------------------------------------------------------------- the GPU goes away
+  await page.getByRole("button", { name: "Bước vào sân" }).click();
+  await page.waitForTimeout(300);
+  await run(() => {
+    const canvas = document.querySelector("canvas.stage");
+    window.__loss = canvas.getContext("webgl2").getExtension("WEBGL_lose_context");
+    window.__loss.loseContext();
+  });
+  await page.waitForTimeout(300);
+  check("a lost GPU pauses the fight", (await state()).phase === "paused");
+  await run(() => window.__loss.restoreContext());
+  await page.waitForTimeout(800);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
+  const returned = await shot("gpu-returned");
+  check("and the picture comes back", (await state()).phase === "playing" && returned.light > 0.2 && returned.saturation > 0.12, `light ${returned.light.toFixed(2)}`);
+
+  const blind = await page.context().browser().newPage();
+  await blind.addInitScript(() => {
+    const real = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+      return /webgl/.test(kind) ? null : real.call(this, kind, ...rest);
+    };
+  });
+  await blind.goto(page.url());
+  await blind.waitForTimeout(500);
+  check("without WebGL there is an explanation, not a blank page", (await blind.locator("[role=alert]").innerText()).includes("WebGL"));
+  await blind.close();
+  // A fresh page: freeing handles of a context that was lost only makes the browser grumble.
+  await page.reload();
+  await page.getByRole("button", { name: "Bước vào sân" }).click();
+  await run(() => window.__MEMORY_THIEF__.hold());
+
   // ---------------------------------------------------------------- resources
   const counts = [];
   for (let i = 0; i < 4; i++) {

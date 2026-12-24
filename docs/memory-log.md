@@ -15,11 +15,22 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] Figures stand on the stone, and stand still when the run ends
-- [ ] The Hostile turn gets its own beat, and objective, name and voice agree with the fight
-- [ ] The page without WebGL
+The first list is done. A second review of the state after round 7 is running; its list goes here.
 
 ## Rounds
+
+### 8 (2026-12-24): feet on the stone
+
+- **Graphics.** The lowest foot of the ronin and the grunts is planted on the floor in every pose. Shins used
+  to run up to 13 cm into the stone.
+- **Dialogue.** The master keeps a voice after he turns: ten lines for what you burn in front of him and for
+  the boss's death, as Stranger and as Hostile. The foe bar, the dialogue box and the purge dialog now use
+  the same name for him.
+- **Feature.** The game remembers which of the four endings this browser has reached and shows them on the
+  title and on the ending. Every run is dealt from a new seed; tests still get the same one.
+- **Fixes.** Without WebGL there is an explanation instead of a blank page. When the browser takes the GPU
+  away, the fight pauses and comes back whole.
+- **Checks.** 72 unit tests, 60 WebGL checks. The first backlog is empty.
 
 ### 7 (2026-12-24): endings that tell the truth
 

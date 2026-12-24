@@ -54,6 +54,14 @@ const SCENES = {
     m.hurt(999);
     m.step(48);
   },
+  feet(m) {
+    m.step(30);
+    m.place(0, 0, Math.PI);
+    m.begin();
+    m.step(150);
+    m.setCamera("duel");
+    m.step(60);
+  },
   "boss-half"(m) {
     m.step(30);
     m.place(0.6, -1.2, Math.PI);
