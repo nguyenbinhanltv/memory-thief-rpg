@@ -1,4 +1,4 @@
-import { Euler, MathUtils, Quaternion } from "three";
+import { Euler, MathUtils, Quaternion, Vector3 } from "three";
 import type { Object3D } from "three";
 import { BASE, JOINTS } from "./clips";
 import type { BaseId, Clip, Joint, Pose } from "./clips";
@@ -27,6 +27,13 @@ const DEG = Math.PI / 180;
 const euler = new Euler();
 const quat = new Quaternion();
 const angles: [number, number, number] = [0, 0, 0];
+const sole = new Vector3();
+
+/** Toe and heel under each shin's pivot, from scripts/blender/build_assets.py. */
+const SOLES: Partial<Record<BaseId, readonly (readonly [number, number, number])[]>> = {
+  ronin: [[0, -0.52, 0.19], [0, -0.52, -0.08]],
+  grunt: [[0, -0.5, 0.18], [0, -0.5, -0.075]],
+};
 
 const ease = {
   out: (t: number) => 1 - (1 - t) ** 3,
@@ -46,6 +53,8 @@ export class Puppet {
   private readonly restY: number;
   private readonly hips: Object3D;
   private lift = 0;
+  /** Correction that keeps the lowest sole on the stone. */
+  private ground = 0;
   private cycle = 0;
   private clock: number;
   private readonly phase: number;
@@ -82,6 +91,34 @@ export class Puppet {
     }
     this.lift += ((pose.lift ?? 0) - this.lift) * k;
     this.hips.position.y = this.restY + this.lift;
+    this.plant(dt, input.speed);
+  }
+
+  /** Height of the lowest sole above the floor, or 0 for bodies without feet. */
+  lowestSole(): number {
+    const soles = SOLES[this.baseId];
+    if (!soles) return 0;
+    this.root.updateMatrixWorld(true);
+    let low = Infinity;
+    for (const joint of ["leg_lower_L", "leg_lower_R"] as const) {
+      const shin = this.bones.get(joint)?.node;
+      if (!shin) continue;
+      for (const [x, y, z] of soles) low = Math.min(low, shin.localToWorld(sole.set(x, y, z)).y);
+    }
+    return low - this.root.position.y;
+  }
+
+  /**
+   * Poses are written by hand and their lifts are only guesses. Standing, the lowest foot goes onto
+   * the floor from either side; running, it is only kept from sinking.
+   */
+  private plant(dt: number, speed: number): void {
+    if (!SOLES[this.baseId]) return;
+    const low = this.lowestSole();
+    const want = low < 0 || speed < 0.3 ? -low : 0;
+    // Ease, but never below the floor: a fast strike outruns any easing.
+    this.ground = Math.max(this.ground + (want - this.ground) * (1 - Math.exp(-28 * dt)), -low);
+    this.hips.position.y += this.ground;
   }
 
   /** Put every joint on its pose at once: spawns, resets and screenshots. */
@@ -89,6 +126,7 @@ export class Puppet {
     this.clock = this.phase;
     this.cycle = 0;
     this.lift = 0;
+    this.ground = 0;
     this.update(1, { ...input, snap: 1e3 });
   }
 
