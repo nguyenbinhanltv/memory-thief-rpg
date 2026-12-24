@@ -1,0 +1,219 @@
+import { AlwaysDepth, Color, DoubleSide, LessEqualDepth, NormalBlending, ShaderMaterial, Vector2 } from "three";
+import type { Texture } from "three";
+
+/**
+ * One GLSL program for everything that is painted and then forgotten: slash ribbons, shock rings,
+ * stolen-skill bursts, telegraphs and the burning memory card. `uProgress` runs 0 -> 1: the stroke
+ * is laid down first, then the dry-brush erosion eats it.
+ */
+export const NOISE_GLSL = /* glsl */ `
+float ink_hash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float ink_noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(ink_hash(i), ink_hash(i + vec2(1, 0)), f.x),
+             mix(ink_hash(i + vec2(0, 1)), ink_hash(i + vec2(1, 1)), f.x), f.y);
+}
+float ink_fbm(vec2 p) {
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { v += a * ink_noise(p); p = p * 2.03 + 17.1; a *= 0.5; }
+  return v;
+}
+`;
+
+export const EROSION_KIND = {
+  ribbon: 0,
+  ring: 1,
+  splat: 2,
+  card: 3,
+  sector: 4,
+  lane: 5,
+  vortex: 6,
+} as const;
+
+export type ErosionKind = keyof typeof EROSION_KIND;
+
+const vertexShader = /* glsl */ `
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const fragmentShader = /* glsl */ `
+uniform float uProgress;
+uniform float uScrub;     // < 0: off. Otherwise replaces uProgress everywhere (debug).
+uniform float uInk;       // shared: how far the world has turned to ink on paper
+uniform float uSeed;
+uniform float uOpacity;
+uniform float uFill;      // telegraph charge 0..1
+uniform float uArc;       // telegraph half angle, radians
+uniform vec2 uAspect;
+uniform vec3 uColor;
+uniform vec3 uEdge;
+uniform sampler2D uMap;
+varying vec2 vUv;
+${NOISE_GLSL}
+const float PI = 3.14159265;
+const vec3 INK = vec3(0.0194, 0.0232, 0.0222);  // #262A29, linear
+
+void main() {
+  float p = uScrub < 0.0 ? uProgress : uScrub;
+  float body = 0.0;   // painted density
+  float rim = 0.0;    // where the stroke is being eaten
+  vec3 paint = uColor;
+  vec2 c = vUv * 2.0 - 1.0;
+  float r = length(c);
+  float a = atan(c.x, c.y);
+
+#if KIND == 0
+  // Brush ribbon: u runs along the swing, v from the inner to the outer edge.
+  float head = smoothstep(0.0, 0.34, p) * 1.15;
+  float laid = smoothstep(head, head - 0.10, vUv.x);
+  float eat = smoothstep(0.22, 1.0, p);
+  float bristle = ink_fbm(vec2(vUv.x * 3.0 + uSeed, vUv.y * 24.0 + uSeed));
+  float grain = ink_fbm(vec2(vUv.x * 11.0 - uSeed, vUv.y * 7.0));
+  float shape = smoothstep(0.0, 0.42, vUv.y) * smoothstep(1.0, 0.94, vUv.y) * smoothstep(0.0, 0.12, vUv.x);
+  float need = eat * 1.15 + (1.0 - vUv.x) * eat * 0.6 + (1.0 - shape) * 0.75;
+  float density = bristle * 0.62 + grain * 0.38 + 0.36;
+  // Hairs of the brush stay visible even in a fresh stroke: dense at the tip, dry towards the hilt.
+  float hairs = smoothstep(0.30, 0.58, bristle + 0.26 * vUv.y - 0.05);
+  body = laid * smoothstep(need, need + 0.10, density) * step(0.001, shape) * mix(0.16, 0.94, hairs) * mix(0.45, 1.0, vUv.y);
+  rim = laid * smoothstep(0.20, 0.0, density - need) * body;
+  rim = max(rim, smoothstep(0.84, 0.955, vUv.y) * laid * (1.0 - eat));
+#elif KIND == 1
+  // Ground shock ring.
+  float radius = 0.96 * (1.0 - pow(1.0 - p, 3.0));
+  float width = mix(0.34, 0.05, p);
+  float wobble = (ink_fbm(vec2(a * 2.6 + uSeed, r * 3.0)) - 0.5) * 0.22;
+  float d = abs(r + wobble * (0.3 + p) - radius + width * 0.5);
+  float streak = ink_fbm(vec2(a * 14.0 + uSeed, r * 2.0 - p));
+  body = smoothstep(width * 0.5, 0.0, d) * smoothstep(p * 0.95 - 0.12, p * 0.95 + 0.10, streak + 0.18);
+  rim = body * smoothstep(width * 0.18, 0.0, d);
+  body *= step(r, 1.0);
+#elif KIND == 2
+  // Splat: ink thrown outward in fingers.
+  float fingers = ink_fbm(vec2(a * 3.4 + uSeed * 3.0, uSeed)) * 0.62 + ink_noise(vec2(a * 11.0, uSeed)) * 0.22;
+  float reach = (0.26 + fingers) * (1.0 - pow(1.0 - min(1.0, p * 2.4), 3.0));
+  float mass = smoothstep(reach, reach - 0.14, r);
+  float grit = ink_fbm(c * 5.0 + uSeed);
+  float need = smoothstep(0.25, 1.0, p) * 1.1;
+  // Thin in the middle so the body that was hit still reads, pooled along the fingers.
+  float pool = mix(0.30, 1.0, smoothstep(0.10, 0.62, r / max(reach, 0.05))) * mix(0.45, 1.0, smoothstep(0.28, 0.58, grit));
+  body = mass * smoothstep(need, need + 0.12, grit + 0.32) * step(r, 0.98) * pool;
+  rim = body * smoothstep(0.24, 0.0, grit + 0.32 - need);
+#elif KIND == 3
+  // Memory card: burns from the lower corner, ember line first, then nothing.
+  vec4 face = texture2D(uMap, vUv);
+  vec2 q = vUv * uAspect;
+  float front = ink_fbm(q * 4.0 + uSeed) * 0.75 + (vUv.y * 0.75 + vUv.x * 0.25) * 0.72;
+  float need = p * 1.5 - 0.06;
+  body = face.a * smoothstep(need, need + 0.015, front);
+  float near = front - need;
+  rim = body * smoothstep(0.085, 0.0, near) * step(0.001, p);
+  paint = mix(face.rgb, INK, smoothstep(0.24, 0.05, near) * 0.85 * step(0.001, p));
+#elif KIND == 4 || KIND == 5
+  // Telegraphs: a thin outline that fills with ink until the strike lands.
+  float inside, along, edge;
+  #if KIND == 4
+    inside = step(r, 1.0) * step(abs(a), uArc);
+    along = r;
+    float sideGap = (uArc < 3.1) ? (uArc - abs(a)) * r : 1.0;
+    edge = min(1.0 - r, sideGap);
+  #else
+    vec2 m = vUv * uAspect;
+    inside = 1.0;
+    along = vUv.y;
+    edge = min(min(m.x, uAspect.x - m.x), min(m.y, uAspect.y - m.y)) / uAspect.x * 2.0;
+  #endif
+  float wash = ink_fbm(vec2(vUv * 9.0 + uSeed));
+  float filled = smoothstep(uFill + 0.02, uFill - 0.05, along + (wash - 0.5) * 0.10);
+  float line = smoothstep(0.035, 0.012, edge) * (0.55 + 0.45 * step(0.35, wash));
+  float charge = smoothstep(0.05, 0.0, abs(along - uFill)) * step(0.02, uFill);
+  body = inside * max(line, max(filled * (0.20 + 0.30 * wash), charge * 0.8));
+  rim = inside * max(charge, line * smoothstep(0.7, 1.0, uFill));
+  body *= 1.0 - smoothstep(0.0, 1.0, p);
+#elif KIND == 6
+  // Vortex: spiral arms pulled into the centre.
+  float swirl = a * 3.0 + log(max(r, 0.02)) * 5.0 - p * 16.0;
+  float arms = 0.5 + 0.5 * sin(swirl + ink_fbm(c * 3.0 + uSeed) * 3.0);
+  float env = smoothstep(1.0, 0.72, r) * smoothstep(0.02, 0.16, r);
+  float life = smoothstep(0.0, 0.18, p) * smoothstep(1.0, 0.62, p);
+  body = env * smoothstep(0.42, 0.72, arms * (0.55 + 0.6 * ink_fbm(vec2(a * 4.0, r * 9.0 + p * 6.0)))) * life;
+  rim = body * smoothstep(0.55, 0.05, r);
+#endif
+
+  body *= uOpacity;
+  if (body < 0.004) discard;
+#if KIND == 3
+  vec3 color = paint + uEdge * rim * 1.5;
+#else
+  // On paper the stroke is ink; in the dusk it is light.
+  paint = mix(paint, INK, uInk * 0.92);
+  vec3 color = mix(paint, uEdge, clamp(rim, 0.0, 1.0) * mix(1.0, 0.45, uInk));
+#endif
+  gl_FragColor = vec4(color, clamp(body, 0.0, 1.0));
+}
+`;
+
+/** Uniforms shared by reference between every erosion material. */
+export const erosionShared = {
+  uScrub: { value: -1 },
+  uInk: { value: 0 },
+};
+
+export interface ErosionOptions {
+  color?: Color;
+  edge?: Color;
+  map?: Texture | null;
+  aspect?: Vector2;
+  /** Draw over everything and own the depth buffer, so scene outlines do not cross it. */
+  onTop?: boolean;
+}
+
+export type ErosionMaterial = ShaderMaterial & {
+  uniforms: {
+    uProgress: { value: number };
+    uSeed: { value: number };
+    uOpacity: { value: number };
+    uFill: { value: number };
+    uArc: { value: number };
+    uAspect: { value: Vector2 };
+    uColor: { value: Color };
+    uEdge: { value: Color };
+    uMap: { value: Texture | null };
+  };
+};
+
+export function createErosionMaterial(kind: ErosionKind, options: ErosionOptions = {}): ErosionMaterial {
+  return new ShaderMaterial({
+    name: `ink-erosion-${kind}`,
+    defines: { KIND: EROSION_KIND[kind] },
+    uniforms: {
+      uProgress: { value: 0 },
+      uScrub: erosionShared.uScrub,
+      uInk: erosionShared.uInk,
+      uSeed: { value: 0 },
+      uOpacity: { value: 1 },
+      uFill: { value: 0 },
+      uArc: { value: Math.PI },
+      uAspect: { value: options.aspect ?? new Vector2(1, 1) },
+      uColor: { value: options.color ?? new Color("#dfe8f2") },
+      uEdge: { value: options.edge ?? new Color("#ffb45e") },
+      uMap: { value: options.map ?? null },
+    },
+    vertexShader,
+    fragmentShader,
+    transparent: true,
+    depthWrite: options.onTop ?? false,
+    depthFunc: options.onTop ? AlwaysDepth : LessEqualDepth,
+    side: DoubleSide,
+    blending: NormalBlending,
+    toneMapped: false,
+  }) as unknown as ErosionMaterial;
+}

@@ -1,0 +1,82 @@
+import { CombatSystem } from "../src/game/combat/CombatSystem";
+import { Encounter } from "../src/game/engine/Encounter";
+import { MemoryEngine } from "../src/game/engine/MemoryEngine";
+import { createRandom } from "../src/game/engine/random";
+import type { RunSummary } from "../src/game/narrative/endings";
+import { NPCSystem } from "../src/game/narrative/NPCSystem";
+
+export const POINTS = {
+  player: { x: 0, z: 4.2 },
+  mentor: { x: -3.3, z: 1.2 },
+  boss: { x: 0, z: -6.2 },
+  grunts: [
+    { x: -2.6, z: -3.4 },
+    { x: 2.8, z: -4.2 },
+  ] as [{ x: number; z: number }, { x: number; z: number }],
+};
+
+/** The whole game without a renderer. */
+export function createRun(seed = 1) {
+  const memory = new MemoryEngine();
+  const npc = new NPCSystem(memory);
+  const random = createRandom(seed);
+  const combat = new CombatSystem(memory, npc, random);
+  const encounter = new Encounter(combat, npc, memory, POINTS);
+  combat.reset(POINTS.player, Math.PI);
+  return { memory, npc, combat, encounter, random };
+}
+
+export interface BotSkill {
+  /** Chance to parry a strike that is about to land. */
+  parry: number;
+  extract: boolean;
+  /** Picks the card to burn from the burnable list. */
+  burn?: (ids: string[]) => string;
+}
+
+/** Plays a run to the end with simple habits and returns what happened. */
+export function play(seed: number, bot: BotSkill, maxSeconds = 600) {
+  const run = createRun(seed);
+  const { memory, combat, encounter, random } = run;
+  const dt = 1 / 60;
+  let summary: RunSummary | null = null;
+  let parries = 0;
+  let extracts = 0;
+  encounter.events.on("ended", (s) => (summary = s));
+  combat.events.on("parry", () => (parries += 1));
+  combat.events.on("extract", () => (extracts += 1));
+  combat.events.on("lethal", ({ cause }) => {
+    if (!memory.requestPurge(cause)) return encounter.finish(false);
+    const ids = memory.burnable().map((c) => c.id);
+    memory.purge(bot.burn ? bot.burn(ids) : ids[0]!);
+    combat.recover();
+  });
+  encounter.begin();
+  let decided: unknown = null;
+  let willParry = false;
+  for (let t = 0; t < maxSeconds && !summary; t += dt) {
+    const { player } = combat;
+    const target = combat.target;
+    let intent = { x: 0, z: 0 };
+    if (combat.extractState && bot.extract && combat.extractState.left < 0.9) combat.tryExtract();
+    const threat = combat.enemies.find((e) => e.state === "windup");
+    if (threat) {
+      if (decided !== threat.move) {
+        decided = threat.move;
+        willParry = random() < bot.parry;
+      }
+      if (willParry && threat.strikeIn! < 0.14) player.press("parry");
+    } else decided = null;
+    if (target && !(threat && threat.strikeIn! < 0.45)) {
+      const dx = target.pos.x - player.pos.x;
+      const dz = target.pos.z - player.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 2.1 + target.def.radius) intent = { x: dx / d, z: dz / d };
+      else player.press("attack");
+      for (let i = 0; i < 5; i++) if (random() < 0.02) combat.useSlot(i);
+    }
+    combat.update(dt, intent);
+    encounter.update(dt);
+  }
+  return { ...run, summary: summary as RunSummary | null, parries, extracts };
+}

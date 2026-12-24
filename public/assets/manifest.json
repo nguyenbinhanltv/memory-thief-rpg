@@ -1,0 +1,183 @@
+{
+  "version": 1,
+  "generator": "scripts/blender/build_assets.py (Blender 5.3.0)",
+  "assets": {
+    "ronin": {
+      "file": "ronin.glb",
+      "bytes": 185648,
+      "sha256": "029f5324a50375ff1717a77e338d5e2e1f7b0dfaceb690de054c5cb61cbf5107",
+      "triangles": 5372,
+      "vertices": 2816,
+      "size": [
+        0.81,
+        1.99,
+        0.911
+      ],
+      "nodes": [
+        "hips",
+        "torso",
+        "head",
+        "hat",
+        "arm_upper_L",
+        "arm_lower_L",
+        "leg_upper_L",
+        "leg_lower_L",
+        "arm_upper_R",
+        "arm_lower_R",
+        "leg_upper_R",
+        "leg_lower_R"
+      ],
+      "sockets": [
+        "weapon_grip",
+        "scarf_socket",
+        "cape_socket"
+      ]
+    },
+    "blades": {
+      "file": "blades.glb",
+      "bytes": 60476,
+      "sha256": "f93e3e08aea7f4a3ca10296a8c3ee907f2b77829535082ff9022ffb756f3623d",
+      "triangles": 1178,
+      "vertices": 633,
+      "size": [
+        0.09,
+        1.597,
+        0.267
+      ],
+      "nodes": [
+        "blade_katana",
+        "blade_cleaver",
+        "blade_spirit"
+      ],
+      "sockets": [
+        "blade_katana_base",
+        "blade_katana_tip",
+        "blade_cleaver_base",
+        "blade_cleaver_tip",
+        "blade_spirit_base",
+        "blade_spirit_tip"
+      ]
+    },
+    "npc_master": {
+      "file": "npc_master.glb",
+      "bytes": 149928,
+      "sha256": "a1ff7321ab7dce995db124c4cc41b16fb1e68c4ebfd9118281d6597b5e92754a",
+      "triangles": 4080,
+      "vertices": 2150,
+      "size": [
+        0.747,
+        2.213,
+        0.778
+      ],
+      "nodes": [
+        "hips",
+        "torso",
+        "head",
+        "arm_upper_L",
+        "arm_lower_L",
+        "arm_upper_R",
+        "arm_lower_R",
+        "staff",
+        "staff_lantern"
+      ],
+      "sockets": [
+        "weapon_grip",
+        "lantern_socket",
+        "staff_base",
+        "staff_tip"
+      ]
+    },
+    "enemy_grunt": {
+      "file": "enemy_grunt.glb",
+      "bytes": 250680,
+      "sha256": "c582d95b1881a7eee30c6a6d0e9f3dc379caa37c27457f17220167e4830e4f26",
+      "triangles": 6456,
+      "vertices": 3386,
+      "size": [
+        0.783,
+        2.101,
+        0.662
+      ],
+      "nodes": [
+        "hips",
+        "torso",
+        "head",
+        "arm_upper_L",
+        "arm_lower_L",
+        "leg_upper_L",
+        "leg_lower_L",
+        "arm_upper_R",
+        "arm_lower_R",
+        "leg_upper_R",
+        "leg_lower_R"
+      ],
+      "sockets": [
+        "weapon_grip",
+        "telegraph_pivot"
+      ]
+    },
+    "boss_name_eater": {
+      "file": "boss_name_eater.glb",
+      "bytes": 510192,
+      "sha256": "51297e9354e6c377b89e1367ecd92c41b9ae5a10b9cbf351d3f0cd1df8aae304",
+      "triangles": 12578,
+      "vertices": 6719,
+      "size": [
+        2.117,
+        3.863,
+        1.267
+      ],
+      "nodes": [
+        "hips",
+        "torso",
+        "head",
+        "halo",
+        "arm_upper_L",
+        "arm_lower_L",
+        "arm_upper_R",
+        "arm_lower_R"
+      ],
+      "sockets": [
+        "weapon_grip",
+        "telegraph_pivot",
+        "mouth_socket"
+      ]
+    },
+    "arena_diorama": {
+      "file": "arena_diorama.glb",
+      "bytes": 2869044,
+      "sha256": "974710d817a4c5f62996a05b025f96cffb23d6f261fd755acfbd9a7e4a20df5e",
+      "triangles": 62746,
+      "vertices": 47349,
+      "size": [
+        120.0,
+        8.86,
+        120.0
+      ],
+      "nodes": [
+        "courtyard",
+        "pillars",
+        "gate",
+        "lanterns",
+        "lantern_cores",
+        "shore",
+        "foliage",
+        "pond"
+      ],
+      "sockets": [
+        "lantern_0",
+        "lantern_1",
+        "lantern_2",
+        "lantern_3",
+        "lantern_4",
+        "lantern_5",
+        "spawn_player",
+        "spawn_mentor",
+        "mentor_watch",
+        "spawn_boss",
+        "spawn_grunt_0",
+        "spawn_grunt_1"
+      ]
+    }
+  }
+}

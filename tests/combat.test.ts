@@ -1,0 +1,192 @@
+import { describe, expect, it, vi } from "vitest";
+import { EXTRACT_WINDOW } from "../src/game/combat/EnemyAI";
+import { inShape } from "../src/game/combat/moves";
+import { FIXED_STEP, GameLoop } from "../src/game/engine/GameLoop";
+import { createRun, play } from "./helpers";
+
+const still = { x: 0, z: 0 };
+
+/** Player and one enemy face to face, past the spawn animation. */
+function duel(kind: "grunt" | "boss" | "mentor") {
+  const run = createRun();
+  const enemy = run.combat.spawn(kind, { x: 0, z: run.combat.player.pos.z - 2.2 });
+  enemy.state = "approach";
+  return { ...run, enemy };
+}
+
+function until(run: ReturnType<typeof duel>, done: () => boolean, limit = 6) {
+  for (let t = 0; t < limit && !done(); t += FIXED_STEP) run.combat.update(FIXED_STEP, still);
+  expect(done()).toBe(true);
+}
+
+describe("Shapes", () => {
+  it("covers arcs, lanes and offset circles", () => {
+    const at = { x: 0, z: 0 };
+    expect(inShape(at, 0, { kind: "arc", radius: 2, angle: 90 }, { x: 0, z: 1.8 }, 0.1)).toBe(true);
+    expect(inShape(at, 0, { kind: "arc", radius: 2, angle: 90 }, { x: 0, z: -1.8 }, 0.1)).toBe(false);
+    expect(inShape(at, Math.PI / 2, { kind: "lane", length: 4, width: 1 }, { x: 3.5, z: 0.2 }, 0.1)).toBe(true);
+    expect(inShape(at, 0, { kind: "lane", length: 4, width: 1 }, { x: 1.4, z: 2 }, 0.1)).toBe(false);
+    expect(inShape(at, 0, { kind: "circle", radius: 1, forward: 3 }, { x: 0, z: 3.9 }, 0.1)).toBe(true);
+  });
+});
+
+describe("Parry-Extract", () => {
+  it("steals the parried move, and the enemy never uses it again", () => {
+    const run = duel("grunt");
+    const { combat, enemy, memory } = run;
+    enemy.force("g_lunge");
+    until(run, () => (enemy.strikeIn ?? 1) < 0.12);
+    combat.player.press("parry");
+    until(run, () => enemy.state === "stagger");
+    expect(combat.extractState?.left).toBeCloseTo(EXTRACT_WINDOW, 1);
+    expect(combat.composure).toBe(100);
+    expect(combat.tryExtract()).toBe(true);
+    expect(memory.find("manh-thich-hon")).toMatchObject({ origin: "stolen", domain: "Combat" });
+    expect(combat.player.blade.id).toBe("cleaver");
+    expect(enemy.availableMoves()).toEqual(["g_chop"]);
+    expect(combat.tryExtract()).toBe(false);
+  });
+
+  it("closes the window after 1.2 seconds", () => {
+    const run = duel("grunt");
+    const { combat, enemy } = run;
+    enemy.force("g_chop");
+    until(run, () => (enemy.strikeIn ?? 1) < 0.12);
+    combat.player.press("parry");
+    until(run, () => combat.extractState !== null);
+    for (let t = 0; t < EXTRACT_WINDOW + 0.05; t += FIXED_STEP) combat.update(FIXED_STEP, still);
+    expect(combat.extractState).toBeNull();
+    expect(combat.tryExtract()).toBe(false);
+  });
+
+  it("lets both boss signatures be stolen and leaves it only the basic chain", () => {
+    const { combat, enemy, memory } = duel("boss");
+    for (const move of ["b_slam", "b_devour"] as const) {
+      enemy.force(move);
+      enemy.parried();
+      combat.extractState = { enemy, left: 1 };
+      expect(combat.tryExtract()).toBe(true);
+    }
+    expect(enemy.availableMoves()).toEqual(["b_sweep"]);
+    expect(enemy.fragments()).toEqual([]);
+    expect(memory.state.log.filter((e) => e.kind === "stolen")).toHaveLength(2);
+    expect(combat.player.blade.id).toBe("spirit");
+  });
+
+  it("misses when the parry is early", () => {
+    const run = duel("grunt");
+    const { combat, enemy } = run;
+    enemy.force("g_chop");
+    combat.player.press("parry");
+    until(run, () => enemy.state === "recover");
+    expect(combat.composure).toBeLessThan(100);
+  });
+});
+
+describe("Lethal damage", () => {
+  it("asks for a memory instead of ending the run, then restores the player", () => {
+    const run = duel("boss");
+    const { combat, enemy, memory } = run;
+    const lethal = vi.fn();
+    combat.events.on("lethal", lethal);
+    combat.composure = 10;
+    enemy.force("b_sweep");
+    until(run, () => lethal.mock.calls.length > 0);
+    expect(combat.player.state).toBe("kneel");
+    expect(memory.requestPurge("test")).toBe(true);
+    memory.purge("nhat-thiem");
+    combat.recover();
+    expect(combat.composure).toBe(100);
+    expect(combat.player.invulnerable).toBe(true);
+    expect(enemy.state).toBe("hurt");
+  });
+
+  it("strips the burned skill and the blade that came with it", () => {
+    const { combat, enemy, memory } = duel("grunt");
+    enemy.force("g_lunge");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    combat.tryExtract();
+    memory.purge("manh-thich-hon");
+    combat.recover();
+    expect(combat.blades()).toEqual(["katana"]);
+    expect(combat.player.blade.id).toBe("katana");
+    memory.purge("nhat-thiem");
+    expect(combat.useSlot(0)).toBe(false);
+  });
+});
+
+describe("GameLoop", () => {
+  const hooks = () => ({ fixed: vi.fn(), visual: vi.fn(), render: vi.fn() });
+
+  it("runs a fixed step whatever the frame rate", () => {
+    for (const fps of [30, 60, 144]) {
+      const h = hooks();
+      const loop = new GameLoop(h);
+      for (let i = 0; i < fps * 2; i++) loop.advance(1 / fps);
+      expect(Math.abs(h.fixed.mock.calls.length - 120)).toBeLessThanOrEqual(1);
+      expect(h.fixed.mock.calls.every(([dt]) => dt === FIXED_STEP)).toBe(true);
+    }
+  });
+
+  it("clamps hit-stop to 30-60 ms and freezes only the simulation", () => {
+    const h = hooks();
+    const loop = new GameLoop(h);
+    loop.hitStop(500);
+    let frozen = 0;
+    while (h.fixed.mock.calls.length === 0) {
+      loop.advance(0.005);
+      frozen += 5;
+    }
+    expect(frozen).toBeGreaterThanOrEqual(60);
+    expect(frozen).toBeLessThanOrEqual(85);
+    expect(h.visual.mock.calls.length).toBeGreaterThan(5);
+  });
+
+  it("stops the clock while paused", () => {
+    const h = hooks();
+    const loop = new GameLoop(h);
+    loop.paused = true;
+    loop.step(30);
+    expect(loop.simTime).toBe(0);
+    expect(h.visual).toHaveBeenCalledTimes(30);
+  });
+});
+
+describe("Full run", () => {
+  it("can be won by a good player with the self intact", () => {
+    const runs = [1, 2, 3, 4, 5, 6].map((seed) => play(seed, { parry: 0.85, extract: true }));
+    for (const run of runs) {
+      expect(run.summary?.survived).toBe(true);
+      expect(run.extracts).toBeGreaterThan(0);
+    }
+    expect(runs.some((run) => run.summary?.ending === "remembered")).toBe(true);
+  });
+
+  it("makes a careless player burn, but still lets most finish", () => {
+    const runs = [1, 2, 3, 4, 5, 6].map((seed) => play(seed, { parry: 0, extract: true }));
+    expect(runs.every((run) => run.summary !== null)).toBe(true);
+    const burns = runs.reduce((sum, run) => sum + run.memory.state.purges, 0) / runs.length;
+    expect(burns).toBeGreaterThanOrEqual(1);
+    expect(runs.filter((run) => run.summary!.survived).length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("brings the Mentor into the fight when a Bond burns first", () => {
+    const run = play(3, {
+      parry: 0,
+      extract: false,
+      burn: (ids) => ids.find((id) => id === "ten-su-phu" || id === "loi-the") ?? ids[0]!,
+    });
+    expect(run.memory.state.purges).toBeGreaterThan(0);
+    expect(run.npc.state.allegiance).toBe("Hostile");
+    expect(run.encounter.mentorFoe).not.toBeNull();
+    expect(run.summary?.ending).not.toBe("remembered");
+  });
+
+  it("is deterministic for a seed", () => {
+    const a = play(9, { parry: 0.5, extract: true });
+    const b = play(9, { parry: 0.5, extract: true });
+    expect(a.summary).toEqual(b.summary);
+    expect(a.memory.state.log).toEqual(b.memory.state.log);
+  });
+});

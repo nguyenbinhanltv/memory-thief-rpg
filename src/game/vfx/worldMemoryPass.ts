@@ -1,0 +1,278 @@
+import {
+  BufferGeometry,
+  Color,
+  DepthTexture,
+  Float32BufferAttribute,
+  HalfFloatType,
+  LinearFilter,
+  Mesh,
+  OrthographicCamera,
+  Scene,
+  ShaderMaterial,
+  UnsignedIntType,
+  Vector2,
+  WebGLRenderTarget,
+} from "three";
+import type { PerspectiveCamera, Texture, WebGLRenderer } from "three";
+import type { DisposalRegistry } from "../engine/DisposalRegistry";
+import { erosionShared, NOISE_GLSL } from "./inkErosionShader";
+import { inkShared } from "./inkMaterial";
+import { FULL_WORLD } from "./worldLayers";
+import type { WorldLayers } from "./worldLayers";
+
+const vertex = /* glsl */ `
+varying vec2 vUv;
+void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
+
+const brightFragment = /* glsl */ `
+uniform sampler2D tSource;
+uniform float uBright;
+uniform vec2 uStep;
+varying vec2 vUv;
+void main() {
+  vec3 sum = vec3(0.0);
+  if (uBright > 0.5) {
+    for (int x = 0; x < 2; x++) for (int y = 0; y < 2; y++)
+      sum += min(texture2D(tSource, vUv + (vec2(x, y) - 0.5) * uStep).rgb, vec3(6.0));
+    sum *= 0.25;
+    float l = max(sum.r, max(sum.g, sum.b));
+    sum *= smoothstep(0.75, 1.6, l);
+  } else {
+    float w[5];
+    w[0] = 0.227; w[1] = 0.194; w[2] = 0.121; w[3] = 0.054; w[4] = 0.016;
+    sum = texture2D(tSource, vUv).rgb * w[0];
+    for (int i = 1; i < 5; i++) {
+      sum += texture2D(tSource, vUv + uStep * float(i)).rgb * w[i];
+      sum += texture2D(tSource, vUv - uStep * float(i)).rgb * w[i];
+    }
+  }
+  gl_FragColor = vec4(sum, 1.0);
+}
+`;
+
+const compositeFragment = /* glsl */ `
+#include <packing>
+uniform sampler2D tColor, tDepth, tGlow, tGlowWide;
+uniform vec2 uTexel;
+uniform float uNear, uFar, uPixel, uTime;
+uniform float uSaturation, uInk, uWound, uFocus;
+varying vec2 vUv;
+${NOISE_GLSL}
+const vec3 PAPER = vec3(0.871, 0.823, 0.737);   // #F0EADF, linear
+const vec3 INK = vec3(0.0194, 0.0232, 0.0222);  // #262A29, linear
+
+float eyeDepth(vec2 uv) {
+  return -perspectiveDepthToViewZ(texture2D(tDepth, uv).x, uNear, uFar);
+}
+vec3 filmic(vec3 x) {
+  return clamp((x * (2.35 * x + 0.05)) / (x * (2.20 * x + 0.62) + 0.13), 0.0, 1.0);
+}
+vec3 toSrgb(vec3 c) {
+  return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+
+void main() {
+  vec3 hdr = texture2D(tColor, vUv).rgb;
+  vec3 glow = texture2D(tGlow, vUv).rgb * 0.55 + texture2D(tGlowWide, vUv).rgb * 0.75;
+  hdr += glow * mix(1.0, 0.25, uInk);
+  vec3 color = filmic(hdr * 1.12);
+
+  // Brush outline from depth. 1/depth is linear in screen space across a plane, so its second
+  // derivative is zero on flat ground at any angle and only real creases and silhouettes draw.
+  float d = eyeDepth(vUv);
+  vec2 o = uTexel * uPixel * mix(1.0, 1.45, uInk);
+  float w = 1.0 / d;
+  float wx = 1.0 / eyeDepth(vUv - vec2(o.x, 0.0)) + 1.0 / eyeDepth(vUv + vec2(o.x, 0.0)) - 2.0 * w;
+  float wy = 1.0 / eyeDepth(vUv - vec2(0.0, o.y)) + 1.0 / eyeDepth(vUv + vec2(0.0, o.y)) - 2.0 * w;
+  float bend = (abs(wx) + abs(wy)) * d;
+  float brush = 0.65 + 0.7 * ink_noise(vUv * vec2(210.0, 150.0));
+  float line = smoothstep(0.012, 0.05, bend * brush) * (1.0 - smoothstep(26.0, 58.0, d));
+  // Light painted over a line hides it. On paper the strokes are ink, so every line stays.
+  line *= 1.0 - smoothstep(0.55, 0.95, max(hdr.r, max(hdr.g, hdr.b))) * (1.0 - uInk);
+
+  float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+
+  // Drain the colour. Cinnabar holds on a little longer: it is the seal red that marks danger.
+  float cinnabar = smoothstep(0.22, 0.55, color.r - max(color.g, color.b));
+  vec3 drained = mix(vec3(luma), color, max(uSaturation, cinnabar * 0.72));
+
+  // Ink on parchment: tones pulled apart, with the wash edge broken by paper fibre.
+  float fibre = ink_fbm(vUv / uTexel * 0.012 / uPixel) - 0.5;
+  float tone = luma + fibre * 0.13;
+  float washTone = 0.42 * smoothstep(0.05, 0.20, tone) + 0.33 * smoothstep(0.20, 0.42, tone) + 0.25 * smoothstep(0.42, 0.78, tone);
+  vec3 painted = mix(INK, PAPER, washTone);
+  painted = mix(painted, vec3(0.42, 0.055, 0.034), cinnabar * 0.85);
+  color = mix(drained, painted, smoothstep(0.0, 1.0, uInk));
+
+  color = mix(color, mix(vec3(0.006, 0.007, 0.012), INK, uInk), line * mix(0.72, 0.94, uInk));
+
+  // Grain, vignette, and ink creeping in from the edges when the ronin is close to breaking.
+  vec2 c = vUv * 2.0 - 1.0;
+  float edge = dot(c * vec2(0.82, 0.92), c * vec2(0.82, 0.92));
+  color *= mix(1.0 - 0.34 * smoothstep(0.35, 1.7, edge), 1.0 - 0.10 * smoothstep(0.6, 1.8, edge), uInk);
+  float creep = ink_fbm(vUv * vec2(7.0, 5.0) + vec2(0.0, uTime * 0.03)) * 0.9;
+  float wound = smoothstep(1.55 - uWound * 1.25, 1.95 - uWound * 1.15, edge + creep * 0.75);
+  color = mix(color, INK * 0.45, wound * min(1.0, uWound * 1.6) * 0.94);
+  color = mix(color, INK, uFocus * (0.22 + 0.35 * smoothstep(0.1, 1.6, edge)));
+
+  gl_FragColor = vec4(toSrgb(color) + (ink_hash(vUv * 917.0 + fract(uTime)) - 0.5) * 0.018, 1.0);
+}
+`;
+
+const TWILIGHT_FOG = new Color("#4a3f5e");
+const PAPER_FOG = new Color("#d8d0c1");
+
+/**
+ * Renders the scene to an HDR target and grades it by the World memories that are left: colour
+ * saturation, lantern glow, fog tint, outline weight and finally ink on parchment. Values glide
+ * to their targets, so a purge drains the world over about two seconds.
+ */
+export class WorldMemoryPass {
+  readonly current: WorldLayers = { ...FULL_WORLD };
+  readonly fogColor = TWILIGHT_FOG.clone();
+  private target: WorldLayers = { ...FULL_WORLD };
+  private readonly scenePlane = new Scene();
+  private readonly camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly mesh: Mesh<BufferGeometry, ShaderMaterial>;
+  private readonly source: WebGLRenderTarget;
+  private readonly glow: [WebGLRenderTarget, WebGLRenderTarget];
+  private readonly wide: [WebGLRenderTarget, WebGLRenderTarget];
+  private readonly blur: ShaderMaterial;
+  private readonly composite: ShaderMaterial;
+
+  constructor(registry: DisposalRegistry, samples = 4) {
+    const target = (depth: boolean) => {
+      const rt = new WebGLRenderTarget(1, 1, {
+        type: HalfFloatType,
+        minFilter: LinearFilter,
+        magFilter: LinearFilter,
+        samples: depth ? samples : 0,
+        depthBuffer: depth,
+      });
+      if (depth) {
+        rt.depthTexture = registry.track(new DepthTexture(1, 1));
+        rt.depthTexture.type = UnsignedIntType;
+      }
+      return registry.track(rt);
+    };
+    this.source = target(true);
+    this.glow = [target(false), target(false)];
+    this.wide = [target(false), target(false)];
+
+    const triangle = registry.track(new BufferGeometry());
+    triangle.setAttribute("position", new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+    triangle.setAttribute("uv", new Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
+
+    this.blur = registry.track(
+      new ShaderMaterial({
+        name: "world-memory-blur",
+        uniforms: { tSource: { value: null }, uBright: { value: 0 }, uStep: { value: new Vector2() } },
+        vertexShader: vertex,
+        fragmentShader: brightFragment,
+        depthTest: false,
+        depthWrite: false,
+      }),
+    );
+    this.composite = registry.track(
+      new ShaderMaterial({
+        name: "world-memory-pass",
+        uniforms: {
+          tColor: { value: this.source.texture },
+          tDepth: { value: this.source.depthTexture },
+          tGlow: { value: this.glow[0].texture },
+          tGlowWide: { value: this.wide[0].texture },
+          uTexel: { value: new Vector2() },
+          uNear: { value: 0.1 },
+          uFar: { value: 100 },
+          uPixel: { value: 1 },
+          uTime: { value: 0 },
+          uSaturation: { value: 1 },
+          uInk: { value: 0 },
+          uWound: { value: 0 },
+          uFocus: { value: 0 },
+        },
+        vertexShader: vertex,
+        fragmentShader: compositeFragment,
+        depthTest: false,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    this.mesh = new Mesh(triangle, this.composite);
+    this.mesh.frustumCulled = false;
+    this.scenePlane.add(this.mesh);
+  }
+
+  setTarget(layers: WorldLayers, immediate = false): void {
+    this.target = { ...layers };
+    if (immediate) Object.assign(this.current, layers);
+  }
+
+  set wound(value: number) {
+    this.composite.uniforms.uWound!.value = value;
+  }
+
+  /** Darkens the picture behind the purge dialog. */
+  set focus(value: number) {
+    this.composite.uniforms.uFocus!.value = value;
+  }
+
+  resize(width: number, height: number, pixelRatio: number): void {
+    const w = Math.max(1, Math.floor(width * pixelRatio));
+    const h = Math.max(1, Math.floor(height * pixelRatio));
+    this.source.setSize(w, h);
+    for (const rt of this.glow) rt.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
+    for (const rt of this.wide) rt.setSize(Math.ceil(w / 12), Math.ceil(h / 12));
+    (this.composite.uniforms.uTexel!.value as Vector2).set(1 / w, 1 / h);
+    this.composite.uniforms.uPixel!.value = Math.max(1, pixelRatio * 0.9);
+  }
+
+  update(dt: number, time: number): void {
+    const k = 1 - Math.exp(-dt * 1.9);
+    for (const key of Object.keys(this.target) as (keyof WorldLayers)[]) {
+      const next = this.current[key] + (this.target[key] - this.current[key]) * k;
+      this.current[key] = Math.abs(next - this.target[key]) < 0.002 ? this.target[key] : next;
+    }
+    const { ink, saturation } = this.current;
+    this.fogColor.lerpColors(TWILIGHT_FOG, PAPER_FOG, ink);
+    this.composite.uniforms.uSaturation!.value = saturation;
+    this.composite.uniforms.uInk!.value = ink;
+    this.composite.uniforms.uTime!.value = time;
+    inkShared.uInk.value = ink;
+    erosionShared.uInk.value = ink;
+  }
+
+  render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): void {
+    this.composite.uniforms.uNear!.value = camera.near;
+    this.composite.uniforms.uFar!.value = camera.far;
+    renderer.setRenderTarget(this.source);
+    renderer.render(scene, camera);
+    this.blurInto(renderer, this.source.texture, this.source, this.glow);
+    this.blurInto(renderer, this.glow[0].texture, this.glow[0], this.wide);
+    this.mesh.material = this.composite;
+    renderer.setRenderTarget(null);
+    renderer.render(this.scenePlane, this.camera);
+  }
+
+  private blurInto(
+    renderer: WebGLRenderer,
+    from: Texture,
+    size: WebGLRenderTarget,
+    [a, b]: [WebGLRenderTarget, WebGLRenderTarget],
+  ): void {
+    const { tSource, uBright, uStep } = this.blur.uniforms;
+    const step = uStep!.value as Vector2;
+    this.mesh.material = this.blur;
+    const draw = (source: Texture, bright: boolean, x: number, y: number, to: WebGLRenderTarget) => {
+      tSource!.value = source;
+      uBright!.value = bright && size === this.source ? 1 : 0;
+      step.set(x, y);
+      renderer.setRenderTarget(to);
+      renderer.render(this.scenePlane, this.camera);
+    };
+    draw(from, true, 2 / size.width, 2 / size.height, a);
+    draw(a.texture, false, 1 / a.width, 0, b);
+    draw(b.texture, false, 0, 1 / a.height, a);
+  }
+}

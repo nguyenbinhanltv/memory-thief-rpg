@@ -1,0 +1,104 @@
+import type { BladeId } from "./types";
+import type { MemoryState } from "./engine/MemoryEngine";
+import type { BurnPreview } from "./narrative/consequences";
+import type { RunSummary } from "./narrative/endings";
+import type { NPCState, SpokenLine } from "./narrative/NPCSystem";
+
+export type Phase = "loading" | "title" | "playing" | "paused" | "purge" | "ended" | "error";
+
+/** Everything React may show. It changes only on discrete events, never per frame. */
+export interface UiState {
+  phase: Phase;
+  progress: number;
+  error: string | null;
+  memory: MemoryState;
+  npc: NPCState;
+  speaker: string;
+  line: SpokenLine | null;
+  purge: { cause: string; options: BurnPreview[] } | null;
+  extract: { key: number; move: string; available: boolean } | null;
+  parryCue: number | null;
+  canTalk: boolean;
+  foe: { name: string; erased: number; hint: string } | null;
+  objective: string;
+  blade: { id: BladeId; name: string; count: number };
+  toast: { key: number; text: string } | null;
+  logOpen: boolean;
+  perfOpen: boolean;
+  summary: RunSummary | null;
+}
+
+/** Continuous values. Components write them to the DOM directly, without a React render. */
+export interface HudFrame {
+  /** Remaining cooldown per active slot, 1 -> 0. */
+  cooldowns: number[];
+  /** Remaining extract window, 1 -> 0. */
+  extract: number;
+}
+
+export interface PerfFrame {
+  fps: number;
+  frameMs: number;
+  calls: number;
+  triangles: number;
+  geometries: number;
+  textures: number;
+  programs: number;
+  pixelRatio: number;
+  tracked: number;
+  tick: number;
+}
+
+/** One-way street between the game and React: state out through here, commands in through Game. */
+export class UiBridge {
+  /** How many times React has been told to look again. */
+  revision = 0;
+  private current: UiState;
+  private readonly listeners = new Set<() => void>();
+  private readonly hudListeners = new Set<(frame: HudFrame) => void>();
+  private readonly perfListeners = new Set<(frame: PerfFrame) => void>();
+
+  constructor(initial: UiState) {
+    this.current = initial;
+  }
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  readonly get = (): UiState => this.current;
+
+  set(patch: Partial<UiState>): void {
+    let changed = false;
+    for (const key of Object.keys(patch) as (keyof UiState)[]) {
+      if (!Object.is(patch[key], this.current[key])) changed = true;
+    }
+    if (!changed) return;
+    this.revision += 1;
+    this.current = { ...this.current, ...patch };
+    for (const listener of [...this.listeners]) listener();
+  }
+
+  onHud(listener: (frame: HudFrame) => void): () => void {
+    this.hudListeners.add(listener);
+    return () => this.hudListeners.delete(listener);
+  }
+
+  onPerf(listener: (frame: PerfFrame) => void): () => void {
+    this.perfListeners.add(listener);
+    return () => this.perfListeners.delete(listener);
+  }
+
+  get wantsPerf(): boolean {
+    return this.perfListeners.size > 0;
+  }
+
+  pushHud(frame: HudFrame): void {
+    for (const listener of this.hudListeners) listener(frame);
+  }
+
+  pushPerf(frame: PerfFrame): void {
+    for (const listener of this.perfListeners) listener(frame);
+  }
+}

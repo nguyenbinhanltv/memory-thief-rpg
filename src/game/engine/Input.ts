@@ -1,0 +1,126 @@
+export type Command =
+  | "attack"
+  | "parry"
+  | "dodge"
+  | "extract"
+  | "blade"
+  | "log"
+  | "perf"
+  | "pause"
+  | "slot0"
+  | "slot1"
+  | "slot2"
+  | "slot3"
+  | "slot4";
+
+const KEYS: Record<string, Command> = {
+  KeyJ: "attack",
+  KeyK: "parry",
+  Space: "dodge",
+  ShiftLeft: "dodge",
+  KeyE: "extract",
+  KeyQ: "blade",
+  KeyL: "log",
+  Backquote: "perf",
+  F3: "perf",
+  Escape: "pause",
+  Digit1: "slot0",
+  Digit2: "slot1",
+  Digit3: "slot2",
+  Digit4: "slot3",
+  Digit5: "slot4",
+};
+
+const AXES: Record<string, [number, number]> = {
+  KeyW: [0, 1],
+  KeyS: [0, -1],
+  KeyA: [-1, 0],
+  KeyD: [1, 0],
+};
+
+export interface InputHooks {
+  command(command: Command): void;
+  orbit(radians: number): void;
+  zoom(factor: number): void;
+}
+
+const typing = (event: Event) =>
+  event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable]") !== null;
+
+/** Keyboard and mouse on the canvas. Returns raw axes; the game turns them to camera space. */
+export class Input {
+  private readonly held = new Set<string>();
+  private readonly abort = new AbortController();
+  private drag: number | null = null;
+
+  constructor(canvas: HTMLElement, hooks: InputHooks) {
+    const { signal } = this.abort;
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (typing(event) || event.ctrlKey || event.metaKey || event.altKey) return;
+        const command = KEYS[event.code];
+        // Focused buttons keep Space for themselves.
+        if (event.code === "Space" && event.target instanceof HTMLButtonElement) return;
+        if (command || AXES[event.code] || event.code.startsWith("Arrow")) event.preventDefault();
+        if (event.repeat) return;
+        this.held.add(event.code);
+        if (command) hooks.command(command);
+      },
+      { signal },
+    );
+    window.addEventListener("keyup", (event) => this.held.delete(event.code), { signal });
+    window.addEventListener("blur", () => this.held.clear(), { signal });
+    canvas.addEventListener(
+      "pointerdown",
+      (event) => {
+        if (event.button === 0) hooks.command("attack");
+        else if (event.button === 2) hooks.command("parry");
+        else if (event.button === 1) {
+          event.preventDefault();
+          this.drag = event.clientX;
+          canvas.setPointerCapture(event.pointerId);
+        }
+      },
+      { signal },
+    );
+    canvas.addEventListener(
+      "pointermove",
+      (event) => {
+        if (this.drag === null) return;
+        hooks.orbit((this.drag - event.clientX) * 0.006);
+        this.drag = event.clientX;
+      },
+      { signal },
+    );
+    canvas.addEventListener("pointerup", () => (this.drag = null), { signal });
+    canvas.addEventListener("contextmenu", (event) => event.preventDefault(), { signal });
+    canvas.addEventListener("wheel", (event) => hooks.zoom(event.deltaY > 0 ? 1.06 : 0.94), { signal, passive: true });
+  }
+
+  /** x = right, y = forward. */
+  axes(): { x: number; y: number } {
+    let x = 0;
+    let y = 0;
+    for (const [code, axis] of Object.entries(AXES)) {
+      if (!this.held.has(code)) continue;
+      x += axis[0];
+      y += axis[1];
+    }
+    const length = Math.hypot(x, y);
+    return length > 1 ? { x: x / length, y: y / length } : { x, y };
+  }
+
+  /** Arrow keys turn the camera while held: -1..1. */
+  get turning(): number {
+    return (this.held.has("ArrowLeft") ? 1 : 0) - (this.held.has("ArrowRight") ? 1 : 0);
+  }
+
+  clear(): void {
+    this.held.clear();
+  }
+
+  dispose(): void {
+    this.abort.abort();
+  }
+}
