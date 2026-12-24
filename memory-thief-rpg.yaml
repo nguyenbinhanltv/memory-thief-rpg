@@ -118,7 +118,7 @@ spec:
       - args:
         - |
           curl -fsSL --retry 5 --retry-all-errors --max-time 60 -o /tmp/site.tgz \
-            https://codeload.github.com/nguyenbinhanltv/portfolio/tar.gz/8cbe91afedd9e7dbce2f39a73572d2382706739e
+            https://codeload.github.com/nguyenbinhanltv/portfolio/tar.gz/ff53ba8afdbc4bcc3a776a0a2800fac97bcc4b27
           tar -xzf /tmp/site.tgz -C /site --strip-components=1
           test -s /site/index.html
         command:
