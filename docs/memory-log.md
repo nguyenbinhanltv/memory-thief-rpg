@@ -15,10 +15,34 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] 200 % zoom and low windows: titles, skill keys, the boss's name and the parry cue stay visible
-- [ ] Move the strokes out of Game.ts
+- [ ] The burning card is a window: you see the memory while it burns
+- [ ] Kẻ Nuốt Tên stops to read his own name, and only a lesson you kept can cut him off
+- [ ] He opens his eyes: the moment the master forgets you is on screen
+- [ ] The purge dialog shows the loss in the courtyard before you confirm it
+- [ ] The last picture tells the truth: only a sword in Vô Ngã, a burning lamp where the master fell
+- [ ] Whose words are on the card: your own fade, a stolen one is a dead man's, and the prompt says what it pushes out
+- [ ] Nhường Tên: at his last letter the boss begs for a name, and you can give him your master's
 
 ## Rounds
+
+### 15 (2026-12-24): voices, and a thousand lanterns
+
+- **Feature.** Everybody speaks. A synthesised đàn bầu reads each line in its real Vietnamese tones: measured,
+  "tuyết" rises by 22 %, "hành" falls by 15 %, "ta" stays level. Burn the master's name and his voice loses its
+  melody. The Name Eater speaks on one flat note until he dies with his name back. After his last word nobody
+  talks and no music plays for 3.6 s, and then comes the one note his master's name stands for.
+- **Dialogue.** After the fight the master asks about the last memory you burned. The ronin cannot know, but
+  whoever read the card might. Only "Con không nhớ" gives something back: he tells you, and the ending says so.
+- **GLSL.** Paper lanterns float on the pond. When the festival burns they go out one by one, the far ones
+  first, while the courtyard is already grey.
+- **UI.** Titles, skill keys, the boss's name and the parry cue have their place at 200 % zoom, in low windows
+  and on narrow ones. A check measures the overlaps.
+- **Tech.** All strokes live in one typed table: a move without a stroke does not compile.
+- **Review of rounds 13 and 14.** Three readers, three sceptics, 18 findings, all confirmed, all fixed. The worst:
+  a theft within the glow of a chosen burn cancelled its price, touching the volume slider killed Esc, the hole
+  in the chest cut off the arms that swung in front of it, and every check passed with the sound cut out.
+- **Backlog.** Seven new ideas with designs, from two designers and a judge.
+- **Checks.** 145 unit tests, 101 WebGL checks. The checks now listen to the running game.
 
 ### 14 (2026-12-24): the music forgets with you
 

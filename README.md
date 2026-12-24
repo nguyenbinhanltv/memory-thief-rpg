@@ -99,6 +99,9 @@ whatever you burn afterwards: *Someone Remembers (Còn Người Nhớ)*.
 tones, the lantern festival the bells, the pond the echo, and the master's name the last note of every phrase.
 Burn one and its voice falls silent.
 
+**Voices.** Nobody is recorded. Every line is spoken by a synthesised đàn bầu that bends to the written tones. The Name
+Eater has no tones left, until the moment he dies with his own name back.
+
 ## How it is built
 
 ```
