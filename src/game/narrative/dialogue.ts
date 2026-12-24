@@ -21,6 +21,7 @@ export type Trigger =
   | "recite"
   | "plea"
   | "given"
+  | "sign"
   | "known"
   | "echo"
   | "bossHalf"
@@ -40,6 +41,8 @@ export interface LineCondition {
   lessons?: [number, number];
   /** World memories already burned: [min, max]. */
   worldLost?: [number, number];
+  /** Memories of his own the ronin has lost, which is also how many letters have fallen from the gate: [min, max]. */
+  lost?: [number, number];
   /** Has any Combat memory been burned in this run? */
   combatLost?: boolean;
   bossDown?: boolean;
@@ -73,6 +76,8 @@ export interface Choice {
   label: string;
   /** Line spoken when picked; without it the conversation ends. */
   goto?: string;
+  /** Or: whatever he has to say about this now. */
+  about?: Trigger;
 }
 
 export interface DialogueLine {
@@ -89,6 +94,7 @@ export interface DialogueLine {
 }
 
 const LEAVE: Choice = { id: "leave", label: "Cúi đầu, rời đi" };
+const SIGN: Choice = { id: "sign", label: "Biển trên cổng mất chữ rồi", about: "sign" };
 
 /**
  * The Mentor's whole script. Lines get shorter and darker as World memories go; hints exist only
@@ -145,7 +151,7 @@ export const DIALOGUE: DialogueLine[] = [
     id: "ally-enemy",
     trigger: null,
     text: "Từng là một đệ tử của ta. Nó đốt hết ký ức để thắng một trận, rồi quên mất mình thắng vì ai.",
-    choices: [{ id: "parry", label: "Dạy con đỡ đòn", goto: "ally-parry" }, LEAVE],
+    choices: [{ id: "parry", label: "Dạy con đỡ đòn", goto: "ally-parry" }, { ...SIGN, label: "Biển trên cổng viết gì?" }, LEAVE],
   },
   {
     id: "ally-anchor",
@@ -159,7 +165,7 @@ export const DIALOGUE: DialogueLine[] = [
     when: { allegiance: "Ally", combatLost: true, worldLost: [0, 0] },
     priority: 5,
     text: "Tay con quên đường kiếm ta dạy rồi. Ta không nhắc nữa. Lời nhắc chỉ có ích cho người còn nhớ.",
-    choices: [LEAVE],
+    choices: [SIGN, LEAVE],
   },
   {
     id: "ally-world-1",
@@ -167,7 +173,7 @@ export const DIALOGUE: DialogueLine[] = [
     when: { allegiance: "Ally", worldLost: [1, 1] },
     priority: 6,
     text: "Trời nhạt đi, con thấy không? Không phải trời. Là con.",
-    choices: [LEAVE],
+    choices: [SIGN, LEAVE],
   },
   {
     id: "ally-world-2",
@@ -175,9 +181,9 @@ export const DIALOGUE: DialogueLine[] = [
     when: { allegiance: "Ally", worldLost: [2, 2] },
     priority: 7,
     text: "Ít màu quá. Ta sắp không nhận ra chỗ này.",
-    choices: [LEAVE],
+    choices: [SIGN, LEAVE],
   },
-  { id: "ally-world-3", trigger: "talk", when: { allegiance: "Ally", worldLost: [3, 9] }, priority: 8, text: "Trắng hết rồi.", choices: [LEAVE] },
+  { id: "ally-world-3", trigger: "talk", when: { allegiance: "Ally", worldLost: [3, 9] }, priority: 8, text: "Trắng hết rồi.", choices: [SIGN, LEAVE] },
 
   // Talking to an Ally once the boss is dead
   {
@@ -200,7 +206,7 @@ export const DIALOGUE: DialogueLine[] = [
     when: { allegiance: "Ally", bossDown: true, combatLost: true, worldLost: [0, 0] },
     priority: 10,
     text: "Về thôi. Ta dạy lại từ đầu. Mười năm nữa cũng được.",
-    choices: [LEAVE],
+    choices: [SIGN, LEAVE],
   },
   {
     id: "after-world",
@@ -208,9 +214,17 @@ export const DIALOGUE: DialogueLine[] = [
     when: { allegiance: "Ally", bossDown: true, worldLost: [1, 2] },
     priority: 10,
     text: "Nắm lấy tay áo ta. Đường xuống núi không còn như con nhớ đâu.",
-    choices: [LEAVE],
+    choices: [SIGN, LEAVE],
   },
-  { id: "after-white", trigger: "talk", when: { allegiance: "Ally", bossDown: true, worldLost: [3, 9] }, priority: 10, text: "Đi thôi, con.", choices: [LEAVE] },
+  { id: "after-white", trigger: "talk", when: { allegiance: "Ally", bossDown: true, worldLost: [3, 9] }, priority: 10, text: "Đi thôi, con.", choices: [SIGN, LEAVE] },
+
+  // The board over the gate: a letter falls with every memory the ronin loses, see plaque.ts
+  { id: "sign-whole", trigger: "sign", when: { lost: [0, 0] }, text: "Thanh Vân. Mây xanh. Tám chữ cái, sáng nào ta cũng đếm lại.", choices: [LEAVE] },
+  { id: "sign-few", trigger: "sign", when: { lost: [1, 3] }, text: "Mỗi lần con quên một điều, nó rụng một chữ. Ta chưa sơn lại, sợ con về không nhận ra cổng.", choices: [LEAVE] },
+  { id: "sign-than", trigger: "sign", when: { lost: [4, 4] }, text: "Giờ nó đọc là THAN. Than củi, hay than thở, ta chưa nghĩ ra.", choices: [LEAVE] },
+  { id: "sign-han", trigger: "sign", when: { lost: [5, 5] }, text: "Rụng thêm một chữ nữa thì còn chữ AN. Ta đọc trước rồi.", choices: [LEAVE] },
+  { id: "sign-an", trigger: "sign", when: { lost: [6, 6] }, text: "Chỉ còn chữ AN. Thôi, thế cũng được.", choices: [LEAVE] },
+  { id: "sign-blank", trigger: "sign", when: { lost: [7, 9] }, text: "Trống trơn. Mà con vẫn về đúng cổng. Lạ thật.", choices: [LEAVE] },
 
   // His first pupil asks for a name, and gets one or not
   { id: "plea-ally", trigger: "plea", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Nó xin con đấy. Cho hay không, ta không trách." },
@@ -476,11 +490,11 @@ export const DIALOGUE: DialogueLine[] = [
     when: { known: true, worldLost: [0, 1] },
     priority: 12,
     text: "Con nhìn ta như nhìn người qua đường. Không sao. Hồi ta mới nhặt con về, con cũng nhìn thế.",
-    choices: [{ id: "name", label: "Con tên là gì?", goto: "known-name" }, LEAVE],
+    choices: [{ id: "name", label: "Con tên là gì?", goto: "known-name" }, SIGN, LEAVE],
   },
-  { id: "known-talk-oath", trigger: "talk", when: { known: true, name: true, worldLost: [0, 1] }, priority: 13, text: "Con còn gọi được tên ta mà quên mình đã hứa gì. Không sao. Ta nhớ.", choices: [LEAVE] },
+  { id: "known-talk-oath", trigger: "talk", when: { known: true, name: true, worldLost: [0, 1] }, priority: 13, text: "Con còn gọi được tên ta mà quên mình đã hứa gì. Không sao. Ta nhớ.", choices: [SIGN, LEAVE] },
   { id: "known-name", trigger: null, text: "Xuống tới chân núi ta nói. Phải có gì cho con đi theo chứ.", choices: [LEAVE] },
-  { id: "known-talk-dark", trigger: "talk", when: { known: true, worldLost: [2, 9] }, priority: 12, text: "Đi theo đèn.", choices: [LEAVE] },
+  { id: "known-talk-dark", trigger: "talk", when: { known: true, worldLost: [2, 9] }, priority: 12, text: "Đi theo đèn.", choices: [SIGN, LEAVE] },
   { id: "known-purge-name", trigger: "purge", when: { known: true, burnedCard: "ten-su-phu" }, priority: 13, text: "Quên nốt tên ta rồi à. Để ta nhớ giùm." },
   { id: "known-purge", trigger: "purge", when: { known: true, burned: "Bond" }, priority: 12, text: "Quên nốt câu ấy rồi à. Để ta nhớ giùm." },
 

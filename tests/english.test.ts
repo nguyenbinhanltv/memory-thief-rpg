@@ -9,8 +9,8 @@ import { EN } from "../src/i18n/en";
 const sources = import.meta.glob<string>(["../src/**/*.{ts,tsx}", "!../src/i18n/**"], { query: "?raw", import: "default", eager: true });
 const VIETNAMESE = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i;
 
-/** Names of the languages themselves, and what only the Vietnamese version uses. */
-const ALONE = new Set(["Tiếng Việt", "Kẻ Đánh Cắp Ký Ức"]);
+/** Names of the languages themselves, what only the Vietnamese version uses, and a letter on the board over the gate. */
+const ALONE = new Set(["Tiếng Việt", "Kẻ Đánh Cắp Ký Ức", "Â"]);
 
 interface Found {
   file: string;

@@ -473,6 +473,31 @@ describe("The question", () => {
     }
   });
 
+  it("reads the board over the gate as it is now", () => {
+    const sign = (...burned: string[]) => {
+      const { memory, npc, last } = setup();
+      for (const id of burned) memory.purge(id);
+      npc.talk();
+      if (!burned.length) npc.choose("enemy");
+      npc.choose("sign");
+      return last().id;
+    };
+    const five = ["nhat-thiem", "nguyet-luan", "hoang-hon", "ho-soi-trang", "den-long"];
+    expect([0, 1, 3, 4, 5].map((n) => sign(...five.slice(0, n)))).toEqual(["sign-whole", "sign-few", "sign-few", "sign-than", "sign-han"]);
+    // Whoever is known by him may have lost everything.
+    const { memory, npc, last } = setup();
+    npc.recognise();
+    for (const id of [...five, "ten-su-phu"]) memory.purge(id);
+    npc.talk();
+    npc.choose("sign");
+    expect(last().id).toBe("sign-an");
+    npc.closeTalk();
+    memory.purge("loi-the");
+    npc.talk();
+    npc.choose("sign");
+    expect(last().id).toBe("sign-blank");
+  });
+
   it("stays open when the ronin bows out before answering", () => {
     const { npc, last } = asked("den-long");
     npc.choose("leave");

@@ -180,8 +180,8 @@ export class NPCSystem {
   choose(choiceId: string): void {
     // Asked and not answered, a question can be asked again.
     if (this.talking?.once && choiceId !== "leave") this.said.add(this.talking.id);
-    const next = this.talking?.choices?.find((c) => c.id === choiceId)?.goto;
-    const line = next ? DIALOGUE.find((l) => l.id === next) : undefined;
+    const chosen = this.talking?.choices?.find((c) => c.id === choiceId);
+    const line = chosen?.about ? this.pick(chosen.about) : DIALOGUE.find((l) => l.id === chosen?.goto);
     if (!line) return this.closeTalk();
     this.talking = line;
     this.speak(line, "talk");
@@ -409,6 +409,7 @@ export class NPCSystem {
       (when.lessons === undefined || (this.lessons >= when.lessons[0] && this.lessons <= when.lessons[1])) &&
       (when.burnedCard === undefined || this.lastPurge?.card.id === when.burnedCard) &&
       (when.worldLost === undefined || (lost >= when.worldLost[0] && lost <= when.worldLost[1])) &&
+      (when.lost === undefined || (this.memory.lost >= when.lost[0] && this.memory.lost <= when.lost[1])) &&
       (when.combatLost === undefined || this.combatLost === when.combatLost) &&
       (when.hollow ?? false) === this.current.hollow &&
       (when.known === undefined || when.known === this.current.known) &&

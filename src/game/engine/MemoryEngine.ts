@@ -143,6 +143,7 @@ export const STARTING_PASSIVE: readonly (CardSeed | null)[] = [
 const countOf = (domain: Domain) =>
   [...STARTING_ACTIVE, ...STARTING_PASSIVE].filter((seed) => seed?.domain === domain).length;
 
+const OWN = [...STARTING_ACTIVE, ...STARTING_PASSIVE].flatMap((card) => (card ? [card.id] : []));
 const STARTING_COUNT: Record<Domain, number> = {
   Combat: countOf("Combat"),
   World: countOf("World"),
@@ -209,6 +210,11 @@ export class MemoryEngine {
   domainStrength(domain: Domain): number {
     const own = this.cards().filter((card) => card.domain === domain && card.origin === "own");
     return own.reduce((sum, card) => sum + this.strength(card), 0) / STARTING_COUNT[domain];
+  }
+
+  /** How many of the memories the ronin came with are gone, burned or given away. One taken back counts as his again. */
+  get lost(): number {
+    return OWN.filter((id) => (this.find(id)?.decay ?? "Voided") === "Voided").length;
   }
 
   allVoided(domain: Domain): boolean {

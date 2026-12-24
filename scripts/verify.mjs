@@ -1315,6 +1315,41 @@ try {
   const cost = (await state()).render;
   check("and costs no shader and leaves nothing behind", cost.programs === base.programs && cost.tracked === base.tracked, `${base.programs}/${base.tracked} -> ${cost.programs}/${cost.tracked}`);
 
+  // ---------------------------------------------------------------- the board over the gate
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.step(70);
+  });
+  const board = { x: 640, y: 135, width: 160, height: 70 };
+  const crop = async () => (await page.screenshot({ clip: board })).toString("base64");
+  const named0 = (await state()).plaque;
+  const full = await crop();
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.forcePurge("Combat", "nhat-thiem");
+    m.step(200);
+  });
+  const named1 = (await state()).plaque;
+  const less = await crop();
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.lethal();
+    for (let i = 0; i < 200 && m.snapshot().phase !== "purge"; i++) m.advance(1);
+  });
+  await consider("hoang-hon", 200);
+  const thought = await state();
+  await run(() => window.__MEMORY_THIEF__.confirmPurge("nguyet-luan"));
+  await step(200);
+  const named2 = (await state()).plaque;
+  const fallen0 = await difference(full, less);
+  check(
+    "a letter falls from the gate with every memory, and a thought only makes it smoulder",
+    named0 === "THANHVÂN" && named1 === "THANVÂN" && thought.plaque === "THANVÂN" && thought.smoulder > 0.3 && thought.smoulder < 0.5 && named2 === "THANVÂ" && fallen0 > 0.03,
+    `${named0} ${named1} ${named2}, ${(fallen0 * 100).toFixed(0)}% of the board, ${thought.smoulder.toFixed(2)}`,
+  );
+
   // ---------------------------------------------------------------- he asks for a name
   const beg = async () => {
     await run(() => {
@@ -1680,13 +1715,16 @@ try {
   check("the title remembers the endings already seen", (await page.locator(".seen li[data-seen]").count()) === 6, await page.locator(".seen h2").innerText());
 
   const blank = await shot("title-blank", { x: 0.55, y: 0, width: 0.4, height: 0.35 });
-  check("after No-Self the title is a blank page", blank.saturation < 0.12, `saturation ${blank.saturation.toFixed(2)}`);
+  const bare = (await state()).plaque;
+  check("after No-Self the title is a blank page, and so is the board over the gate", blank.saturation < 0.12 && bare === "", `saturation ${blank.saturation.toFixed(2)}, “${bare}”`);
 
   // ---------------------------------------------------------------- the GPU goes away
   await page.getByRole("button", { name: "Bước vào sân" }).click();
   await page.waitForFunction(() => window.__MEMORY_THIEF__.snapshot().world.ink < 0.01, null, { timeout: 15000 });
   const welcome = await state();
-  check("and colour and a word about it come back with the first step", welcome.npc.line === "start-no-self", welcome.npc.line);
+  await page.waitForFunction(() => window.__MEMORY_THIEF__.snapshot().plaque === "THANHVÂN", null, { timeout: 5000 }).catch(() => {});
+  const written = (await state()).plaque;
+  check("and colour, the name and a word about it come back with the first step", welcome.npc.line === "start-no-self" && written === "THANHVÂN", `${welcome.npc.line}, ${written}`);
   await page.waitForTimeout(300);
   await run(() => {
     const canvas = document.querySelector("canvas.stage");

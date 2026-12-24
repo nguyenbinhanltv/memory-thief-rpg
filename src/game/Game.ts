@@ -27,6 +27,7 @@ import { exportRun } from "./narrative/endings";
 import { lastWords } from "./narrative/lastWords";
 import { NPCSystem } from "./narrative/NPCSystem";
 import type { SpokenLine } from "./narrative/NPCSystem";
+import { PLAQUE } from "./narrative/plaque";
 import { WITNESS } from "./narrative/witness";
 import { lastEnding, rememberEnding } from "./narrative/seenEndings";
 import { objectiveFor } from "./narrative/objective";
@@ -348,6 +349,7 @@ export class Game {
     // Whoever burned everything last time finds the title still blank. Colour comes back when he walks in.
     this.pass.setTarget(phase === "title" && this.npc.last === "no-self" ? BLANK_WORLD : worldLayers(this.memory), true);
     this.arena.reset(this.pass);
+    this.arena.plaque.reset(phase === "title" && this.npc.last === "no-self" ? PLAQUE.length : this.memory.lost);
     this.last.reset();
     this.pass.setOrigin(0, 0);
     this.inked = false;
@@ -687,6 +689,10 @@ export class Game {
     if (this.thought !== null && !this.offered) this.pondered.set(this.thought, (this.pondered.get(this.thought) ?? 0) + realDt);
     inkShared.uPixelHeight.value = this.height;
     this.arena.update(this.pass, this.loop.simTime, realDt);
+    // On the title after Vô Ngã nobody has written the name back yet.
+    const blank = this.ui.get().phase === "title" && this.npc.last === "no-self";
+    const lost = blank ? PLAQUE.length : this.memory.lost;
+    this.arena.plaque.update(realDt, lost, this.thought === null ? lost : this.memory.imagine(this.thought).lost);
     const subject = this.subject();
     this.rig.update(simDt, realDt, subject);
     inkShared.uSeeA.value.copy(this.chest);
