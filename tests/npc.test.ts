@@ -272,7 +272,7 @@ describe("Mentor", () => {
     expect(npc.preview(memory.find("manh-van-danh")!)[0]).toContain("không trách");
     expect(card).not.toBeNull();
     memory.purge("manh-van-danh", true);
-    expect(last().id).toBe("purge-combat-stolen");
+    expect(last().id).toBe("purge-combat-stolen-willing");
     memory.purge("nhat-thiem", true);
     expect(last().id).toBe("purge-willing");
 

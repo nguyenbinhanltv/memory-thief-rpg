@@ -75,6 +75,8 @@ export class Soundscape {
   private beat = 0;
   private nextHeart = 0;
   private readonly recent = new Map<string, number>();
+  /** The clock stands behind a menu: nothing but `update` may wake the sound. */
+  private halted = false;
   private level: number;
   private silent: boolean;
 
@@ -112,7 +114,7 @@ export class Soundscape {
   /** Call from a click or a key: browsers allow sound from there on. */
   unlock(): void {
     if (!this.ctx && typeof AudioContext !== "undefined") this.build(new AudioContext({ latencyHint: "interactive" }));
-    if (this.ctx?.state === "suspended") void this.ctx.resume();
+    if (this.ctx?.state === "suspended" && !this.halted) void this.ctx.resume();
   }
 
   play(name: Sound): void {
@@ -125,6 +127,7 @@ export class Soundscape {
 
   /** Once per frame, in real time. */
   update(scene: Scene): void {
+    this.halted = scene.halted;
     const { ctx } = this;
     if (!ctx) return;
     if (scene.halted || document.hidden) {
@@ -171,7 +174,7 @@ export class Soundscape {
   /** Frames stop in a hidden tab, so `update` cannot do this. */
   private readonly onVisibility = () => {
     if (document.hidden) void this.ctx?.suspend();
-    else void this.ctx?.resume();
+    else if (!this.halted) void this.ctx?.resume();
   };
 
   private sound(key: string, make: (voice: Voice) => void): void {

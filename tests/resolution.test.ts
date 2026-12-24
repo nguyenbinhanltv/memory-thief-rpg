@@ -38,6 +38,14 @@ describe("Resolution", () => {
     expect(scales.at(-1)).toBe(1);
   });
 
+  it("judges both scales in the same scene, and asks again when the machine slows down", () => {
+    const vsync = (ms: number) => 60 / Math.ceil(ms / (1000 / 60) - 1e-6);
+    const resolution = new Resolution();
+    // A boss who costs more than the courtyard, on a screen that locks to 60, 30 and 20.
+    const scales = run(resolution, 200, (scale, span) => vsync((10.5 + 20.5 * scale ** 2) * (span > 60 ? 1.12 : 1)));
+    expect(scales.at(-1)).toBe(0.6);
+  });
+
   it("tries again in a new run", () => {
     const resolution = new Resolution();
     run(resolution, 60, () => 30);

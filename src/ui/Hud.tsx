@@ -75,7 +75,7 @@ export function TopBar({ game, muted }: { game: Game; muted: boolean }) {
       <button type="button" onClick={act(() => game.toggleLog())}>
         Sổ ký ức <kbd>L</kbd>
       </button>
-      <button type="button" onClick={act(() => game.setMuted(!muted))}>
+      <button type="button" data-off={muted || undefined} onClick={act(() => game.setMuted(!muted))}>
         {muted ? "Bật tiếng" : "Tắt tiếng"} <kbd>M</kbd>
       </button>
       <button type="button" onClick={act(() => game.togglePerf())}>

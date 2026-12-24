@@ -122,11 +122,7 @@ export class CombatSystem {
       strike: (attack, combo) => this.playerStrike(attack, combo),
       skill: (skill) => this.playerSkill(skill),
     });
-    memory.events.on("steal", ({ replaced }) => {
-      if (!replaced) return;
-      this.forgetSwallowed(replaced.id);
-      this.spent.delete(replaced.id);
-    });
+    memory.events.on("steal", ({ replaced }) => replaced && this.forgetSwallowed(replaced.id));
     memory.events.on("purge", ({ card, willing }) => {
       this.burnInside(card);
       // A move thrown into the fire by choice is gone for both of them. Only a fall hands it back.
@@ -382,6 +378,8 @@ export class CombatSystem {
       this.events.emit("extractFailed", { enemy: open.enemy });
       return false;
     }
+    // What is still glowing is already spent: it turns to ash before anything new takes its place.
+    for (const id of [...this.spent]) this.consume(id);
     const seed = STOLEN_CARDS[taken.skill];
     const kept = seed !== undefined && this.memory.steal(seed) !== null;
     if (kept) {
@@ -574,7 +572,7 @@ export class CombatSystem {
         break;
       }
       case "ta_duong":
-        this.slowed = blaze ? 8 : 2 + 2 * strength;
+        this.slowed = (2 + 2 * strength) * (blaze ? BLAZE : 1);
         break;
       case "goi_ten": {
         if (!answered) break;

@@ -467,6 +467,29 @@ describe("Burning by choice", () => {
     expect(blaze.combat.useSlot(0)).toBe(false);
   });
 
+  it("names the anchor that melts with it", () => {
+    const { memory, npc } = duel("boss");
+    memory.togglePin("loi-the");
+    expect(previewBurn(memory.find("nhat-thiem")!, memory, npc).fate).toEqual(["Neo trên “Lời Thề Tông Môn” tan theo."]);
+    memory.togglePin("loi-the");
+    expect(previewBurn(memory.find("nhat-thiem")!, memory, npc).fate).toEqual([]);
+  });
+
+  it("holds the dusk three times as long when it burns", () => {
+    const slow = (burn: boolean) => {
+      const { combat } = duel("grunt");
+      if (burn) combat.sacrifice(2);
+      else combat.useSlot(2);
+      let most = 0;
+      for (let i = 0; i < 60; i++) {
+        combat.update(FIXED_STEP, still);
+        most = Math.max(most, combat.slowed);
+      }
+      return most;
+    };
+    expect(slow(true) / slow(false)).toBeCloseTo(BLAZE, 1);
+  });
+
   it("keeps the memory when a hit stops the cut, and refuses an anchored one", () => {
     const { combat, memory } = createRun();
     combat.sacrifice(0);
@@ -555,6 +578,25 @@ describe("One memory pays once", () => {
       combat.sacrifice(0);
     });
     expect(casts).toHaveBeenCalledOnce();
+  });
+
+  it("turns to ash before a theft can take its place", () => {
+    const { combat, enemy, memory } = duel("boss");
+    // A full deck, and the glowing card is the oldest fragment: the next theft wants exactly its slot.
+    memory.steal(STOLEN_CARDS.van_danh!);
+    combat.sacrifice(4);
+    wait(combat, 0.6);
+    expect(combat.burning).toBe(true);
+    enemy.force("b_devour");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    expect(combat.tryExtract()).toBe(true);
+    expect(memory.state.purges).toBe(1);
+    expect(memory.find("nhat-thiem")?.decay).toBe("Faded");
+    expect(memory.find("manh-thon-danh")?.decay).toBe("Intact");
+    wait(combat, 1.2);
+    expect(memory.find("manh-thon-danh")?.decay).toBe("Intact");
+    expect(memory.state.purges).toBe(1);
   });
 
   it("does not offer the burning card again when the next blow is fatal", () => {

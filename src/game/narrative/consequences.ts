@@ -54,9 +54,14 @@ export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSyst
   if (card.layer) body.push(...LAYER_LOSS[card.layer]);
   if (card.bond === "oath") body.push("Áo choàng tông môn cháy thành tro.");
   if (card.bond === "name") body.push("Khung thoại không còn hiện tên người.");
+  // An anchor melts in the next fire, whatever burns in it.
+  const anchored = memory.cards().find((c) => c.pinned && c.id !== card.id);
+  const melts = anchored ? [`Neo trên “${anchored.name}” tan theo.`] : [];
+  body.push(...melts);
   return {
     card,
     fate: [
+      ...melts,
       ...(fate.owner ? [`${fate.owner} lấy lại đòn này.`, again] : []),
       ...(card.skill === "goi_ten" && npc.state.allegiance !== "Ally" ? ["Gọi cũng không ai thưa."] : []),
       ...(fate.inside ? [`Không ra đòn: nó cháy trong bụng ${fate.inside}.`] : []),

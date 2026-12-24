@@ -143,6 +143,31 @@ try {
   // Everything a fight needs is compiled before the title screen shows.
   const compiled = (await state()).render.programs;
 
+  // Listen to the running game, not to a table: an analyser on whatever reaches the loudspeaker.
+  const listen = () =>
+    run(() => {
+      const connect = AudioNode.prototype.connect;
+      AudioNode.prototype.connect = function (to, ...rest) {
+        if (to instanceof AudioDestinationNode && this.context instanceof AudioContext) connect.call(this, (window.__ear = new AnalyserNode(this.context, { fftSize: 32768 })));
+        return connect.call(this, to, ...rest);
+      };
+      window.__starts = 0;
+      for (const kind of [OscillatorNode, AudioBufferSourceNode]) {
+        const { start } = kind.prototype;
+        kind.prototype.start = function (...args) {
+          window.__starts += 1;
+          return start.apply(this, args);
+        };
+      }
+    });
+  const loud = () =>
+    run(() => {
+      const data = new Float32Array(window.__ear.fftSize);
+      window.__ear.getFloatTimeDomainData(data);
+      return Math.sqrt(data.reduce((sum, v) => sum + v * v, 0) / data.length);
+    });
+  await listen();
+
   // ---------------------------------------------------------------- real time and real keys
   await page.getByRole("button", { name: "Bước vào sân" }).click();
   await page.waitForTimeout(500);
@@ -158,6 +183,16 @@ try {
   check("W walks towards the gate", live1.player.z < live0.player.z - 0.6, `z ${live0.player.z.toFixed(2)} -> ${live1.player.z.toFixed(2)}`);
   check("React hears about events, not frames", live1.uiRevision - live0.uiRevision <= 5, `${live1.uiRevision - live0.uiRevision} updates in ${elapsed} ticks`);
 
+  await page.waitForTimeout(900);
+  const playing = await loud();
+  await page.keyboard.press("KeyM");
+  await page.waitForTimeout(1300);
+  const mute = await loud();
+  await page.keyboard.press("KeyM");
+  await page.waitForTimeout(2500);
+  const again = await loud();
+  check("music plays, M silences it and brings it back", playing > 0.008 && mute < 1e-4 && again > 0.008, [playing, mute, again].map((v) => v.toFixed(4)).join(" "));
+
   // ---------------------------------------------------------------- pause, resize
   await page.keyboard.press("Escape");
   await page.waitForTimeout(250);
@@ -167,7 +202,14 @@ try {
   await page.waitForTimeout(1000);
   const held1 = (await state()).render.frames;
   check("the scene rests behind the pause menu", held1 - held0 <= 15, `${held1 - held0} pictures in a second`);
+  await page.locator(".volume input").focus();
+  await page.keyboard.press("Home");
   await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+  const slid = await state();
+  await page.keyboard.press("KeyM");
+  const back = await run(() => localStorage.getItem("memory-thief:volume"));
+  check("the slider lets go of Esc, and M finds a volume to come back to", slid.phase === "playing" && Number(back) > 0.5, `${slid.phase}, ${back}`);
   await run(() => {
     // Order of events in each frame: the message arrives after layout, observers and painting.
     const log = (window.__order = []);
@@ -404,8 +446,9 @@ try {
     m.step(38);
   });
   const danger = await shot("ink-danger");
-  const lines = await shot("ink-danger", { x: 0.667, y: 0.395, width: 0.326, height: 0.123 });
-  check("ink: outlines are smooth, not stairs", lines.steps < 1800, `${lines.steps} hard steps, 4491 without the pass`);
+  // The bamboo and the master. The lower limit fails when the box loses its outlines.
+  const lines = await shot("ink-danger", { x: 0, y: 0.18, width: 0.31, height: 0.33 });
+  check("ink: outlines are smooth, not stairs", lines.steps > 500 && lines.steps < 3400, `${lines.steps} hard steps, about 5500 without the pass`);
   // The forgotten water is a drawing now: dark strokes on it, not a blank page.
   await run(() => {
     window.__MEMORY_THIEF__.setCamera("overview");
@@ -733,6 +776,16 @@ try {
   // ---------------------------------------------------------------- what the ear gets, measured offline
   const { sounds, score } = await run(() => window.__MEMORY_THIEF__.measureSound());
   const heard = Object.entries(sounds);
+  const starts = await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.advance(1);
+    const before = window.__starts;
+    m.attack();
+    m.advance(12);
+    return window.__starts - before;
+  });
+  check("a cut in the game makes a sound", starts > 0, `${starts} sources`);
   const wrong = heard.filter(([, s]) => !(s.peak > 0.03 && s.peak < 0.95 && s.rms > 0.004)).map(([name, s]) => `${name} ${s.peak.toFixed(3)}`);
   check("every sound is there and none clips", heard.length >= 30 && wrong.length === 0, wrong.join(", ") || `${heard.length} sounds`);
   check("a parry is louder than a cut in the air, and rings", sounds.parry.rms > sounds.swing.rms * 2 && sounds.parry.bright > sounds.hit.bright * 3);

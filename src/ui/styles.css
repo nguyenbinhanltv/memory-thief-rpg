@@ -103,6 +103,8 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 
 .topbar { position: absolute; top: 20px; right: 20px; display: flex; gap: 0.5rem; }
 .topbar button { font-size: 13px; padding: 0.4rem 0.7rem; }
+/* On narrow screens the key is all that is left of the button. */
+.topbar [data-off] kbd { color: #ee8371; text-decoration: line-through; }
 .topbar kbd { margin-left: 0.3rem; color: var(--paper-2); }
 
 .foe { position: absolute; top: 20px; left: 50%; translate: -50% 0; text-align: center; }
@@ -161,6 +163,7 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
   animation: toast 2.8s forwards;
 }
 
+.hud[inert] .toast { animation-play-state: paused; }
 .toast[data-below] { top: 162px; }
 .toast[data-voice] { color: var(--paper-2); font: 600 19px/1.4 var(--text); text-wrap: balance; animation-duration: 4.2s; }
 .toast[data-voice="boss"] { color: #c9c1ff; }

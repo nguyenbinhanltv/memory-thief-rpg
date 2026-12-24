@@ -28,6 +28,7 @@ import { lastEnding, rememberEnding } from "./narrative/seenEndings";
 import { objectiveFor } from "./narrative/objective";
 import type { Domain, Vec2 } from "./types";
 import { UiBridge } from "./UiBridge";
+import type { Voice } from "./UiBridge";
 import { InkMaterials, inkShared } from "./vfx/inkMaterial";
 import { lampFire, MOVE_STROKES, SKILL_STROKES, SKILL_TONE } from "./vfx/strokes";
 import { Vfx } from "./vfx/Vfx";
@@ -42,6 +43,8 @@ import { deathTime } from "./world/dissolve";
 const TALK_RANGE = 2.6;
 const BARK_TIME = 5.2;
 const PURGE_DELAY = 0.65;
+/** As long as the voice animation in styles.css. */
+const VOICE_TIME = 4.2;
 const BURN_TIME = 1.5;
 const HUD_INTERVAL = 1 / 20;
 /** What the boss was called before he ate everything, this name included. */
@@ -101,6 +104,8 @@ export class Game {
   private slowLeft = 0;
   /** Seconds the camera stays on the Mentor for a story beat. */
   private beatLeft = 0;
+  /** How long the line of a boss or a soldier still stands. It waits behind the pause menu, like everything. */
+  private voiceLeft = 0;
   private autoMentor = false;
   private logFromPause = false;
   private talked = false;
@@ -281,7 +286,7 @@ export class Game {
     this.rig.reset();
     this.combat.reset(this.spawnPlayer, Math.PI);
     this.encounter.reset(this.loop.manual ? 0 : Math.floor(this.random() * 4));
-    this.purgeIn = this.slowLeft = this.barkLeft = this.beatLeft = 0;
+    this.purgeIn = this.slowLeft = this.barkLeft = this.beatLeft = this.voiceLeft = 0;
     this.autoMentor = this.logFromPause = this.talked = false;
     this.spawned = 0;
     this.lastPlace = null;
@@ -356,6 +361,8 @@ export class Game {
 
   setMuted(muted: boolean): void {
     this.sound.unlock();
+    // The slider at zero is no sound to come back to.
+    if (!muted && this.sound.volume === 0) this.sound.volume = 0.7;
     this.sound.muted = muted;
     this.ui.set({ sound: { volume: this.sound.volume, muted } });
   }
@@ -563,6 +570,7 @@ export class Game {
     if (this.purgeIn > 0 && (this.purgeIn -= realDt) <= 0) this.openPurge();
     if (this.slowLeft > 0 && (this.slowLeft -= realDt) <= 0) this.loop.timeScale = 1;
     this.beatLeft = Math.max(0, this.beatLeft - realDt);
+    if (this.voiceLeft > 0 && (this.voiceLeft -= realDt) <= 0) this.ui.set({ voice: null });
     if (this.barkLeft > 0 && (this.barkLeft -= realDt) <= 0 && this.ui.get().line?.mode === "bark") this.ui.set({ line: null });
   }
 
@@ -733,8 +741,7 @@ export class Game {
       vfx.splat(at, heavy ? 1.15 : 0.75, "ink", 0.4);
       vfx.spray(at, heavy ? 22 : 11, enemy.def.kind === "boss" ? "spirit" : "ink", 4.2, { dir });
       if (killed && enemy.def.kind === "grunt") {
-        const text = `“${lastWords(this.fallen++ + this.runs * 3, enemy.stolen.size > 0)}”`;
-        ui.set({ voice: { key: ++this.key, text, who: "soldier" } });
+        this.speak(lastWords(this.fallen++ + this.runs * 3, enemy.stolen.size > 0), "soldier");
       }
       if (killed && enemy.def.kind === "boss") {
         this.bossSays("dying", { mentorDown: npc.state.defeated, answered: this.bothCalled, worldLost: npc.worldLost });
@@ -1014,7 +1021,12 @@ export class Game {
   }
 
   private bossSays(moment: BossMoment, facts?: BossFacts): void {
-    this.ui.set({ voice: { key: ++this.key, text: `“${bossSays(moment, facts)}”`, who: "boss" } });
+    this.speak(bossSays(moment, facts), "boss");
+  }
+
+  private speak(words: string, who: Voice): void {
+    this.voiceLeft = VOICE_TIME;
+    this.ui.set({ voice: { key: ++this.key, text: `“${words}”`, who } });
   }
 
   private toast(text: string): void {

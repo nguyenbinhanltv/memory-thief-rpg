@@ -247,6 +247,13 @@ export const DIALOGUE: DialogueLine[] = [
     text: "Thứ ấy chưa bao giờ là của con. Để nó về.",
   },
   {
+    id: "purge-combat-stolen-willing",
+    trigger: "purge",
+    when: { allegiance: "Ally", burned: "Combat", origin: "stolen", willing: [0, 99], worldLost: [0, 1] },
+    priority: 7,
+    text: "Thứ ấy chưa bao giờ là của con. Giờ cũng chẳng còn là của ai.",
+  },
+  {
     id: "purge-combat-stolen-dark",
     trigger: "purge",
     when: { allegiance: "Ally", burned: "Combat", origin: "stolen", worldLost: [2, 9] },

@@ -51,7 +51,7 @@ export interface InputHooks {
 }
 
 const typing = (event: Event) =>
-  event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable]") !== null;
+  event.target instanceof HTMLElement && event.target.closest("input:not([type=range]), textarea, select, [contenteditable]") !== null;
 
 /** Keyboard and mouse on the canvas. Returns raw axes; the game turns them to camera space. */
 export class Input {
@@ -65,6 +65,8 @@ export class Input {
       "keydown",
       (event) => {
         if (typing(event) || event.ctrlKey || event.metaKey || event.altKey) return;
+        // A slider wants its arrows and nothing else: Esc, M and L still belong to the game.
+        if (event.target instanceof HTMLInputElement && event.code.startsWith("Arrow")) return;
         const command = KEYS[event.code];
         // Focused buttons keep Space for themselves.
         if (event.code === "Space" && event.target instanceof HTMLButtonElement) return;
