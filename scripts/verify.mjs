@@ -251,6 +251,43 @@ try {
   check("the log exports as Markdown", markdown.startsWith("# Kẻ Đánh Cắp Ký Ức") && markdown.includes("**Đốt** Tên Sư Phụ"));
   await page.keyboard.press("KeyL");
 
+  // ---------------------------------------------------------------- stealing yourself back
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.step(40);
+    m.setCamera("follow");
+    // Only the Mentor matters here: put the boss out of the way.
+    while (m.snapshot().enemies.some((e) => e.kind === "boss" && e.hp > 0)) m.hurt(5000);
+    m.step(1);
+  });
+  await until((s) => s.enemies.every((e) => e.kind === "mentor"), 400);
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.hurt(330);
+    m.step(30);
+    const { x, z } = m.snapshot().enemies[0];
+    const d = Math.hypot(x, z) || 1;
+    m.place(x - (x / d) * 1.9, z - (z / d) * 1.9);
+    m.step(2);
+    m.force("m_staff");
+  });
+  await until((s) => s.enemies[0].strikeIn !== null && s.enemies[0].strikeIn < 0.13, 200);
+  await page.keyboard.press("KeyK");
+  await until((s) => s.extract !== null, 30);
+  await step(6);
+  await page.waitForTimeout(80);
+  check("reclaim: the prompt offers the lost Bond", (await page.locator(".extract p").textContent()) === "Đoạt lại “Tên Sư Phụ”");
+  await page.keyboard.press("KeyE");
+  await step(75);
+  const hollow = await state();
+  await shot("bond-reclaimed");
+  check("reclaim: the Bond is back, cracked and stolen", hollow.deck.some((c) => c.id === "ten-su-phu" && c.decay === "Fractured" && c.origin === "stolen"));
+  check("reclaim: the Mentor stops fighting and knows nobody", hollow.npc.hollow && !hollow.npc.engaged && hollow.enemies.every((e) => e.kind !== "mentor"), hollow.npc.line);
+  await until((s) => s.phase === "ended", 700);
+  await step(1);
+  await shot("ending-thief");
+  check("reclaim: the run ends as the Memory Thief", (await state()).summary?.ending === "thief");
+
   // ---------------------------------------------------------------- whole runs, both named endings
   await run(() => {
     const m = window.__MEMORY_THIEF__;

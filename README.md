@@ -25,6 +25,7 @@ pnpm dev            # http://localhost:5290
 | `pnpm typecheck` | TypeScript, strict |
 | `pnpm test` | Unit tests, including whole runs played by a bot without a renderer |
 | `pnpm build` | Production build in `dist/` |
+| `pnpm shots` | Pictures of the four reference states in `artifacts/shots`, in about ten seconds |
 | `pnpm verify` | Plays the build in headless WebGL, writes `artifacts/verify/*.png` and `report.json`, fails on any console or page error |
 | `pnpm check` | typecheck, test, build and verify |
 
@@ -68,8 +69,11 @@ your deck, and that enemy cannot use it again. Fragments fill the empty slot fir
 | Bond | His name leaves the dialogue box, or the sect cloak burns | Ally → Stranger at once, Hostile 9 s later or on the second Bond; joins the boss fight, or waits until it is over |
 
 **Endings.** *Remembered Self* with both Bond memories kept, *No-Self (Vô Ngã)* with every World and
-Bond memory burned. The rules also allow burning only some of them, so there is a third ending,
-*Fragmented Self*, for everything in between. The run exports as Markdown.
+Bond memory burned, *Memory Thief* when you took a burned Bond back from the master, and *Fragmented
+Self* for everything in between. The run exports as Markdown.
+
+**Stealing yourself back.** A hostile master below half strength can be parried and robbed of what he
+remembers of you. The Bond returns, cracked. He puts the staff down and does not know you any more.
 
 ## How it is built
 
@@ -85,6 +89,7 @@ src/game/world/       Assets, Arena, ActorView
 src/game/Game.ts      wires the simulation to the picture and the UI
 src/game/snapshot.ts  window.__MEMORY_THIEF__
 src/ui/               React overlay
+docs/memory-log.md    what each polish round changed, and the backlog
 ```
 
 - Combat, memory, narrative and the encounter run without Three.js, at a fixed 60 Hz on their own

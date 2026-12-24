@@ -15,6 +15,7 @@
     "test": "vitest run",
     "build": "vite build",
     "preview": "vite preview",
+    "shots": "node scripts/shots.mjs",
     "verify": "node scripts/verify.mjs",
     "check": "pnpm typecheck && pnpm test && pnpm build && pnpm verify"
   },
