@@ -3,6 +3,8 @@ import { beatNotes, tempo } from "./score";
 import type { Mood, Note } from "./score";
 import { SKILL_SOUNDS, SOUNDS } from "./sounds";
 import type { Sound } from "./sounds";
+import { speak, syllables } from "./speech";
+import type { Throat } from "./speech";
 import { looped, metal, pluck, tone } from "./synth";
 import type { Voice } from "./synth";
 
@@ -48,7 +50,7 @@ export function perform(voice: Voice, note: Note, beat: number): void {
     case "bell":
       return metal(voice, frequency, [1, 2.76, 5.4], 1.8, 0.075 * note.gain);
     case "pad":
-      for (const detune of [0.997, 1.004]) tone(voice, { from: frequency * detune, life: note.beats * beat * 1.15, gain: 0.085 * note.gain, attack: beat * 2, type: "triangle" });
+      for (const detune of [0.997, 1.004]) tone(voice, { from: frequency * detune, life: note.beats * beat * 1.15, gain: 0.05 * note.gain, attack: beat * 2, hold: beat * 5.5, type: "triangle" });
       return;
     case "drum":
       return tone(voice, { from: 112, to: 46, life: 0.42, gain: 0.5 * note.gain });
@@ -77,13 +79,18 @@ export class Soundscape {
   private readonly recent = new Map<string, number>();
   /** The clock stands behind a menu: nothing but `update` may wake the sound. */
   private halted = false;
+  private voices!: GainNode;
+  /** The line being spoken, so the next one can cut it short. */
+  private speaking: { bus: GainNode; until: number } | null = null;
+  private hushed = false;
   private level: number;
   private silent: boolean;
 
   constructor() {
     const saved = Number(read(VOLUME_KEY) ?? "0.7");
     this.level = Number.isFinite(saved) ? Math.min(1, Math.max(0, saved)) : 0.7;
-    this.silent = read(MUTE_KEY) === "1";
+    // The slider at zero is as silent as the key.
+    this.silent = read(MUTE_KEY) === "1" || this.level === 0;
   }
 
   /** For checks: "none" before the first key press. */
@@ -125,6 +132,23 @@ export class Soundscape {
     this.sound(id, SKILL_SOUNDS[id]);
   }
 
+  /** Speaks a line in the tones it is written with. Whoever speaks next has the floor. */
+  say(text: string, throat: Throat, longest = Infinity): void {
+    const { ctx } = this;
+    if (!ctx || ctx.state !== "running" || this.silent) return;
+    const now = ctx.currentTime;
+    this.speaking?.bus.gain.setTargetAtTime(0, now, 0.02);
+    this.speaking = null;
+    const said = syllables(text, throat.pace);
+    if (!said.length) return;
+    const length = said.at(-1)!.at + said.at(-1)!.life;
+    const bus = ctx.createGain();
+    bus.connect(this.voices);
+    const pace = throat.pace * Math.min(1, longest / length);
+    const until = now + 0.03 + speak({ ctx, out: bus, at: now + 0.03 }, text, { ...throat, pace });
+    this.speaking = { bus, until };
+  }
+
   /** Once per frame, in real time. */
   update(scene: Scene): void {
     this.halted = scene.halted;
@@ -141,14 +165,23 @@ export class Soundscape {
     glide(this.echo.gain, 0.34 * scene.pond);
     glide(this.water.gain, 0.05 * scene.pond);
     glide(this.wind.gain, 0.05 + 0.05 * (1 - scene.sky));
-    glide(this.music.gain, scene.playing ? 0.62 : 0.4);
+    const spoken = this.speaking !== null && now < this.speaking.until;
+    if (scene.hush) glide(this.music.gain, 0, 0.08);
+    else glide(this.music.gain, spoken ? 0.34 : scene.playing ? 0.62 : 0.4, spoken ? 0.08 : 0.4);
 
     if (scene.frayed && now >= this.nextHeart) {
       this.nextHeart = now + 1.05;
       this.play("heart");
     }
-    if (this.nextBeat < now) this.nextBeat = now + 0.05;
     const length = 60 / tempo(scene);
+    if (this.hushed && !scene.hush) {
+      // The first note after the silence is the one his name stands for. Without the name nothing comes, for longer.
+      this.beat = 0;
+      this.nextBeat = now + (scene.name > 0 ? 2 * length : 2);
+      if (scene.name > 0) pluck({ ctx, out: this.music, at: now + 0.05 }, D4, 0.4 * scene.name, 2.3);
+    }
+    this.hushed = scene.hush === true;
+    if (this.nextBeat < now) this.nextBeat = now + 0.05;
     while (this.nextBeat < now + AHEAD) {
       for (const note of beatNotes(this.beat, scene)) {
         perform({ ctx, out: this.music, at: this.nextBeat + note.at * length }, note, length);
@@ -162,6 +195,7 @@ export class Soundscape {
   reset(): void {
     this.beat = 0;
     this.nextHeart = 0;
+    this.hushed = false;
     this.recent.clear();
   }
 
@@ -171,10 +205,9 @@ export class Soundscape {
     this.ctx = null;
   }
 
-  /** Frames stop in a hidden tab, so `update` cannot do this. */
+  /** Frames stop in a hidden tab, so `update` cannot do this. Waking up again is left to the first frame. */
   private readonly onVisibility = () => {
     if (document.hidden) void this.ctx?.suspend();
-    else if (!this.halted) void this.ctx?.resume();
   };
 
   private sound(key: string, make: (voice: Voice) => void): void {
@@ -193,8 +226,8 @@ export class Soundscape {
 
   private build(ctx: AudioContext): void {
     this.ctx = ctx;
-    const { master, effects, music, echo, veil } = buildDesk(ctx, ctx.destination);
-    Object.assign(this, { master, effects, music, echo, veil });
+    const { master, effects, music, echo, veil, voices } = buildDesk(ctx, ctx.destination);
+    Object.assign(this, { master, effects, music, echo, veil, voices });
     master.gain.value = 0;
     this.applyLevel();
     this.wind = this.bed(ctx, "bandpass", 320, 0.6, 0.11);
@@ -252,9 +285,13 @@ export function buildDesk(ctx: BaseAudioContext, destination: AudioNode) {
   damp.type = "lowpass";
   damp.frequency.value = 2100;
   back.gain.value = 0.42;
+  // Voices pass by the veil: in slow motion the line that matters most stays clear.
+  const voices = ctx.createGain();
+  voices.connect(limiter);
+  voices.connect(echo);
   effects.connect(echo);
   music.connect(echo);
   echo.connect(delay).connect(damp).connect(veil);
   damp.connect(back).connect(delay);
-  return { master, effects, music, echo, veil };
+  return { master, effects, music, echo, veil, voices };
 }

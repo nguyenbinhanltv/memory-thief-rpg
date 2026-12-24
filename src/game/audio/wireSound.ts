@@ -3,6 +3,7 @@ import type { Encounter } from "../engine/Encounter";
 import type { MemoryEngine } from "../engine/MemoryEngine";
 import type { NPCSystem } from "../narrative/NPCSystem";
 import type { Soundscape } from "./Soundscape";
+import { THROATS } from "./speech";
 
 interface Sources {
   combat: CombatSystem;
@@ -10,6 +11,9 @@ interface Sources {
   npc: NPCSystem;
   encounter: Encounter;
 }
+
+/** A bark has to be over before its box closes. */
+const LONGEST_BARK = 5;
 
 /** Which event makes which sound. Nothing here can change the game. */
 export function wireSound(sound: Soundscape, { combat, memory, npc, encounter }: Sources): void {
@@ -40,7 +44,11 @@ export function wireSound(sound: Soundscape, { combat, memory, npc, encounter }:
   c.on("spawn", ({ enemy }) => sound.play(enemy.def.kind === "boss" ? "boss" : enemy.def.kind === "mentor" ? "turned" : "soldier"));
   c.on("lethal", () => sound.play("fall"));
   memory.events.on("purge", ({ willing }) => willing || sound.play("burn"));
-  npc.events.on("line", () => sound.play("word"));
+  npc.events.on("line", ({ text, mode, allegiance }) => {
+    // Whoever has forgotten his name hears a stranger: the words are there, the melody is not.
+    const range = allegiance === "Ally" ? 1 : 0.3 + 0.7 * memory.bondStrength("name");
+    sound.say(text, { ...THROATS.master, range }, mode === "bark" ? LONGEST_BARK : undefined);
+  });
   npc.events.on("allegiance", ({ to }) => sound.play(to === "Ally" ? "home" : "turned"));
   encounter.events.on("ended", ({ survived, ending }) => survived && ending !== "no-self" && sound.play("home"));
 }

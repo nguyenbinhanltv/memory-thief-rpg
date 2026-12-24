@@ -33,12 +33,13 @@ export function looped(ctx: BaseAudioContext): AudioBufferSourceNode {
   return source;
 }
 
-/** Quick rise, exponential fall to silence. */
-function shape(ctx: BaseAudioContext, at: number, attack: number, life: number, gain: number): GainNode {
+/** Quick rise, a rest at the top if there is one, exponential fall to silence. */
+function shape(ctx: BaseAudioContext, at: number, attack: number, life: number, gain: number, hold = 0): GainNode {
   const node = ctx.createGain();
   node.gain.setValueAtTime(0.0001, at);
   node.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), at + attack);
-  node.gain.exponentialRampToValueAtTime(0.0001, at + Math.max(attack + 0.01, life));
+  if (hold) node.gain.setValueAtTime(Math.max(0.0002, gain), at + attack + hold);
+  node.gain.exponentialRampToValueAtTime(0.0001, at + Math.max(attack + hold + 0.01, life));
   return node;
 }
 
@@ -49,16 +50,18 @@ interface ToneOptions {
   gain: number;
   attack?: number;
   delay?: number;
+  /** Seconds at full strength before it fades. */
+  hold?: number;
   type?: OscillatorType;
 }
 
-export function tone({ ctx, out, at }: Voice, { from, to = from, life, gain, attack = 0.004, delay = 0, type = "sine" }: ToneOptions): void {
+export function tone({ ctx, out, at }: Voice, { from, to = from, life, gain, attack = 0.004, delay = 0, hold = 0, type = "sine" }: ToneOptions): void {
   const start = at + delay;
   const osc = ctx.createOscillator();
   osc.type = type;
   osc.frequency.setValueAtTime(from, start);
   osc.frequency.exponentialRampToValueAtTime(Math.max(1, to), start + life);
-  const level = shape(ctx, start, attack, life, gain);
+  const level = shape(ctx, start, attack, life, gain, hold);
   osc.connect(level).connect(out);
   osc.start(start);
   osc.stop(start + life + 0.02);
@@ -104,7 +107,7 @@ export function pluck({ ctx, out, at }: Voice, frequency: number, gain: number, 
     for (let i = 0; i < size; i++) ring[i] = (random() * 2 - 1) * (i < size * 0.5 ? 1 : 0.6);
     buffer = ctx.createBuffer(1, Math.floor(rate * 2.4), rate);
     const data = buffer.getChannelData(0);
-    // The ring holds whole samples. Playing it a hair faster or slower puts the string in tune.
+    // The ring holds whole samples, and the averaging below looks 0.48 of one ahead. The playback rate makes up for both.
     for (let i = 0; i < data.length; i++) {
       const j = i % size;
       const next = ring[(j + 1) % size]!;
@@ -116,7 +119,7 @@ export function pluck({ ctx, out, at }: Voice, frequency: number, gain: number, 
   const start = at + delay;
   const source = ctx.createBufferSource();
   source.buffer = buffer;
-  source.playbackRate.value = (frequency * Math.max(2, Math.floor(ctx.sampleRate / frequency))) / ctx.sampleRate;
+  source.playbackRate.value = (frequency * (Math.max(2, Math.floor(ctx.sampleRate / frequency)) - 0.48)) / ctx.sampleRate;
   const level = shape(ctx, start, 0.003, Math.min(life, 2.3), gain);
   const body = ctx.createBiquadFilter();
   body.type = "lowpass";

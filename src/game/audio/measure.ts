@@ -1,6 +1,8 @@
 import { beatNotes, tempo } from "./score";
 import type { Mood } from "./score";
 import { SKILL_SOUNDS, SOUNDS } from "./sounds";
+import { speak, syllables, THROATS } from "./speech";
+import type { Throat } from "./speech";
 import { buildDesk, perform } from "./Soundscape";
 
 export interface Loudness {
@@ -40,6 +42,35 @@ function weigh(data: Float32Array): Loudness {
   let end = data.length - 1;
   while (end > 0 && Math.abs(data[end]!) < peak / 100) end -= 1;
   return { peak, rms, length: end / RATE, bright: crossings / Math.max(0.05, end / RATE) };
+}
+
+/** Pitch of a stretch of sound by autocorrelation, in Hz. */
+function pitchOf(data: Float32Array, from: number, to: number): number {
+  const part = data.subarray(Math.floor(from * RATE), Math.floor(to * RATE));
+  let best = 0;
+  let found = 0;
+  for (let lag = Math.floor(RATE / 700); lag < Math.min(RATE / 50, part.length * 0.7); lag++) {
+    let sum = 0;
+    let power = 1e-9;
+    for (let i = 0; i + lag < part.length; i++) {
+      sum += part[i]! * part[i + lag]!;
+      power += part[i]! ** 2 + part[i + lag]! ** 2;
+    }
+    const match = (2 * sum) / power;
+    // The first strong peak, not one of its multiples.
+    if (match > best + 0.02) [best, found] = [match, lag];
+  }
+  return found ? RATE / found : 0;
+}
+
+/** How far the pitch of one word moves from its first third to its last: 1 = flat. */
+export async function measureTone(word: string, who: keyof typeof THROATS): Promise<number> {
+  const throat: Throat = { ...THROATS[who], pace: 0.6 };
+  const life = syllables(word, throat.pace)[0]!.life;
+  const ctx = new OfflineAudioContext(1, Math.ceil((life + 0.3) * RATE), RATE);
+  speak({ ctx, out: ctx.destination, at: 0 }, word, throat);
+  const data = (await ctx.startRendering()).getChannelData(0);
+  return pitchOf(data, life * 0.7, life * 0.92) / pitchOf(data, life * 0.08, life * 0.3);
 }
 
 /** Renders every effect and one round of the score without a loudspeaker, and weighs them. */

@@ -8,6 +8,8 @@ export interface Mood {
   name: number;
   /** 0 = nobody left to fight, 1 = soldiers, 2 = the Name Eater. */
   fight: 0 | 1 | 2;
+  /** Somebody has just died with his name on his lips. */
+  hush?: boolean;
 }
 
 export interface Note {
@@ -40,6 +42,7 @@ export const tempo = (mood: Mood): number => 62 + 10 * mood.fight;
 
 /** The notes that start in one beat. Pure: every burned memory takes its own voice out of the music. */
 export function beatNotes(beat: number, mood: Mood): Note[] {
+  if (mood.hush) return [];
   const index = Math.floor(beat / PHRASE) % PHRASES.length;
   const inPhrase = beat % PHRASE;
   const inside = (at: number) => at >= inPhrase && at < inPhrase + 1;

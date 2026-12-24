@@ -1,4 +1,5 @@
 import type { SkillId } from "../types";
+import { speak, THROATS } from "./speech";
 import { breath, crackle, metal, pluck, tone } from "./synth";
 import type { Voice } from "./synth";
 
@@ -89,7 +90,6 @@ export const SOUNDS = {
     breath(v, { from: 2400, to: 300, life: 0.5, gain: 0.2, attack: 0.004 });
   },
   home: (v: Voice) => [0, 7, 12].forEach((s, i) => pluck(v, note(s), 0.4, 2.3, i * 0.14)),
-  word: (v: Voice) => breath(v, { from: 1500, to: 2300, life: 0.07, gain: 0.2, attack: 0.012, q: 2 }),
   step: (v: Voice) => breath(v, { from: 420, to: 180, life: 0.08, gain: 0.55, attack: 0.004, q: 0.9 }),
 } as const satisfies Record<string, (voice: Voice) => void>;
 
@@ -110,7 +110,7 @@ export const SKILL_SOUNDS: Record<SkillId, (voice: Voice) => void> = {
   },
   goi_ten: (v) => {
     metal(v, 587, [1, 2.76, 5.4], 1.9, 0.26);
-    [0, 7].forEach((s) => tone(v, { from: note(s), life: 1.4, gain: 0.12, attack: 0.25, delay: 0.1, type: "triangle" }));
+    speak(v, "Vô Trần", THROATS.ronin);
   },
   thich_hon: (v) => {
     breath(v, { from: 3800, to: 700, life: 0.2, gain: 0.46, attack: 0.008, q: 1.4 });

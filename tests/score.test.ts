@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { beatNotes, PHRASE } from "../src/game/audio/score";
 import type { Mood, Note } from "../src/game/audio/score";
+import { CONTOUR, syllables } from "../src/game/audio/speech";
+import { DIALOGUE } from "../src/game/narrative/dialogue";
 
 const whole: Mood = { sky: 1, lantern: 1, name: 1, fight: 0 };
 const round = (mood: Mood, phrases = 4): Note[] => Array.from({ length: PHRASE * phrases }, (_, beat) => beatNotes(beat, mood)).flat();
@@ -35,5 +37,37 @@ describe("The score", () => {
       expect(note.at).toBeGreaterThanOrEqual(0);
       expect(note.at).toBeLessThan(1);
     }
+  });
+});
+
+describe("Silence", () => {
+  it("is complete while somebody dies with his name on his lips", () => {
+    expect(Array.from({ length: 64 }, (_, beat) => beatNotes(beat, { ...whole, fight: 2, hush: true })).flat()).toEqual([]);
+  });
+});
+
+describe("The one-string voice", () => {
+  it("reads the tones out of the writing", () => {
+    expect(syllables("Tuyết Hành. À.").map((s) => s.tone)).toEqual(["sac", "huyen", "huyen"]);
+    expect(syllables("Nửa ngã nặng ta").map((s) => s.tone)).toEqual(["hoi", "nga", "nang", "ngang"]);
+    expect(syllables("...")).toEqual([]);
+    // The name of a key is not spoken.
+    expect(syllables("đỡ [K]")).toHaveLength(1);
+  });
+
+  it("has a syllable for every word of the script", () => {
+    for (const { id, text } of DIALOGUE) {
+      const words = text.replace(/\[.*?\]/g, "").match(/[\p{L}\p{M}]+/gu)?.length ?? 0;
+      expect(syllables(text), id).toHaveLength(words);
+    }
+  });
+
+  it("rises and falls the way the marks say", () => {
+    const end = (tone: keyof typeof CONTOUR) => CONTOUR[tone].at(-1)![1] - CONTOUR[tone][0]![1];
+    expect(end("ngang")).toBe(0);
+    expect(end("sac")).toBeGreaterThan(3);
+    expect(end("huyen")).toBeLessThan(-2);
+    expect(end("nga")).toBeGreaterThan(end("sac"));
+    expect(end("nang")).toBeLessThan(end("huyen"));
   });
 });
