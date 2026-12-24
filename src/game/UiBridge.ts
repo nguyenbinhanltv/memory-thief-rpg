@@ -20,7 +20,8 @@ export interface UiState {
   speaker: string;
   line: SpokenLine | null;
   purge: { cause: string; options: BurnPreview[] } | null;
-  extract: { key: number; label: string; available: boolean } | null;
+  /** `act` is the same in one or two words, for a button under a thumb. */
+  extract: { key: number; label: string; act: string; available: boolean } | null;
   /** The boss is asking for a name. */
   plea: { key: number } | null;
   /** `lesson` marks the first call ever, which also explains itself. */

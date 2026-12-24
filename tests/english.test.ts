@@ -87,6 +87,13 @@ describe("English", () => {
     expect(translate("vi", "Đốt “{0}”", ["Tuyết Hành"])).toBe("Đốt “Tuyết Hành”");
   });
 
+  it("puts one article before whoever dealt the blow", () => {
+    const blow = (who: string) => translate("en", "{0} của {1}", ["Trượng Hồi", who]);
+    expect(blow("Người cầm đèn")).toBe("the lantern bearer's Staff Sweep");
+    expect(blow("Sư phụ Vô Trần")).toBe("Master Evenfall's Staff Sweep");
+    expect(blow("Kẻ Nuốt Tên")).toBe("the Name Eater's Staff Sweep");
+  });
+
   it("stays out of the way of the other tests", () => {
     expect(language).toBe("vi");
   });

@@ -237,6 +237,67 @@ try {
     await step(90);
     const burned = await state();
     check("the next card burns, and only that one", burned.deck.filter((c) => c.decay === "Voided").length === 1 && !(await page.locator(".prices").isVisible()), JSON.stringify(burned.log.at(-1)));
+    // The button that lights up says what it does, and the line above it what that costs.
+    const offered = async (scene) => {
+      await run(scene);
+      for (let i = 0; i < 300 && !(await run(() => { const e = window.__MEMORY_THIEF__.snapshot().enemies[0]; return e.strikeIn !== null && e.strikeIn < 0.12; })); i++) await run(() => window.__MEMORY_THIEF__.advance(1));
+      await tap(1, ".pad.parry");
+      for (let i = 0; i < 40 && !(await state()).extract; i++) await run(() => window.__MEMORY_THIEF__.advance(1));
+      await step(2);
+      await page.waitForTimeout(80);
+      return { pad: await page.locator(".pad.steal").innerText(), line: await page.locator(".cue.extract p").innerText(), faults: await run(inspect) };
+    };
+    const theft = await offered(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.step(30);
+      m.give("thich_hon");
+      m.boss();
+      m.step(150);
+      const { x, z } = m.snapshot().enemies[0];
+      m.place(x, z + 2, Math.PI);
+      m.rest();
+      m.force("b_slam");
+    });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(out, "844x390-theft.png") });
+    check("on a phone the price of a theft is named before the tap", theft.pad.includes("Steal") && theft.line.includes("forget “Soul Thrust”") && theft.faults.length === 0, `${theft.pad}: ${theft.line} ${theft.faults.join(" | ")}`);
+
+    // Falling with the burning hand open: after the forgetting the next tap is a plain skill again.
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.step(30);
+      m.place(0, 0.4, Math.PI);
+      m.begin();
+      m.step(100);
+      m.rest();
+    });
+    await tap(1, ".pad.burn");
+    await step(2);
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.lethal();
+      for (let i = 0; i < 200 && m.snapshot().phase !== "purge"; i++) m.advance(1);
+      m.confirmPurge("ten-su-phu");
+      m.step(240);
+    });
+    await page.waitForTimeout(100);
+    await tap(1, ".deck-group:nth-of-type(2) li:nth-child(1) .card-act");
+    await step(100);
+    const after = await state();
+    check("after the forgetting a tap does not burn", after.deck.find((c) => c.id === "nhat-thiem").decay === "Intact", after.deck.find((c) => c.id === "nhat-thiem").decay);
+    // Opening and closing the hand does not light old fires.
+    await page.waitForTimeout(1500);
+    await tap(1, ".pad.burn");
+    await step(2);
+    await page.waitForTimeout(100);
+    await tap(1, ".pad.burn");
+    await step(2);
+    await page.waitForTimeout(100);
+    const relit = await run(() => document.getAnimations().filter((a) => a.animationName === "burn" && a.playState === "running").length);
+    check("closing the burning hand lights no old card", relit === 0, `${relit}`);
+
     // The Name Eater asks for a name, and one thumb can give it.
     await run(() => {
       const m = window.__MEMORY_THIEF__;
@@ -355,6 +416,30 @@ try {
       await page.screenshot({ path: join(out, `1440x860-${name}.png`) });
       wrong.push(...(await frame.evaluate(inspect)).filter((text) => !text.startsWith("small")).map((text) => `${name}: ${text}`));
     });
+    // The purge dialog beside the courtyard: eight cards, English sentences, three common windows.
+    await frame.evaluate(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.hold();
+      m.restart();
+      m.step(30);
+      m.give("thich_hon");
+      m.lethal();
+      for (let i = 0; i < 200 && m.snapshot().phase !== "purge"; i++) m.advance(1);
+    });
+    await frame.locator("dialog.purge").waitFor();
+    const cards = await frame.locator("dialog.purge input").evaluateAll((nodes) => nodes.map((n) => n.value));
+    const tops = new Set();
+    for (const [width, height] of [[1160, 640], [1366, 768], [1440, 810]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(150);
+      for (const id of cards) {
+        await frame.locator(`dialog.purge input[value="${id}"]`).check({ force: true });
+        await page.waitForTimeout(40);
+        tops.add(await frame.locator("dialog.purge").evaluate((n) => [innerWidth, Math.round(n.getBoundingClientRect().top), n.scrollHeight - n.clientHeight].join("+")));
+      }
+      await page.screenshot({ path: join(out, `${width}x${height}-purge.png`) });
+    }
+    check("in English the dialog does not move and cuts nothing off either", cards.length === 8 && tops.size === 3 && [...tops].every((top) => top.endsWith("+0")), [...tops].join(" "));
     check("1440x860: nothing overlaps or is cut", wrong.length === 0, wrong.slice(0, 5).join(" | "));
   } finally {
     problems.push(...site.problems);

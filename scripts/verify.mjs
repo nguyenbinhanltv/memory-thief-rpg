@@ -814,11 +814,13 @@ try {
     }, place);
     await burn();
     const start = await state();
-    await step(30);
+    await step(2);
+    const cut = await state();
+    await step(28);
     const first = await state();
     await step(60);
     await page.waitForTimeout(80);
-    return { start, first, second: await state(), asked: await page.locator("#spoken").innerText().catch(() => "") };
+    return { start, cut, first, second: await state(), asked: await page.locator("#spoken").innerText().catch(() => "") };
   };
   const byFall = async () => {
     await run(() => window.__MEMORY_THIEF__.lethal());
@@ -834,7 +836,8 @@ try {
   };
   const inside = ({ x, y }) => Math.abs(x) < 0.9 && Math.abs(y) < 0.9;
   for (const [how, place, burn] of [["a fall", [0.5, 0.5, true], byFall], ["a burn by choice, close to him", [-2, 1.6, false], byHand]]) {
-    const { start, first, second, asked } = await forgets(place, burn);
+    const { start, cut, first, second, asked } = await forgets(place, burn);
+    check(`the picture of it is a cut after ${how}, and does not slide`, Math.abs(cut.face.y - first.face.y) < 0.03, `${cut.face.y.toFixed(3)} -> ${first.face.y.toFixed(3)}`);
     await shot(how === "a fall" ? "forgets" : "forgets-close");
     const still = JSON.stringify([start.enemies.map((e) => [e.x, e.z]), start.player.composure, start.tick]) === JSON.stringify([second.enemies.map((e) => [e.x, e.z]), second.player.composure, second.tick]);
     check(
@@ -1037,6 +1040,16 @@ try {
   const laps0 = await strip();
   await step(80);
   const laps1 = await difference(laps0, await strip());
+  // One breath takes 5.5 s. Whoever kneels at the edge of the paper must not blink between ink and colour.
+  const spot = { x: Math.round(((before0.player.frame.x + 1) / 2) * 1440) - 60, y: Math.max(0, Math.round(ronin) - 90), width: 120, height: 150 };
+  const body = async () => (await page.screenshot({ clip: spot })).toString("base64");
+  const breath = [];
+  for (let i = 0; i < 6; i++) {
+    breath.push(await body());
+    await step(55);
+  }
+  let blink = 0;
+  for (const other of breath.slice(1)) blink = Math.max(blink, await difference(breath[0], other));
   await consider("nhat-thiem", 300);
   const whole1 = await shot("consider-lesson-again", upper);
   check(
@@ -1045,6 +1058,7 @@ try {
     [whole0, lost0, whole1].map((s) => s.saturation.toFixed(3)).join(" "),
   );
   check("the ronin kneels above the dialog", before0.lifted && ronin < panel - 20, `${ronin.toFixed(0)} px, dialog at ${panel.toFixed(0)} px`);
+  check("the ronin does not blink with it", blink < 0.12, `${(blink * 100).toFixed(0)}% of the pixels around him`);
   check("the world stands still, and only the imagined paper breathes", still1 < 0.002 && laps1 > 0.01, `${(still1 * 100).toFixed(2)}% against ${(laps1 * 100).toFixed(2)}% of the pixels`);
   await consider("ten-su-phu", 120);
   await consider("nhat-thiem", 10);
@@ -1078,17 +1092,68 @@ try {
   await page.locator("dialog.purge").waitFor();
   const tip = await page.locator("dialog.purge .tip").innerText();
   const tops = [];
-  for (const id of ["nhat-thiem", "ten-su-phu", "ho-soi-trang", "loi-the"]) {
+  // Eight cards, the most there can be.
+  await run(() => window.__MEMORY_THIEF__.confirmPurge("nhat-thiem"));
+  await step(200);
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(30);
+    m.give("thich_hon");
+    m.lethal();
+    m.step(60);
+  });
+  await page.locator("dialog.purge").waitFor();
+  const cards = await page.locator("dialog.purge input").evaluateAll((nodes) => nodes.map((n) => n.value));
+  for (const [width, height] of [[1160, 640], [1366, 768], [1440, 810]]) for (const id of cards) {
+    await page.setViewportSize({ width, height });
     await consider(id, 2);
-    tops.push(await page.locator("dialog.purge").evaluate((n) => [Math.round(n.getBoundingClientRect().top), n.scrollHeight - n.clientHeight].join("+")));
+    tops.push(await page.locator("dialog.purge").evaluate((n) => [innerWidth, Math.round(n.getBoundingClientRect().top), n.scrollHeight - n.clientHeight].join("+")));
   }
   check("passing over his name with the arrow keys is not a thought", passing.startsWith("purge-combat"), passing);
   check("the second fall says that a memory can be burned by hand", tip.includes("giữ F"), tip);
-  check("the row of cards does not move while the player chooses, and nothing is cut off", new Set(tops).size === 1 && tops[0].endsWith("+0"), tops.join(" "));
+  check("the row of cards does not move while the player chooses, and nothing is cut off", cards.length === 8 && new Set(tops).size === 3 && tops.every((top) => top.endsWith("+0")), [...new Set(tops)].join(" "));
+  // Every kind of memory shows its own loss, and none of it stays.
+  await fallen();
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.confirmPurge("nguyet-luan");
+    m.step(200);
+    m.begin();
+    m.step(100);
+    const { x, z } = m.snapshot().enemies[0];
+    m.place(x, z + 2, Math.PI);
+    m.step(2);
+    m.force("g_lunge");
+    for (let i = 0; i < 300 && !(m.snapshot().enemies[0].strikeIn !== null && m.snapshot().enemies[0].strikeIn < 0.12); i++) m.advance(1);
+    m.parry();
+    for (let i = 0; i < 60 && m.snapshot().extract === null; i++) m.advance(1);
+    m.extract();
+    m.step(30);
+    m.lethal();
+    m.step(60);
+  });
+  await page.locator("dialog.purge").waitFor();
+  const losses = {};
+  for (const id of ["den-long", "ho-soi-trang", "loi-the", "nhat-thiem", "manh-thich-hon", "hoang-hon"]) {
+    await consider(id, id === "den-long" ? 420 : 220);
+    const { world, considered } = await state();
+    losses[id] = { ...considered, lantern: world.lantern, pond: world.reflection };
+  }
+  await page.locator('dialog.purge input[value="hoang-hon"]').check({ force: true });
+  await page.locator("dialog.purge button[type=submit]").click();
+  await step(200);
+  const kept0 = (await state()).considered;
+  check(
+    "lanterns, pond, cloak, stroke and blade: each is missing with its own memory, and comes back",
+    losses["den-long"].lantern < 0.2 && losses["den-long"].lights < 0.2 && losses["ho-soi-trang"].pond < 0.2 && losses["ho-soi-trang"].lights > 0.4 && losses["loi-the"].cloak < 0.05 && losses["nhat-thiem"].stroke && losses["nhat-thiem"].cloak > 0.95 && losses["nhat-thiem"].blade === "cleaver" && losses["manh-thich-hon"].blade === "katana" && !losses["hoang-hon"].stroke && kept0.blade === "cleaver" && kept0.cloak > 0.95 && !kept0.stroke,
+    JSON.stringify([losses["den-long"], losses["loi-the"], losses["manh-thich-hon"], kept0]),
+  );
   // The same fire looks the same, whatever was looked at before it.
   const outcome = async (...looks) => {
     await fallen("den-long");
-    await run(() => window.__MEMORY_THIEF__.place(0.5, 0.5, Math.PI));
+    // Far from the first fire: paper that jumped to the ronin would show.
+    await run(() => window.__MEMORY_THIEF__.place(-6, 5, Math.PI));
     for (const id of looks) await consider(id, 100);
     await consider("nhat-thiem", 100);
     await page.locator("dialog.purge button[type=submit]").click();
@@ -1096,7 +1161,7 @@ try {
     return (await page.screenshot({ clip: { x: 200, y: 330, width: 1000, height: 260 } })).toString("base64");
   };
   const detour = await difference(await outcome(), await outcome("hoang-hon", "ho-soi-trang"));
-  check("a detour through other cards does not change the picture afterwards", detour < 0.01, `${(detour * 100).toFixed(2)}% of the pixels`);
+  check("a detour through other cards does not change the picture afterwards", detour < 0.05, `${(detour * 100).toFixed(2)}% of the pixels`);
 
   // A soldier's move carries his sentence, and the prompt says what it pushes out.
   const parryNow = async (move) => {

@@ -199,6 +199,15 @@ export class RoninView extends Actor {
     if (immediate) this.cloakGone = this.cloakTarget;
   }
 
+  /** The blade in his hand and what is left of the cloak, for checks. */
+  get shown(): BladeId | null {
+    return [...this.blades].find(([, blade]) => blade.visible)?.[0] ?? null;
+  }
+
+  get cloakLeft(): number {
+    return 1 - this.cloakGone;
+  }
+
   /** What the shader of his coat is told, for checks. */
   get eroded(): number {
     return this.dress.ink.ink.uErode.value;

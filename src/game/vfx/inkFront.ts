@@ -27,7 +27,9 @@ float ink_front(vec3 w, float ink) {
   ink = mix(ink, uInkSky, far);
   // A loss that is only imagined will not lie still: the edge comes and goes like water on a beach.
   float lap = sin(uInkDream.y * 1.15 + ink_noise(w.xz * 0.35 + w.y * 0.3) * 5.0);
-  ink += uInkDream.x * lap * 0.075 * 4.0 * ink * (1.0 - ink);
+  // Only what lies flat breathes. Whoever stands at the edge would blink between ink and colour.
+  float lies = mix(1.0 - smoothstep(0.12, 0.40, w.y), 1.0, far);
+  ink += uInkDream.x * lap * lies * 0.075 * 4.0 * ink * (1.0 - ink);
   // On the ground: torn puddles that spread from where the memory burned.
   float patchy = clamp((ink_fbm(w.xz * 0.16 + w.y * 0.22) - 0.467) * 1.9 + 0.5, 0.0, 1.0);
   float torn = (ink_noise(w.xz * 1.3 + w.y * 1.7) - 0.5) * 0.10;

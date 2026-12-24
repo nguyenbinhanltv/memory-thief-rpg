@@ -15,8 +15,10 @@
 }
 [data-touch] :is(.hud, canvas) { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 [data-touch] .hud button { touch-action: none; }
-[data-touch] :is(kbd, .topbar .debug, .cue.extract:not(.plea), .talk-prompt, .deck-side, .deck .pin) { display: none; }
+[data-touch] :is(kbd, .topbar .debug, .cue.extract svg, .talk-prompt, .deck-side, .deck .pin) { display: none; }
 [data-touch] button { min-height: 44px; min-width: 44px; }
+/* What the lit button does, and what it costs, stands above the buttons. */
+[data-touch] .cue.extract:not(.plea) { inset: auto calc(12px + var(--safe-r)) calc(268px + var(--safe-b)) auto; translate: none; }
 /* Two answers side by side, for two thumbs. */
 [data-touch] .plea ul { grid-auto-flow: column; }
 [data-touch] .plea button { padding: 0 0.9rem; text-align: center; }
@@ -115,9 +117,10 @@
   /* He asks for a name: the answers lie where the memories were, clear of what is being said. */
   [data-touch]:has(.plea) .deck { visibility: hidden; }
   [data-touch] .cue.plea { top: auto; bottom: calc(16px + var(--safe-b)); }
-  [data-touch] .plea svg { display: none; }
   /* The hand is open: the prices take the room of what is not needed to choose. */
-  [data-touch]:has(.prices) :is(.status, .deck-group:first-child, .toast) { display: none; }
+  [data-touch]:has(.prices) :is(.status, .toast) { display: none; }
+  /* `display: none` would light every burned card again when it comes back. */
+  [data-touch]:has(.prices) .deck-group:first-child { position: absolute; visibility: hidden; }
   [data-touch] .prices { width: 100%; padding: 0.35rem 0.7rem; }
   [data-touch] .prices h2 { font-size: 12.5px; margin-bottom: 0.15rem; }
   [data-touch] .prices p { font-size: 11px; margin: 0; }

@@ -74,6 +74,7 @@ export function createDebugApi(game: Game) {
         speaking: game.someoneTalks,
         last: game.lastPage,
         pupil: game.pupil,
+        considered: game.considered,
         lifted: rig.camera.view?.enabled ?? false,
         face: game.face,
         timeScale: loop.timeScale,

@@ -70,7 +70,7 @@ export function TouchControls({ game, state }: { game: Game; state: UiState }) {
         {state.plea ? (
           <Pad name="steal" label="Trao tên" run={() => game.command("extract")} lit />
         ) : state.extract?.available ? (
-          <Pad name="steal" label="Đoạt đòn" run={() => game.command("extract")} lit>
+          <Pad name="steal" label={state.extract.act} run={() => game.command("extract")} lit>
             <svg className="ring" viewBox="0 0 64 64" aria-hidden="true">
               <circle cx="32" cy="32" r="28" className="track" />
               <circle cx="32" cy="32" r="28" className="time" pathLength="1" />

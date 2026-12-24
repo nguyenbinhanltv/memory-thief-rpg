@@ -412,7 +412,7 @@ export class Vfx {
     if (this.phantom) this.free(this.phantom);
     this.phantom = null;
     if (!at) return;
-    const effect = this.stroke(at, yaw, { radius: 2.5, roll: -0.16, life: 1, dry: true, wide });
+    const effect = this.stroke(at, yaw, { radius: 2.5, roll: -0.16, life: 1, dry: true, wide, tone: erosionShared.uInk.value > 0.2 ? "ink" : "moon" });
     // Time stands still behind the dialog, and so does the stroke.
     effect.age = 0.3;
     effect.mesh.material.uniforms.uProgress.value = 0.3;
@@ -425,6 +425,11 @@ export class Vfx {
       material.uniforms.uProgress.value = Math.max(0, (t - hold) / (1 - hold));
       material.uniforms.uOpacity.value = Math.min(1, (t * life) / 0.18);
     });
+  }
+
+  /** Is the dry stroke of a considered lesson in the air? For checks. */
+  get haunted(): boolean {
+    return this.phantom !== null && this.phantom.busy;
   }
 
   /** How far the card has burned, `null` without one. For checks. */

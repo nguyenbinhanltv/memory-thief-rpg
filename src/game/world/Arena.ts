@@ -258,7 +258,6 @@ export class Arena {
   private readonly mirrorRender: Mesh["onBeforeRender"];
   /** Strength of the festival memory: which of the floating lanterns still burn. */
   private readonly lit = { value: 1 };
-  private watched = 0;
   private readonly uniforms = {
     uInk: inkShared.uInk,
     uTime: inkShared.uTime,
@@ -327,6 +326,7 @@ export class Arena {
     pondUniforms.uFog = this.uniforms.uFog;
     pondUniforms.uInkOrigin = this.uniforms.uInkOrigin;
     pondUniforms.uInkSky = this.uniforms.uInkSky;
+    pondUniforms.uInkDream = this.uniforms.uInkDream;
     // Points are sized in pixels, and the mirror has fewer of them.
     const draw = this.pond.onBeforeRender;
     this.mirrorRender = (...args) => {
@@ -385,10 +385,15 @@ export class Arena {
   /** A new run: the water shows what is remembered now, without watching it go. */
   reset(pass: WorldMemoryPass): void {
     this.lit.value = pass.current.lantern;
-    this.watched = 0;
   }
 
-  update(pass: WorldMemoryPass, time: number): void {
+  /** How many of the lights on the pond still burn, 0..1. */
+  get lights(): number {
+    return this.lit.value;
+  }
+
+  /** The lights go out in real time: behind the purge dialog the clock of the world stands still. */
+  update(pass: WorldMemoryPass, time: number, realDt: number): void {
     const { ink, lantern, reflection } = pass.current;
     inkShared.uTime.value = time;
     this.uniforms.uFog.value.copy(pass.fogColor);
@@ -397,8 +402,7 @@ export class Arena {
     // Dead lanterns are grey paper, not black holes.
     this.cores.color.copy(this.coreColor).multiplyScalar(lantern * flicker).addScalar(0.05 + 0.35 * ink);
     // The stone lamps dim with the memory. Out on the water it takes longer, one flame after another.
-    this.lit.value = Math.max(lantern, this.lit.value - Math.max(0, time - this.watched) * 0.2);
-    this.watched = time;
+    this.lit.value = Math.max(lantern, this.lit.value - realDt * 0.2);
     this.lamps.forEach((lamp, i) => {
       lamp.intensity = 13 * lantern * (0.9 + 0.1 * Math.sin(time * 7 + i * 2.4));
     });

@@ -1,6 +1,6 @@
 const count = (n: string, one: string, many: string) => `${n} ${n === "1" ? one : many}`;
 /** "the Name Eater's", but "Master Evenfall's". */
-const owner = (who: string) => `${/^Master/.test(who) ? "" : "the "}${who}'s`;
+const owner = (who: string) => `${/^Master/.test(who) ? who : `the ${who.replace(/^The /, "")}`}'s`;
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /** Every text of the game: Vietnamese on the left, English on the right. `{0}` is the first value in it. */
@@ -600,6 +600,8 @@ export const EN: Record<string, string | ((...values: string[]) => string)> = {
   "Chém": "Strike",
   "Đỡ": "Parry",
   "Né": "Dodge",
+  "Buông kiếm": "Lay down",
+  "Đoạt lại": "Take back",
   "Đoạt đòn": "Steal",
   "Trao tên": "Give",
   "Trao “Tên Sư Phụ” cho nó": "Give it “Master's Name”",

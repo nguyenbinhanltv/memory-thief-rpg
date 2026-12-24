@@ -324,6 +324,7 @@ export class Game {
     this.random = createRandom(this.loop.manual ? this.seed : this.seed + 7919 * this.runs++);
     this.endWitness();
     this.late = this.heldOver = false;
+    this.input.holdBurn(false);
     this.lateCard = null;
     this.memory.reset();
     this.npc.reset();
@@ -571,6 +572,11 @@ export class Game {
     return { x: at.x, y: at.y, eyes: this.mentor.eyes.open, lamp: this.mentor.lamp.color.getHexString() };
   }
 
+  /** What a memory that is only considered takes from the ronin. For checks. */
+  get considered() {
+    return { cloak: this.ronin?.cloakLeft ?? 1, blade: this.ronin?.shown ?? null, stroke: this.vfx?.haunted ?? false, lights: this.arena?.lights ?? 1 };
+  }
+
   /** The one who was given a name: where he is in the picture, and how far he has mended. For checks. */
   get pupil() {
     const boss = this.encounter?.boss;
@@ -680,7 +686,7 @@ export class Game {
     this.pass.wound = this.thought !== null && this.roomy ? Math.min(0.3, wound) : wound;
     if (this.thought !== null && !this.offered) this.pondered.set(this.thought, (this.pondered.get(this.thought) ?? 0) + realDt);
     inkShared.uPixelHeight.value = this.height;
-    this.arena.update(this.pass, this.loop.simTime);
+    this.arena.update(this.pass, this.loop.simTime, realDt);
     const subject = this.subject();
     this.rig.update(simDt, realDt, subject);
     inkShared.uSeeA.value.copy(this.chest);
@@ -748,6 +754,8 @@ export class Game {
     this.unsaid = null;
     this.loop.timeScale = 0;
     this.slowLeft = 0;
+    // A cut to him, not a slide: the dialog that had lifted the picture is gone.
+    this.rig.lift = 0;
     this.rig.mode = "witness";
     this.mentor.setAllegiance("Ally");
     // Whatever was being said or shown belongs to a moment ago.
@@ -909,7 +917,7 @@ export class Game {
         this.lateCard = null;
       }
       if (line.mode === "talk") this.talked = true;
-      ui.set({ objective: this.objective() });
+      this.tellHud();
       if (this.forgetting !== null && this.forgetting < WITNESS.word) {
         this.unsaid = line;
         return ui.set({ line: null });
@@ -929,7 +937,7 @@ export class Game {
       vfx.ring(this.scratch.set(encounter.mentorAt.x, 0, encounter.mentorAt.z), 3, to === "Hostile" ? "cinnabar" : "moon", 0.9);
     });
 
-    encounter.events.on("stage", () => ui.set({ objective: this.objective() }));
+    encounter.events.on("stage", () => this.tellHud());
     encounter.events.on("ended", (summary) => {
       const { player } = combat;
       // The last picture needs open ground: no lantern where the master will stand, no pillar at the lens.
@@ -1202,20 +1210,20 @@ export class Game {
   }
 
   /** What `E` would do to this enemy at this moment. Cuts during the window can change it. */
-  private offer(enemy: EnemyAI): { label: string; available: boolean } {
+  private offer(enemy: EnemyAI): { label: string; act: string; available: boolean } {
     const { combat, memory } = this;
     if (combat.yields(enemy)) {
       const stolen = memory.state.active.some((card) => card?.origin === "stolen" && card.domain === "Combat" && card.decay !== "Voided");
-      return { label: stolen ? "Buông kiếm, và mọi đòn đã đoạt" : "Buông kiếm xuống", available: true };
+      return { label: stolen ? "Buông kiếm, và mọi đòn đã đoạt" : "Buông kiếm xuống", act: "Buông kiếm", available: true };
     }
     const mine = combat.reclaimable(enemy) ?? (enemy.def.kind === "boss" ? combat.inBelly : null);
-    if (mine) return { label: tr`Đoạt lại “${mine.name}”`, available: true };
+    if (mine) return { label: tr`Đoạt lại “${mine.name}”`, act: "Đoạt lại", available: true };
     const fragments = enemy.fragments();
     const next = fragments.find((m) => m.id === enemy.move?.id) ?? fragments[0];
     // Taking is not free, and the hand that reaches should know what it lets go of.
     const lost = next?.steals && combat.forgets(next.steals);
     const name = next?.name ?? "";
-    return { label: lost ? tr`Đoạt ${name}, quên “${lost.name}”` : tr`Đoạt ${name}`, available: next !== undefined };
+    return { label: lost ? tr`Đoạt ${name}, quên “${lost.name}”` : tr`Đoạt ${name}`, act: "Đoạt đòn", available: next !== undefined };
   }
 
   private openPurge(): void {
@@ -1371,16 +1379,20 @@ export class Game {
   }
 
   /** Discrete values derived from the simulation. UiBridge ignores the ones that did not change. */
-  /** What the HUD may know of the master. Over the dead boss it waits, like the picture and the question. */
+  /** Over the dead boss the HUD knows no more of the master than the picture does. */
   private tellHud(): void {
     const { npc, ui } = this;
-    if (npc.hushed && npc.state.allegiance !== ui.get().npc.allegiance) return;
-    ui.set({ npc: npc.state, speaker: npc.speaker, objective: this.objective() });
+    const shown = ui.get();
+    const waits = npc.hushed && npc.state.allegiance !== shown.npc.allegiance;
+    const state = waits ? shown.npc : npc.state;
+    const speaker = waits ? shown.speaker : npc.speaker;
+    ui.set({ npc: state, speaker, objective: objectiveFor(this.encounter.stage, state, this.talked, speaker, this.combat.plea !== null) });
   }
 
   private syncUi(): void {
     const { combat, encounter, memory, npc, ui } = this;
-    if (ui.get().npc !== npc.state) this.tellHud();
+    // The silence is over and nobody has said anything about it.
+    if (!npc.hushed && ui.get().npc.allegiance !== npc.state.allegiance) this.tellHud();
     const at = encounter.mentorAt;
     const near = Math.hypot(at.x - combat.player.pos.x, at.z - combat.player.pos.z) < TALK_RANGE;
     const calm = !combat.enemies.some((e) => e.alive);
