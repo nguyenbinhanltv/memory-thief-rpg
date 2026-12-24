@@ -90,11 +90,11 @@ export class Encounter {
         break;
       case "aftermath":
         this.mentorDown();
-        // A Stranger who is still deciding holds the story open. Anyone else closes it.
-        if (this.npc.state.turning !== null || (this.mentorFoe && this.mentorFoe.alive)) this.rest = 0;
+        // A Stranger who is still deciding holds the story open, and so does an enemy who still stands.
+        if (this.npc.state.turning !== null || (this.npc.state.allegiance === "Hostile" && !this.npc.state.defeated)) this.rest = 0;
         // Time to walk over and talk. After a talk the story closes shortly.
         else if (this.npc.inConversation) this.rest = Math.max(this.rest, FAREWELL - 1.5);
-        else if ((this.rest += calm) > (this.npc.state.defeated ? FAREWELL - 4 : FAREWELL)) this.finish(true);
+        else if ((this.rest += calm) > (this.npc.state.defeated ? FAREWELL - 4 : FAREWELL) && !this.combat.burning) this.finish(true);
         break;
     }
     if (this.stage === "boss") this.mentorDown();

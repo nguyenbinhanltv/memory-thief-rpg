@@ -314,7 +314,12 @@ export class MemoryEngine {
     if (!gone.length) return [];
     const log = [...this.current.log];
     for (const card of gone) this.write(log, "released", card, "Buông xuống cùng thanh kiếm");
-    this.set({ active: this.current.active.map((card) => (card && gone.includes(card) ? null : card)), log });
+    this.set({
+      active: this.current.active.map((card) => (card && gone.includes(card) ? null : card)),
+      // Nothing burned, so an anchor on one of them comes back to the hand.
+      anchors: this.current.anchors + gone.filter((card) => card.pinned).length,
+      log,
+    });
     return gone;
   }
 

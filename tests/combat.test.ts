@@ -481,6 +481,78 @@ describe("Burning by choice", () => {
   });
 });
 
+describe("One memory pays once", () => {
+  const wait = (combat: ReturnType<typeof createRun>["combat"], seconds: number, each?: () => void) => {
+    for (let t = 0; t < seconds; t += FIXED_STEP) {
+      each?.();
+      combat.update(FIXED_STEP, still);
+    }
+  };
+
+  it("casts once, however fast the key is hit, and whatever is anchored afterwards", () => {
+    const { combat, memory } = duel("boss");
+    const casts = vi.fn();
+    combat.events.on("skill", casts);
+    combat.sacrifice(0);
+    let pinned = false;
+    wait(combat, 1.6, () => {
+      combat.sacrifice(0);
+      combat.useSlot(0);
+      if (!pinned && combat.burning && casts.mock.calls.length) {
+        memory.togglePin("nhat-thiem");
+        pinned = true;
+      }
+    });
+    expect(casts).toHaveBeenCalledOnce();
+    expect(memory.find("nhat-thiem")?.decay).toBe("Voided");
+    // The anchor was not spent on a fire that had already happened.
+    expect(memory.state.anchors).toBe(1);
+    expect(combat.burning).toBe(false);
+  });
+
+  it("does not offer the burning card again when the next blow is fatal", () => {
+    const run = duel("grunt");
+    const { combat, enemy, memory } = run;
+    enemy.hp = 1e6;
+    const lethal = vi.fn();
+    combat.events.on("lethal", lethal);
+    combat.sacrifice(1);
+    until(run, () => combat.burning && combat.player.state !== "skill", 2);
+    combat.composure = 1;
+    combat.player.stand(0);
+    combat.player.safe = 0;
+    enemy.pos.x = combat.player.pos.x;
+    enemy.pos.z = combat.player.pos.z - 1.4;
+    enemy.yaw = 0;
+    (enemy as unknown as { enter(s: string): void }).enter("approach");
+    enemy.force("g_chop");
+    // Straight to the blow: the glow lasts 0.9 s and the swing takes almost as long.
+    enemy.time = enemy.windupTime - 0.02;
+    until(run, () => lethal.mock.calls.length > 0, 0.3);
+    expect(memory.burnable().map((c) => c.id)).not.toContain("nguyet-luan");
+    expect(memory.state.purges).toBe(1);
+    combat.recover();
+    wait(combat, 1.2);
+    expect(memory.state.purges).toBe(1);
+  });
+
+  it("is not answered by a master who has fallen or turned away", () => {
+    for (const ruin of ["defeated", "hostile"] as const) {
+      const { combat, memory, npc } = duel("boss");
+      memory.purge("loi-the");
+      npc.update(99);
+      if (ruin === "defeated") npc.defeat();
+      combat.composure = 40;
+      const heard = vi.fn();
+      combat.events.on("skill", ({ answered }) => heard(answered));
+      combat.sacrifice(3);
+      wait(combat, 0.8);
+      expect(heard).toHaveBeenCalledWith(false);
+      expect(combat.composure).toBeLessThan(45);
+    }
+  });
+});
+
 describe("Closing in", () => {
   it("does not let a robbed grunt circle out of reach for ever", () => {
     const { combat, enemy } = duel("grunt");
@@ -692,6 +764,17 @@ describe("Lowering the sword", () => {
     expect(npc.state.allegiance).toBe("Ally");
   });
 
+  it("hands the anchor back when it was on a move he lays down", () => {
+    const { combat, memory, parry } = duelToRecognition();
+    memory.togglePin("manh-thich-hon");
+    expect(memory.state.anchors).toBe(0);
+    parry();
+    parry();
+    parry();
+    expect(combat.tryExtract()).toBe(true);
+    expect(memory.state.anchors).toBe(1);
+  });
+
   it("is still a theft once he has been cut below half", () => {
     const { combat, enemy, npc, parry } = duelToRecognition();
     parry();
@@ -805,6 +888,34 @@ describe("Story timing", () => {
     run.npc.closeTalk();
     wait(run, 2);
     expect(run.encounter.stage).toBe("ended");
+  });
+
+  it("never lets a word with the hostile master end the run before he can fight", () => {
+    for (const wait of [0.3, 1, 1.6, 2.2]) {
+      const { combat, encounter, npc, memory } = createRun();
+      const run = (seconds: number) => {
+        for (let t = 0; t < seconds; t += FIXED_STEP) {
+          combat.composure = 100;
+          combat.update(FIXED_STEP, still);
+          encounter.update(FIXED_STEP);
+        }
+      };
+      encounter.begin();
+      for (const enemy of combat.enemies) enemy.hit(1e6, 0, 0);
+      encounter.startBoss();
+      encounter.boss!.hit(1e6, 0, 0);
+      run(0.2);
+      expect(encounter.stage).toBe("aftermath");
+      memory.purge("ten-su-phu");
+      for (let i = 0; i < 900 && npc.state.allegiance !== "Hostile"; i++) run(FIXED_STEP);
+      run(wait);
+      npc.talk();
+      run(1);
+      npc.closeTalk();
+      run(6);
+      expect(encounter.stage).toBe("aftermath");
+      expect(encounter.mentorFoe).not.toBeNull();
+    }
   });
 
   it("does not send the next wave into a conversation", () => {

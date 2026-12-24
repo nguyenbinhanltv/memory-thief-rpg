@@ -106,6 +106,8 @@ export class CombatSystem {
   private waiting: { index: number; left: number; burn: boolean } | null = null;
   /** Card being burned by the cast in progress. */
   private blaze: string | null = null;
+  /** Cards already thrown into the fire. Their glow is still in the air, but they cannot pay twice. */
+  private readonly spent = new Set<string>();
   private sinceHit = 99;
   private sinceAttack = 99;
 
@@ -117,7 +119,11 @@ export class CombatSystem {
       strike: (attack, combo) => this.playerStrike(attack, combo),
       skill: (skill) => this.playerSkill(skill),
     });
-    memory.events.on("steal", ({ replaced }) => replaced && this.forgetSwallowed(replaced.id));
+    memory.events.on("steal", ({ replaced }) => {
+      if (!replaced) return;
+      this.forgetSwallowed(replaced.id);
+      this.spent.delete(replaced.id);
+    });
     memory.events.on("purge", ({ card }) => {
       this.burnInside(card);
       const owner = this.ownerOf(card);
@@ -267,6 +273,7 @@ export class CombatSystem {
       this.events.emit("denied", { index, reason: !card?.skill ? "empty" : card.pinned ? "anchored" : "burned", card });
       return false;
     }
+    if (this.spent.has(card.id)) return false;
     if (this.swallowed.includes(card.id)) return this.memory.purge(card.id, true) !== null;
     const target = this.target;
     if (!this.player.useSkill(card.skill, target ? this.yawTo(target.pos) : null)) {
@@ -277,10 +284,22 @@ export class CombatSystem {
     return true;
   }
 
+  /** A memory is on fire right now. The story waits for what its loss does. */
+  get burning(): boolean {
+    return this.blaze !== null || this.spent.size > 0;
+  }
+
+  /** The glow has faded: the memory goes, whatever was done to save it in the meantime. */
+  private consume(id: string): void {
+    if (!this.spent.delete(id)) return;
+    if (this.memory.find(id)?.pinned) this.memory.togglePin(id);
+    this.memory.purge(id, true);
+  }
+
   /** Use the memory in an active slot (0-4). */
   useSlot(index: number): boolean {
     const card = this.memory.state.active[index];
-    if (!card?.skill || card.decay === "Voided" || this.cooldowns.has(card.skill) || this.swallowed.includes(card.id)) return false;
+    if (!card?.skill || card.decay === "Voided" || this.cooldowns.has(card.skill) || this.swallowed.includes(card.id) || this.spent.has(card.id)) return false;
     const target = this.target;
     if (!this.player.useSkill(card.skill, target ? this.yawTo(target.pos) : null)) return false;
     this.cooldowns.set(card.skill, SKILLS[card.skill].cooldown);
@@ -447,6 +466,7 @@ export class CombatSystem {
     this.waiting = null;
     this.blaze = null;
     this.heardName = false;
+    this.spent.clear();
     this.slowed = 0;
     this.sinceHit = this.sinceAttack = 99;
     this.player.reset(at, yaw);
@@ -479,7 +499,7 @@ export class CombatSystem {
   private swallow(enemy: EnemyAI): void {
     if (!enemy.enraged || this.swallowed.length >= BELLY) return;
     const food = this.memory.state.active.filter(
-      (card) => card?.skill && card.decay !== "Voided" && !card.pinned && !this.swallowed.includes(card.id),
+      (card) => card?.skill && card.decay !== "Voided" && !card.pinned && !this.swallowed.includes(card.id) && !this.spent.has(card.id),
     ) as MemoryCard[];
     if (!food.length) return;
     const own = food.filter((card) => card.domain === "Combat");
@@ -524,10 +544,13 @@ export class CombatSystem {
     const strength = blaze ? 1 : Math.max(0.33, this.memory.strength(card));
     const damage = skill.damage * (0.55 + 0.45 * strength) * (blaze ? BLAZE : 1);
     // It is spent when the cut has landed, so whoever was called still has time to answer.
-    if (blaze) this.later.push({ left: AFTERGLOW, run: () => this.memory.purge(card.id, true) });
+    if (blaze) {
+      this.spent.add(card.id);
+      this.later.push({ left: AFTERGLOW, run: () => this.consume(card.id) });
+    }
     const origin = { ...player.pos };
     const yaw = player.yaw;
-    const answered = blaze || skill.id !== "goi_ten" || this.npc.state.allegiance === "Ally";
+    const answered = skill.id !== "goi_ten" || this.npc.state.allegiance === "Ally";
     const startled = skill.id === "goi_ten" && this.startle();
     this.events.emit("skill", { skill, yaw, strength, answered, blaze, startled });
     const sweep = (knock: number) => {
@@ -588,6 +611,8 @@ export class CombatSystem {
     player.hurt(enemy.yaw, 5.5);
     this.events.emit("playerHit", { enemy, damage });
     if (this.composure <= 0) {
+      // A memory that is already burning cannot be offered again as the price of standing up.
+      for (const id of [...this.spent]) this.consume(id);
       player.kneel();
       const who = enemy.def.kind === "mentor" ? this.npc.speaker : enemy.def.name;
       this.events.emit("lethal", { cause: enemy.borrowed.has(move.id) ? `${move.name} của chính ngươi, trong tay ${who}` : `${move.name} của ${who}` });

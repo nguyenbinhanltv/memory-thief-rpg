@@ -642,7 +642,7 @@ export class Game {
     c.on("dodged", () => vfx.ring(this.chest, 1.6, "moon", 0.4));
     c.on("frayed", ({ on }) => ui.set({ frayed: on }));
     c.on("denied", ({ index, reason, card }) => this.deny(index, reason, card));
-    c.on("parry", ({ enemy, move }) => {
+    c.on("parry", ({ enemy }) => {
       this.endLesson();
       this.loop.hitStop(60);
       this.rig.shake(0.5);
@@ -652,18 +652,7 @@ export class Game {
       vfx.spray(at, 34, "lamp", 6, { size: 0.7 });
       vfx.ring(this.chest, 3.2, "lamp", 0.55);
       this.enemyViews.get(enemy)?.hitFlash("#ffd48a", 1, 3.2);
-      const fragments = enemy.fragments();
-      const next = fragments.find((m) => m.id === move.id) ?? fragments[0];
-      const bond = combat.reclaimable(enemy);
-      const mine = bond ?? (enemy.def.kind === "boss" ? combat.inBelly : null);
-      const mercy = combat.yields(enemy);
-      const stolen = memory.state.active.some((card) => card?.origin === "stolen" && card.domain === "Combat" && card.decay !== "Voided");
-      const label = mine
-        ? `Đoạt lại “${mine.name}”`
-        : mercy
-          ? stolen ? "Buông kiếm, và mọi đòn đã đoạt" : "Buông kiếm xuống"
-          : `Đoạt ${next?.name ?? move.name}`;
-      ui.set({ extract: { key: ++this.key, label, available: mine !== null || mercy || next !== undefined } });
+      ui.set({ extract: { key: ++this.key, ...this.offer(enemy) } });
     });
     c.on("extract", ({ enemy, move, skill, kept }) => {
       this.loop.hitStop(60);
@@ -755,6 +744,20 @@ export class Game {
       this.loop.timeScale = 0.12;
       this.npc.closeTalk();
     });
+  }
+
+  /** What `E` would do to this enemy at this moment. Cuts during the window can change it. */
+  private offer(enemy: EnemyAI): { label: string; available: boolean } {
+    const { combat, memory } = this;
+    const mine = combat.reclaimable(enemy) ?? (enemy.def.kind === "boss" ? combat.inBelly : null);
+    if (mine) return { label: `Đoạt lại “${mine.name}”`, available: true };
+    if (combat.yields(enemy)) {
+      const stolen = memory.state.active.some((card) => card?.origin === "stolen" && card.domain === "Combat" && card.decay !== "Voided");
+      return { label: stolen ? "Buông kiếm, và mọi đòn đã đoạt" : "Buông kiếm xuống", available: true };
+    }
+    const fragments = enemy.fragments();
+    const next = fragments.find((m) => m.id === enemy.move?.id) ?? fragments[0];
+    return { label: `Đoạt ${next?.name ?? ""}`, available: next !== undefined };
   }
 
   private openPurge(): void {
@@ -977,7 +980,7 @@ export class Game {
   }
 
   private objective(): string {
-    return objectiveFor(this.encounter.stage, this.npc.state, this.talked);
+    return objectiveFor(this.encounter.stage, this.npc.state, this.talked, this.npc.speaker);
   }
 
   private bladeView() {
@@ -994,7 +997,11 @@ export class Game {
     const canTalk = near && calm && !npc.inConversation && !npc.state.defeated && !encounter.mentorFoe?.alive && encounter.stage !== "ended";
     const state = ui.get();
     if (state.canTalk !== canTalk) ui.set({ canTalk });
-    if (state.extract && !combat.extractState) ui.set({ extract: null });
+    if (state.extract) {
+      const now = combat.extractState && this.offer(combat.extractState.enemy);
+      if (!now) ui.set({ extract: null });
+      else if (now.label !== state.extract.label || now.available !== state.extract.available) ui.set({ extract: { ...state.extract, ...now } });
+    }
     if (state.parryCue !== null && !combat.enemies.some((e) => e.state === "windup")) ui.set({ parryCue: null });
 
     const { boss } = encounter;
