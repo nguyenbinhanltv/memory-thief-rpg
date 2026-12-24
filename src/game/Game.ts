@@ -12,6 +12,7 @@ import type { Command } from "./engine/Input";
 import { MemoryEngine } from "./engine/MemoryEngine";
 import type { MemoryCard } from "./engine/MemoryEngine";
 import { createRandom } from "./engine/random";
+import { framed, leaveFrame } from "./frame";
 import { previewBurn } from "./narrative/consequences";
 import { exportRun } from "./narrative/endings";
 import { NPCSystem } from "./narrative/NPCSystem";
@@ -97,6 +98,7 @@ export class Game {
   private hudClock = 0;
   private perf = { time: 0, frames: 0, worst: 0 };
   private slowSpans = 0;
+  private wounded = false;
   private readonly scratch = new Vector3();
   private readonly chest = new Vector3();
 
@@ -129,8 +131,10 @@ export class Game {
 
     this.input = new Input(this.renderer.domElement, {
       command: (command) => this.command(command),
+      wants: (command) => this.wants(command),
       orbit: (radians) => this.rig.turn(radians),
       zoom: (factor) => this.rig.dolly(factor),
+      stick: (view) => this.ui.pushStick(view),
     });
     const observer = new ResizeObserver(() => this.resize());
     observer.observe(host);
@@ -224,6 +228,7 @@ export class Game {
     this.combat.reset(this.spawnPlayer, Math.PI);
     this.encounter.reset();
     this.purgeIn = this.slowLeft = this.barkLeft = 0;
+    this.wounded = false;
     this.pass.setTarget(worldLayers(this.memory), true);
     this.pass.wound = 0;
     this.pass.focus = 0;
@@ -242,14 +247,30 @@ export class Game {
     if (phase === "playing") this.npc.bark("start");
   }
 
-  command(command: Command): void {
+  /** A button on the screen: the same way in as a key. */
+  press(command: Command): void {
+    this.input.press(command);
+  }
+
+  private wants(command: Command | "move"): boolean {
+    const { phase } = this.ui.get();
+    if (command === "perf") return true;
+    if (command === "log") return phase === "playing" || phase === "paused";
+    if (command === "pause") return phase === "playing" || phase === "paused" || (framed && phase !== "purge");
+    return phase === "playing";
+  }
+
+  private command(command: Command): void {
     const { phase, line } = this.ui.get();
     if (command === "perf") return this.ui.set({ perfOpen: !this.ui.get().perfOpen });
     if (command === "log" && (phase === "playing" || phase === "paused")) return this.toggleLog();
     if (command === "pause") {
       if (this.ui.get().logOpen) return this.toggleLog();
       if (this.npc.inConversation) return this.npc.closeTalk();
-      if (phase === "playing" || phase === "paused") this.setPaused(phase === "playing");
+      if (phase === "playing") return this.setPaused(true);
+      // Nothing is running: inside the site's frame, the next step back is out of the game.
+      if (framed && phase !== "purge") return leaveFrame();
+      if (phase === "paused") this.setPaused(false);
       return;
     }
     if (phase !== "playing" || this.purgeIn > 0) return;
@@ -507,6 +528,9 @@ export class Game {
       this.loop.hitStop(60);
       this.rig.shake(0.6);
       this.ronin.hitFlash("#b03024");
+      // Said once, at the moment a new player looks for the bar.
+      if (!this.wounded) this.toast("No health bar: the ink closing in is your wound");
+      this.wounded = true;
       vfx.splat(this.chest.clone(), 1, "cinnabar", 0.45);
       vfx.spray(this.chest, 18, "cinnabar", 4);
     });

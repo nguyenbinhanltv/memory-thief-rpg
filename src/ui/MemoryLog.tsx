@@ -12,12 +12,13 @@ export function downloadLog(game: Game): void {
   link.href = url;
   link.download = "memory-log.md";
   link.click();
-  URL.revokeObjectURL(url);
+  // Not at once: some phones read the file only after they have asked where to put it.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 export function MemoryLog({ game, memory }: { game: Game; memory: MemoryState }) {
   const close = useRef<HTMLButtonElement>(null);
-  const [copied, setCopied] = useState(false);
+  const [copy, setCopy] = useState("Copy the text");
   useEffect(() => close.current?.focus(), []);
 
   return (
@@ -51,10 +52,14 @@ export function MemoryLog({ game, memory }: { game: Game; memory: MemoryState })
         <button
           type="button"
           onClick={() => {
-            void navigator.clipboard.writeText(game.exportLog()).then(() => setCopied(true));
+            // Inside a frame the browser may refuse.
+            navigator.clipboard.writeText(game.exportLog()).then(
+              () => setCopy("Copied"),
+              () => setCopy("Copying is blocked here"),
+            );
           }}
         >
-          {copied ? "Copied" : "Copy the text"}
+          {copy}
         </button>
       </footer>
     </aside>

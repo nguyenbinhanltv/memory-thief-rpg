@@ -22,8 +22,13 @@ export function PurgeModal({ game, purge, purges }: PurgeProps) {
     return () => node.close();
   }, []);
 
+  // A browser lets a page refuse to close a dialog once. After that it closes, and the run would hang.
+  const stay = () => {
+    if (dialog.current?.isConnected && !dialog.current.open) dialog.current.showModal();
+  };
+
   return (
-    <dialog className="purge" ref={dialog} onCancel={(event) => event.preventDefault()} aria-labelledby="purge-title">
+    <dialog className="purge" ref={dialog} onCancel={(event) => event.preventDefault()} onClose={stay} aria-labelledby="purge-title">
       <form
         onSubmit={(event) => {
           event.preventDefault();

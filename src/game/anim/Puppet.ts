@@ -32,6 +32,8 @@ const ease = {
   inOut: (t: number) => t * t * (3 - 2 * t),
 };
 
+let puppets = 0;
+
 /**
  * Drives the rigid-part hierarchy exported from Blender. Locomotion is procedural, actions are
  * short key lists on the combat phase, so an animation can never drift from its hit window.
@@ -45,7 +47,8 @@ export class Puppet {
   private readonly hips: Object3D;
   private lift = 0;
   private cycle = 0;
-  private clock = Math.random() * 10;
+  /** Nobody breathes in step with the next one. Counted, not random, so a picture can be taken twice. */
+  private clock = ((puppets += 1) * 2.7) % 10;
 
   constructor(root: Object3D, base: BaseId) {
     this.root = root;

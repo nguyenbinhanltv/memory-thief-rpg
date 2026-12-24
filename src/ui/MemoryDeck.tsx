@@ -1,25 +1,39 @@
 import { useEffect, useRef } from "react";
 import type { Game } from "../game/Game";
+import type { Command } from "../game/engine/Input";
 import type { MemoryCard, MemoryState } from "../game/engine/MemoryEngine";
 import { SKILLS } from "../game/combat/moves";
 import type { UiState } from "../game/UiBridge";
 import { DECAY_LABEL, DOMAIN_LABEL } from "../game/types";
 import { AnchorIcon, Cracks, Glyph } from "./Glyph";
+import { press } from "./press";
 
 interface DeckProps {
   game: Game;
   memory: MemoryState;
-  blade: UiState["blade"];
+  /** The next card touched takes the anchor. */
+  anchoring: boolean;
+  onAnchor(id: string): void;
 }
 
-export function MemoryDeck({ game, memory, blade }: DeckProps) {
-  const active = useRef<HTMLOListElement>(null);
+export function QuietMemories({ memory, anchoring, onAnchor }: DeckProps) {
+  return (
+    <ol className="cards" data-quiet>
+      {memory.passive.map((card, i) => (
+        <Slot key={i} card={card} small act={card && anchoring ? { label: `Anchor ${card.name}`, run: () => onAnchor(card.id) } : null} />
+      ))}
+    </ol>
+  );
+}
+
+export function SkillMemories({ game, memory, anchoring, onAnchor }: DeckProps) {
+  const list = useRef<HTMLOListElement>(null);
 
   // Cooldowns are continuous: write them straight to the DOM.
   useEffect(
     () =>
       game.ui.onHud(({ cooldowns }) => {
-        const slots = active.current?.children;
+        const slots = list.current?.children;
         if (!slots) return;
         cooldowns.forEach((left, i) => {
           const slot = slots[i] as HTMLElement | undefined;
@@ -30,35 +44,55 @@ export function MemoryDeck({ game, memory, blade }: DeckProps) {
     [game],
   );
 
+  const act = (card: MemoryCard | null, i: number) => {
+    if (!card) return null;
+    if (anchoring) return { label: `Anchor ${card.name}`, run: () => onAnchor(card.id) };
+    return card.skill ? { label: `Use ${SKILLS[card.skill].name}`, run: () => game.press(`slot${i}` as Command) } : null;
+  };
+
   return (
-    <section className="deck" aria-label="Your memories">
-      <div className="deck-group">
-        <h2>Quiet memories</h2>
-        <ol>
-          {memory.passive.map((card, i) => (
-            <Slot key={i} card={card} small canPin={memory.anchors > 0} onPin={(id) => game.togglePin(id)} />
-          ))}
-        </ol>
-      </div>
-      <div className="deck-group">
-        <h2>Skill memories</h2>
-        <ol ref={active}>
-          {memory.active.map((card, i) => (
-            <Slot key={i} card={card} hotkey={i + 1} canPin={memory.anchors > 0} onPin={(id) => game.togglePin(id)} />
-          ))}
-        </ol>
-      </div>
-      <div className="deck-side">
-        <p className="anchor-count" data-spent={memory.anchors === 0 || undefined}>
-          <AnchorIcon />
-          {memory.anchors > 0 ? "1 anchor: protects a memory" : "Anchor used"}
-        </p>
-        <p className="blade">
-          {blade.count > 1 && <kbd>Q</kbd>}
-          {blade.name}
-        </p>
-      </div>
-    </section>
+    <ol className="cards" ref={list}>
+      {memory.active.map((card, i) => (
+        <Slot key={i} card={card} hotkey={i + 1} act={act(card, i)} />
+      ))}
+    </ol>
+  );
+}
+
+/** Spend the one anchor: press it, then the memory it should protect. */
+export function Anchor({ game, memory, anchoring, onToggle }: DeckProps & { onToggle(): void }) {
+  const pinned = [...memory.active, ...memory.passive].find((card) => card?.pinned);
+  if (pinned) {
+    return (
+      <button type="button" className="anchor" aria-pressed="true" title="Take it back" {...press(() => game.togglePin(pinned.id))}>
+        <AnchorIcon />
+        <span>{pinned.name} is safe</span>
+      </button>
+    );
+  }
+  if (memory.anchors === 0) {
+    return (
+      <p className="anchor" data-spent>
+        <AnchorIcon />
+        <span>Anchor used</span>
+      </p>
+    );
+  }
+  return (
+    <button type="button" className="anchor" aria-pressed={anchoring} {...press(onToggle)}>
+      <AnchorIcon />
+      <span>{anchoring ? "Choose a memory" : "Protect one memory"}</span>
+    </button>
+  );
+}
+
+export function Blade({ game, blade }: { game: Game; blade: UiState["blade"] }) {
+  if (blade.count < 2) return <p className="blade">{blade.name}</p>;
+  return (
+    <button type="button" className="blade" title="Change blade" {...press(() => game.press("blade"))}>
+      <kbd>Q</kbd>
+      {blade.name}
+    </button>
   );
 }
 
@@ -66,11 +100,10 @@ interface SlotProps {
   card: MemoryCard | null;
   hotkey?: number;
   small?: boolean;
-  canPin: boolean;
-  onPin(id: string): void;
+  act: { label: string; run(): void } | null;
 }
 
-function Slot({ card, hotkey, small, canPin, onPin }: SlotProps) {
+function Slot({ card, hotkey, small, act }: SlotProps) {
   if (!card) {
     return (
       <li className="card" data-empty data-small={small || undefined}>
@@ -100,21 +133,12 @@ function Slot({ card, hotkey, small, canPin, onPin }: SlotProps) {
       <span className="card-name">{card.name}</span>
       <span className="decay">{burned || card.decay !== "Intact" ? DECAY_LABEL[card.decay] : ""}</span>
       {card.decay === "Fractured" && <Cracks />}
-      {!burned && (canPin || card.pinned) && (
-        <button
-          type="button"
-          className="pin"
-          aria-pressed={card.pinned}
-          aria-label={card.pinned ? `Take the anchor off ${card.name}` : `Anchor ${card.name}`}
-          onClick={(event) => {
-            onPin(card.id);
-            // Give the keyboard back to the game.
-            event.currentTarget.blur();
-          }}
-        >
+      {card.pinned && (
+        <span className="pin" aria-hidden="true">
           <AnchorIcon />
-        </button>
+        </span>
       )}
+      {act && !burned && <button type="button" className="card-act" aria-label={act.label} {...press(act.run)} />}
     </li>
   );
 }

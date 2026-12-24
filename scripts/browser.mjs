@@ -28,12 +28,13 @@ async function launch() {
   throw new Error("No browser: run `pnpm exec playwright install chromium`.");
 }
 
-export async function openGame({ width = 1440, height = 810 } = {}) {
+/** `touch`: a phone or a tablet, with fingers and a coarse pointer. PORT fixes the port of the preview server. */
+export async function openGame({ width = 1440, height = 810, touch = false } = {}) {
   if (!existsSync(join(root, "dist/index.html"))) throw new Error("dist/ is missing: run `pnpm build` first.");
-  const server = await preview({ root, logLevel: "error", preview: { port: 0, strictPort: false, open: false } });
+  const server = await preview({ root, logLevel: "error", preview: { port: Number(process.env.PORT ?? 0), strictPort: false, open: false } });
   const url = server.resolvedUrls.local[0];
   const browser = await launch();
-  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch: touch, isMobile: touch });
   const problems = [];
   page.on("console", (m) => {
     if (m.type() === "error" || (m.type() === "warning" && /THREE|WebGL|shader/i.test(m.text()))) problems.push(`${m.type()}: ${m.text()}`);
@@ -43,11 +44,11 @@ export async function openGame({ width = 1440, height = 810 } = {}) {
   page.on("response", (r) => {
     if (r.status() >= 400) problems.push(`http ${r.status()}: ${r.url()}`);
   });
-  await page.goto(url);
+  const answer = await page.goto(url);
   await page.waitForFunction(() => ["title", "error"].includes(window.__MEMORY_THIEF__?.snapshot().phase), null, { timeout: 90_000 });
   const close = async () => {
     await browser.close();
     await new Promise((done) => server.httpServer.close(done));
   };
-  return { page, problems, close, url };
+  return { page, problems, close, url, headers: answer.headers() };
 }
