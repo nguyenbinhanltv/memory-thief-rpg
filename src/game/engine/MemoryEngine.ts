@@ -1,6 +1,7 @@
 import { DECAY_LABEL, DOMAIN_LABEL } from "../types";
 import type { BladeId, BondKind, Decay, Domain, SkillId, WorldLayer } from "../types";
 import { Emitter } from "./Emitter";
+import { t, tr } from "../../i18n";
 
 export const ACTIVE_SLOTS = 5;
 export const PASSIVE_SLOTS = 3;
@@ -245,8 +246,8 @@ export class MemoryEngine {
     });
     const burned = this.find(id)!;
     const weakened = this.cards().filter((c) => weakenedIds.has(c.id));
-    this.write(log, "purged", burned, `${DECAY_LABEL[previous]} → ${DECAY_LABEL.Voided}${willing ? ", tự tay" : ""}`);
-    for (const c of weakened) this.write(log, "decayed", c, `Phai theo “${burned.name}”`);
+    this.write(log, "purged", burned, tr`${DECAY_LABEL[previous]} → ${DECAY_LABEL.Voided}${willing ? ", tự tay" : ""}`);
+    for (const c of weakened) this.write(log, "decayed", c, tr`Phai theo “${burned.name}”`);
     // An anchor holds through exactly one purge.
     const kept = this.cards().find((c) => c.pinned) ?? null;
     for (const c of this.cards()) if (c.pinned) this.write(log, "released", c, "Neo đã giữ được một lần rồi tan");
@@ -289,7 +290,7 @@ export class MemoryEngine {
     const replaced = again < 0 ? active[slot] : null;
     const card: MemoryCard = { ...seed, decay, pinned: again >= 0 && active[again]!.pinned, origin: "stolen" };
     const log = [...this.current.log];
-    const note = again >= 0 ? `Đoạt lần nữa: ${DECAY_LABEL[decay]}` : replaced ? `Thay cho “${replaced.name}”` : `Vào ô ${slot + 1}`;
+    const note = again >= 0 ? tr`Đoạt lần nữa: ${DECAY_LABEL[decay]}` : replaced ? tr`Thay cho “${replaced.name}”` : tr`Vào ô ${slot + 1}`;
     this.write(log, "stolen", card, note);
     this.set({ active: active.map((c, i) => (i === slot ? card : c)), log });
     this.events.emit("steal", { card, slot, replaced });
@@ -366,8 +367,8 @@ export class MemoryEngine {
     };
     const row = (card: MemoryCard | null, i: number) =>
       card
-        ? `| ${i + 1} | ${card.name} | ${DOMAIN_LABEL[card.domain]} | ${DECAY_LABEL[card.decay]}${card.pinned ? " (neo)" : ""} |`
-        : `| ${i + 1} | (trống) | | |`;
+        ? tr`| ${i + 1} | ${card.name} | ${DOMAIN_LABEL[card.domain]} | ${DECAY_LABEL[card.decay]}${card.pinned ? " (neo)" : ""} |`
+        : tr`| ${i + 1} | (trống) | | |`;
     return [
       "# Kẻ Đánh Cắp Ký Ức: Sổ Ký Ức",
       "",
@@ -383,11 +384,13 @@ export class MemoryEngine {
       "",
       ...(this.current.log.length
         ? this.current.log.map(
-            (e) => `- \`${formatTime(e.time)}\` **${icon[e.kind]}** ${e.cardName} (${DOMAIN_LABEL[e.domain]}): ${e.note}`,
+            (e) => tr`- \`${formatTime(e.time)}\` **${icon[e.kind]}** ${e.cardName} (${DOMAIN_LABEL[e.domain]}): ${e.note}`,
           )
         : ["Chưa mất gì, cũng chưa lấy gì."]),
       "",
-    ].join("\n");
+    ]
+      .map((line) => t(line))
+      .join("\n");
   }
 
   /** Slot of the stolen Combat fragment that was taken longest ago, anchored ones excepted. */

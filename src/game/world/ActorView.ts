@@ -15,6 +15,7 @@ import { createDress, dress } from "./Assets";
 import type { AssetName, Assets, Dress } from "./Assets";
 import { deathTime, dissolve } from "./dissolve";
 import { holds } from "./LastPicture";
+import { tr } from "../../i18n";
 
 const SPECIES: Record<EnemyKind | "ronin", { asset: AssetName; base: BaseId; glow: [string, number]; blade: BladeId | null }> = {
   ronin: { asset: "ronin", base: "ronin", glow: ["#ffffff", 1], blade: null },
@@ -65,7 +66,7 @@ class Actor {
 
   socket(name: string): Object3D {
     const node = this.root.getObjectByName(name);
-    if (!node) throw new Error(`Thiếu socket ${name}`);
+    if (!node) throw new Error(tr`Thiếu socket ${name}`);
     return node;
   }
 

@@ -1,3 +1,4 @@
+import { t, tr } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { Game } from "../game/Game";
 import type { MemoryState } from "../game/engine/MemoryEngine";
@@ -52,14 +53,14 @@ export function PurgeModal({ game, purge, memory, swallowed }: PurgeProps) {
         }}
       >
         <header>
-          <h1 id="purge-title">Đốt một ký ức để sống</h1>
+          <h1 id="purge-title">{t("Đốt một ký ức để sống")}</h1>
           <p>
-            Ngươi gục trước {purge.cause}. {memory.purges > 0 ? `Đã đốt ${memory.purges} lần.` : "Đây là lần đầu."}
+            {tr`Ngươi gục trước ${purge.cause}.`} {memory.purges > 0 ? tr`Đã đốt ${memory.purges} lần.` : t("Đây là lần đầu.")}
           </p>
         </header>
 
         <fieldset>
-          <legend>Chọn ký ức</legend>
+          <legend>{t("Chọn ký ức")}</legend>
           {purge.options.map(({ card }) => {
             const slot = memory.active.findIndex((c) => c?.id === card.id);
             const held = swallowed.includes(card.id);
@@ -69,7 +70,7 @@ export function PurgeModal({ game, purge, memory, swallowed }: PurgeProps) {
               : held
                 ? "Bị nuốt"
                 : fades
-                  ? `→ ${DECAY_LABEL[fades.to]}`
+                  ? tr`→ ${DECAY_LABEL[fades.to]}`
                   : card.decay !== "Intact"
                     ? DECAY_LABEL[card.decay]
                     : card.origin === "stolen"
@@ -96,10 +97,10 @@ export function PurgeModal({ game, purge, memory, swallowed }: PurgeProps) {
                 onChange={() => setChosen(card.id)}
               />
               {slot >= 0 && <kbd>{slot + 1}</kbd>}
-              <span className="domain">{DOMAIN_LABEL[card.domain]}</span>
+              <span className="domain">{t(DOMAIN_LABEL[card.domain])}</span>
               <Glyph id={card.id} />
-              <span className="card-name">{card.name}</span>
-              <span className="decay">{status}</span>
+              <span className="card-name">{t(card.name)}</span>
+              <span className="decay">{t(status)}</span>
               {card.decay === "Fractured" && <Cracks />}
               {card.pinned && (
                 <span className="pin" aria-hidden="true">
@@ -112,30 +113,30 @@ export function PurgeModal({ game, purge, memory, swallowed }: PurgeProps) {
         </fieldset>
 
         <section className="price" aria-live="polite">
-          <blockquote>{preview.card.text}</blockquote>
+          <blockquote>{t(preview.card.text)}</blockquote>
           <dl>
             <div>
-              <dt>Thân kiếm và cảnh vật</dt>
+              <dt>{t("Thân kiếm và cảnh vật")}</dt>
               {preview.body.map((text) => (
-                <dd key={text}>{text}</dd>
+                <dd key={text}>{t(text)}</dd>
               ))}
             </div>
             <div>
-              <dt>{game.npc.speaker}</dt>
+              <dt>{t(game.npc.speaker)}</dt>
               {preview.mentor.map((text) => (
-                <dd key={text}>{text}</dd>
+                <dd key={text}>{t(text)}</dd>
               ))}
             </div>
             <div>
-              <dt>Phai theo, vì cùng là ký ức {DOMAIN_LABEL[preview.card.domain]}</dt>
-              <dd>{preview.weakened.length ? preview.weakened.map((w) => w.name).join(", ") : "Không ký ức nào khác."}</dd>
+              <dt>{tr`Phai theo, vì cùng là ký ức ${DOMAIN_LABEL[preview.card.domain]}`}</dt>
+              <dd>{preview.weakened.length ? preview.weakened.map((w) => t(w.name)).join(", ") : t("Không ký ức nào khác.")}</dd>
             </div>
           </dl>
           <button type="submit" className="primary" disabled={!armed}>
-            Đốt “{preview.card.name}”
+            {tr`Đốt “${preview.card.name}”`}
           </button>
           {memory.anchors > 0 && (
-            <p className="tip">Ngươi còn Neo Thế Giới. Đặt nó trong màn tạm dừng (Esc) để giữ một ký ức qua lần đốt sau.</p>
+            <p className="tip">{t("Ngươi còn Neo Thế Giới. Đặt nó trong màn tạm dừng (Esc) để giữ một ký ức qua lần đốt sau.")}</p>
           )}
         </section>
       </form>

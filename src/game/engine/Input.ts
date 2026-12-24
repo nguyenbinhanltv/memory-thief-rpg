@@ -1,3 +1,6 @@
+import { ORBIT, Touch } from "./Touch";
+import type { Axes, StickView } from "./Touch";
+
 export type Command =
   | "attack"
   | "parry"
@@ -48,19 +51,27 @@ export interface InputHooks {
   playing(): boolean;
   /** `F` went down or up: the hand that burns. */
   burning(on: boolean): void;
+  /** Where the thumb holds the stick, or null when it lets go. */
+  stick(view: StickView | null): void;
 }
 
 const typing = (event: Event) =>
   event.target instanceof HTMLElement && event.target.closest("input:not([type=range]), textarea, select, [contenteditable]") !== null;
 
-/** Keyboard and mouse on the canvas. Returns raw axes; the game turns them to camera space. */
+/** Keyboard, mouse and fingers on the canvas. Returns raw axes; the game turns them to camera space. */
 export class Input {
   private readonly held = new Set<string>();
   private readonly abort = new AbortController();
+  private readonly touch: Touch;
+  /** A thumb cannot hold `F`: it presses a button once, and once more to let go. */
+  private burnHeld = false;
   private drag: number | null = null;
 
   constructor(canvas: HTMLElement, hooks: InputHooks) {
     const { signal } = this.abort;
+    this.touch = new Touch(canvas, hooks, signal);
+    // Inside a frame the keys belong to the page around it until the game takes them.
+    window.addEventListener("pointerdown", () => window.focus(), { signal, capture: true });
     window.addEventListener(
       "keydown",
       (event) => {
@@ -92,6 +103,7 @@ export class Input {
       "blur",
       () => {
         this.held.clear();
+        this.touch.clear();
         hooks.burning(false);
       },
       { signal },
@@ -99,6 +111,7 @@ export class Input {
     canvas.addEventListener(
       "pointerdown",
       (event) => {
+        if (event.pointerType !== "mouse") return;
         if (event.button === 0) hooks.command("attack");
         else if (event.button === 2) hooks.command("parry");
         else if (event.button === 1) {
@@ -113,7 +126,7 @@ export class Input {
       "pointermove",
       (event) => {
         if (this.drag === null) return;
-        hooks.orbit((this.drag - event.clientX) * 0.006);
+        hooks.orbit((this.drag - event.clientX) * ORBIT);
         this.drag = event.clientX;
       },
       { signal },
@@ -124,9 +137,8 @@ export class Input {
   }
 
   /** x = right, y = forward. */
-  axes(): { x: number; y: number } {
-    let x = 0;
-    let y = 0;
+  axes(): Axes {
+    let { x, y } = this.touch.push;
     for (const [code, axis] of Object.entries(AXES)) {
       if (!this.held.has(code)) continue;
       x += axis[0];
@@ -137,7 +149,11 @@ export class Input {
   }
 
   get burning(): boolean {
-    return this.held.has("KeyF");
+    return this.burnHeld || this.held.has("KeyF");
+  }
+
+  holdBurn(on: boolean): void {
+    this.burnHeld = on;
   }
 
   /** Arrow keys turn the camera while held: -1..1. */

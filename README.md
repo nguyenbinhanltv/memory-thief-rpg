@@ -21,12 +21,12 @@ pnpm dev            # http://localhost:5290
 
 | Command | What it does |
 | --- | --- |
-| `pnpm assets:build` | Regenerates every `.glb` and `public/assets/manifest.json` with headless Blender. Looks at `BLENDER_PATH`, then `PATH`, then the usual install folders. Without Blender it keeps the committed files and exits cleanly |
+| `pnpm assets:build` | Regenerates every `.glb` and `src/models/manifest.json` with headless Blender. Looks at `BLENDER_PATH`, then `PATH`, then the usual install folders. Without Blender it keeps the committed files and exits cleanly |
 | `pnpm typecheck` | TypeScript, strict |
 | `pnpm test` | Unit tests, including whole runs played by a bot without a renderer |
 | `pnpm build` | Production build in `dist/` |
 | `pnpm shots` | Pictures of the four reference states in `artifacts/shots`, in about ten seconds |
-| `pnpm verify` | Plays the build in headless WebGL, writes `artifacts/verify/*.png` and `report.json`, fails on any console or page error |
+| `pnpm verify` | Plays the build in headless WebGL, writes `artifacts/verify/*.png` and `report.json`, fails on any console or page error. Then once more in English under the production headers: with fingers on a phone, and inside a frame |
 | `pnpm check` | typecheck, test, build and verify |
 
 `pnpm verify` uses Playwright's Chromium, or the installed Google Chrome if that is missing
@@ -48,7 +48,37 @@ pnpm dev            # http://localhost:5290
 | `←` `→`, middle mouse, wheel | Turn and zoom the camera |
 | `L`, `` ` ``, `Esc` | Memory Log, debug panel, pause |
 
-Keyboard and mouse only. There is no touch control and no sound yet.
+On a touch screen the same commands come from two thumbs:
+
+| Touch | Action |
+| --- | --- |
+| Left half | A stick appears under the thumb: push to walk, half a push to walk slowly |
+| Right half | Drag to turn the camera, pinch to zoom |
+| Buttons | Strike, Parry, Dodge; Steal or Talk when there is something to steal or someone to talk to; Blade |
+| Memories | Tap one to use it. Press Burn first, and the next one burns |
+
+The controls show when the pointer is coarse. The anchor is set in the pause menu. A phone held upright is
+asked to turn.
+
+## Two languages
+
+The game is written in Vietnamese, and a player reads English unless they choose otherwise on the title screen
+or open it with `?lang=vi`. The rules, the unit tests and the voices work on the Vietnamese text, whose tone
+marks are what the voices sing. Only what reaches the screen is translated:
+
+- `src/i18n/en.ts` holds an English line for every Vietnamese one.
+- `t("Tạm dừng")` translates a whole text, tr`Đốt “${name}”` one with parts in it (its key is `Đốt “{0}”`).
+- `tests/english.test.ts` reads the source and fails for every Vietnamese text without an English line, for a
+  sentence with parts that lacks the tag, and for English lines that nothing says any more.
+
+`pnpm verify` plays in Vietnamese, so its checks can read the source texts.
+
+## Put it online
+
+The game runs at <https://memory-thief.alandev.io.vn>. `deploy/release.sh` checks and builds it, then rolls
+that exact build out to a k3s cluster. The code stays private: only `dist/` is published, without source
+maps, on the branch `play-memory-thief` of the public portfolio repository. <https://alandev.io.vn> may show the
+game inside a frame; Escape on the title or in the pause menu then closes it (`src/game/frame.ts`).
 
 ## Rules
 
@@ -108,8 +138,8 @@ Eater has no tones left, until the moment he dies with his own name back.
 
 ```
 scripts/blender/      kit.py (modelling kit, vertex colour, baked occlusion), build_assets.py, preview.py
-scripts/              build-assets.mjs, browser.mjs, verify.mjs
-src/game/engine/      GameLoop, MemoryEngine, Encounter, CameraRig, Input, DisposalRegistry
+scripts/              build-assets.mjs, browser.mjs, verify.mjs, verify-touch.mjs, shots.mjs, pictures.mjs
+src/game/engine/      GameLoop, MemoryEngine, Encounter, CameraRig, Input, Touch, DisposalRegistry
 src/game/combat/      moves (all numbers), Player, EnemyAI, CombatSystem
 src/game/audio/       score (pure), synth, sounds, Soundscape, offline measurement
 src/game/narrative/   dialogue (data), NPCSystem, consequences, endings
@@ -118,7 +148,10 @@ src/game/anim/        Puppet, clips, Cloth
 src/game/world/       Assets, Arena, ActorView
 src/game/Game.ts      wires the simulation to the picture and the UI
 src/game/snapshot.ts  window.__MEMORY_THIEF__
-src/ui/               React overlay
+src/i18n/             the English lines
+src/models/           the generated models, loaded under a hashed name
+src/ui/               React overlay; touch.css holds everything that only fingers need
+deploy/               the server, its headers and the release script
 docs/                 memory-log.md (what each polish round changed), polish-backlog.md
 ```
 
