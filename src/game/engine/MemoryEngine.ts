@@ -260,19 +260,23 @@ export class MemoryEngine {
   }
 
   /**
-   * Put a stolen fragment in the deck: an empty active slot, then a burned one, then the oldest
-   * stolen fragment. The ronin's own living memories are never overwritten.
+   * Put a stolen fragment in the deck. The same fragment again makes the card whole, burned or not.
+   * Otherwise it takes an empty active slot, then a burned one, then the oldest stolen fragment.
+   * The ronin's own living memories and anchored cards are never overwritten.
    */
   steal(seed: CardSeed): { slot: number; replaced: MemoryCard | null } | null {
     const active = this.current.active;
-    let slot = active.findIndex((card) => card === null);
+    const again = active.findIndex((card) => card?.id === seed.id);
+    let slot = again;
+    if (slot < 0) slot = active.findIndex((card) => card === null);
     if (slot < 0) slot = active.findIndex((card) => card?.decay === "Voided");
-    if (slot < 0) slot = active.findIndex((card) => card?.origin === "stolen" && card.domain === "Combat");
-    if (slot < 0 || this.find(seed.id)) return null;
-    const replaced = active[slot];
-    const card: MemoryCard = { ...seed, decay: "Intact", pinned: false, origin: "stolen" };
+    if (slot < 0) slot = this.oldestFragment();
+    if (slot < 0) return null;
+    const replaced = again < 0 ? active[slot] : null;
+    const card: MemoryCard = { ...seed, decay: "Intact", pinned: again >= 0 && active[again]!.pinned, origin: "stolen" };
     const log = [...this.current.log];
-    this.write(log, "stolen", card, replaced ? `Thay cho “${replaced.name}”` : `Vào ô ${slot + 1}`);
+    const note = again >= 0 ? "Đoạt lần nữa, nguyên vẹn trở lại" : replaced ? `Thay cho “${replaced.name}”` : `Vào ô ${slot + 1}`;
+    this.write(log, "stolen", card, note);
     this.set({ active: active.map((c, i) => (i === slot ? card : c)), log });
     this.events.emit("steal", { card, slot, replaced });
     return { slot, replaced };
@@ -348,6 +352,19 @@ export class MemoryEngine {
         : ["Chưa mất gì, cũng chưa lấy gì."]),
       "",
     ].join("\n");
+  }
+
+  /** Slot of the stolen Combat fragment that was taken longest ago, anchored ones excepted. */
+  private oldestFragment(): number {
+    const { active, log } = this.current;
+    let slot = -1;
+    let oldest = Infinity;
+    active.forEach((card, i) => {
+      if (card?.origin !== "stolen" || card.domain !== "Combat" || card.pinned) return;
+      const taken = log.findLast((e) => e.kind === "stolen" && e.cardId === card.id)?.seq ?? 0;
+      if (taken < oldest) [slot, oldest] = [i, taken];
+    });
+    return slot;
   }
 
   private write(log: LogEntry[], kind: LogKind, card: MemoryCard, note: string): void {

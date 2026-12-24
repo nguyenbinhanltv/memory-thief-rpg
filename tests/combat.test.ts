@@ -73,6 +73,33 @@ describe("Parry-Extract", () => {
     expect(combat.player.blade.id).toBe("spirit");
   });
 
+  it("gives the same warning when Tà Dương slows the enemy", () => {
+    for (const slowed of [0, 5]) {
+      const run = duel("grunt");
+      const { combat, enemy } = run;
+      combat.slowed = slowed;
+      enemy.force("g_chop");
+      until(run, () => (enemy.strikeIn ?? 1) < 0.2);
+      combat.player.press("parry");
+      until(run, () => enemy.state !== "windup" && enemy.state !== "active");
+      expect(enemy.state).toBe("stagger");
+      expect(combat.composure).toBe(100);
+    }
+  });
+
+  it("keeps the window open when the player throws the enemy around", () => {
+    const { combat, enemy, memory } = duel("boss");
+    memory.steal(STOLEN_CARDS.thon_danh!);
+    enemy.force("b_slam");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    expect(combat.useSlot(4)).toBe(true);
+    for (let t = 0; t < 0.35; t += FIXED_STEP) combat.update(FIXED_STEP, still);
+    expect(enemy.state).toBe("stagger");
+    expect(combat.tryExtract()).toBe(true);
+    expect(enemy.availableMoves()).not.toContain("b_slam");
+  });
+
   it("misses when the parry is early", () => {
     const run = duel("grunt");
     const { combat, enemy } = run;
@@ -197,6 +224,48 @@ describe("GameLoop", () => {
     loop.step(30);
     expect(loop.simTime).toBe(0);
     expect(h.visual).toHaveBeenCalledTimes(30);
+  });
+});
+
+describe("Story timing", () => {
+  const wait = (run: ReturnType<typeof createRun>, seconds: number) => {
+    for (let t = 0; t < seconds; t += FIXED_STEP) run.encounter.update(FIXED_STEP);
+  };
+
+  it("holds the ending while the player talks, then closes shortly after", () => {
+    const run = createRun();
+    run.encounter.startBoss();
+    run.encounter.boss!.hit(1e6, 0, 0);
+    wait(run, 0.1);
+    expect(run.encounter.stage).toBe("aftermath");
+    run.npc.talk();
+    wait(run, 30);
+    expect(run.encounter.stage).toBe("aftermath");
+    run.npc.closeTalk();
+    wait(run, 2);
+    expect(run.encounter.stage).toBe("ended");
+  });
+
+  it("does not send the next wave into a conversation", () => {
+    const run = createRun();
+    run.encounter.begin();
+    for (const enemy of run.combat.enemies) enemy.hit(1e6, 0, 0);
+    run.npc.talk();
+    wait(run, 10);
+    expect(run.encounter.wave).toBe(1);
+    run.npc.closeTalk();
+    wait(run, 2);
+    expect(run.encounter.wave).toBe(2);
+  });
+
+  it("stops every walk when the run ends", () => {
+    const { combat, enemy } = duel("grunt");
+    for (let t = 0; t < 0.4; t += FIXED_STEP) combat.update(FIXED_STEP, { x: 1, z: 0 });
+    expect(Math.hypot(combat.player.vel.x, combat.player.vel.z)).toBeGreaterThan(1);
+    combat.settle();
+    expect(combat.player.vel).toEqual({ x: 0, z: 0 });
+    expect(combat.player.prev).toEqual(combat.player.pos);
+    expect(enemy.speedNow).toBe(0);
   });
 });
 

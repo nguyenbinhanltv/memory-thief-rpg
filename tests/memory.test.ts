@@ -67,12 +67,39 @@ describe("Memory Deck", () => {
   it("puts stolen fragments in the empty slot, then over burned cards, never over living ones", () => {
     const memory = new MemoryEngine();
     expect(memory.steal(STOLEN_CARDS.thich_hon!)?.slot).toBe(4);
-    expect(memory.steal(STOLEN_CARDS.thich_hon!)).toBeNull();
     memory.purge("hoang-hon");
     expect(memory.steal(STOLEN_CARDS.van_danh!)).toMatchObject({ slot: 2, replaced: { id: "hoang-hon" } });
     expect(memory.steal(STOLEN_CARDS.thon_danh!)?.replaced?.origin).toBe("stolen");
     expect(memory.find("nhat-thiem")).not.toBeNull();
     expect(memory.find("ten-su-phu")).not.toBeNull();
+  });
+});
+
+describe("Stealing the same move twice", () => {
+  it("makes a faded or burned fragment whole again, in its own slot", () => {
+    const memory = new MemoryEngine();
+    memory.steal(STOLEN_CARDS.thich_hon!);
+    memory.purge("nhat-thiem");
+    expect(memory.find("manh-thich-hon")?.decay).toBe("Faded");
+    expect(memory.steal(STOLEN_CARDS.thich_hon!)).toMatchObject({ slot: 4, replaced: null });
+    expect(memory.find("manh-thich-hon")?.decay).toBe("Intact");
+    memory.purge("manh-thich-hon");
+    expect(memory.steal(STOLEN_CARDS.thich_hon!)?.slot).toBe(4);
+    expect(memory.find("manh-thich-hon")?.decay).toBe("Intact");
+  });
+
+  it("replaces the oldest fragment and leaves an anchored one alone", () => {
+    const memory = new MemoryEngine();
+    memory.steal(STOLEN_CARDS.thich_hon!);
+    memory.purge("nhat-thiem");
+    memory.steal(STOLEN_CARDS.van_danh!);
+    expect(memory.steal(STOLEN_CARDS.thon_danh!)?.replaced?.id).toBe("manh-thich-hon");
+
+    const anchored = new MemoryEngine();
+    anchored.steal(STOLEN_CARDS.thich_hon!);
+    anchored.togglePin("manh-thich-hon");
+    expect(anchored.steal(STOLEN_CARDS.van_danh!)).toBeNull();
+    expect(anchored.find("manh-thich-hon")?.pinned).toBe(true);
   });
 });
 

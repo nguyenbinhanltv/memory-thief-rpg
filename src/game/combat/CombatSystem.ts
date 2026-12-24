@@ -17,7 +17,8 @@ export interface CombatEvents {
   playerHit: { enemy: EnemyAI; damage: number };
   dodged: { enemy: EnemyAI };
   parry: { enemy: EnemyAI; move: MoveDef };
-  extract: { enemy: EnemyAI; move: MoveDef; skill: SkillId };
+  /** `kept` is false when the enemy lost the move but the deck had no room for it. */
+  extract: { enemy: EnemyAI; move: MoveDef; skill: SkillId; kept: boolean };
   extractFailed: { enemy: EnemyAI };
   /** A Bond was stolen back from the Mentor. */
   reclaim: { enemy: EnemyAI; card: MemoryCard };
@@ -187,11 +188,12 @@ export class CombatSystem {
       return false;
     }
     const seed = STOLEN_CARDS[taken.skill];
-    if (seed && this.memory.steal(seed)) {
+    const kept = seed !== undefined && this.memory.steal(seed) !== null;
+    if (kept) {
       this.cooldowns.delete(taken.skill);
       if (seed.blade) this.player.blade = BLADES[seed.blade];
     }
-    this.events.emit("extract", { enemy: open.enemy, ...taken });
+    this.events.emit("extract", { enemy: open.enemy, ...taken, kept });
     return true;
   }
 
@@ -221,6 +223,16 @@ export class CombatSystem {
       const dz = enemy.pos.z - this.player.pos.z;
       const distance = Math.hypot(dx, dz);
       if (distance < 7) enemy.interrupt(Math.atan2(dx, dz), 12 - distance);
+    }
+  }
+
+  /** Everyone stands still: the ending screen shows a picture, not a walk cycle. */
+  settle(): void {
+    this.player.vel.x = this.player.vel.z = 0;
+    Object.assign(this.player.prev, this.player.pos);
+    for (const enemy of this.enemies) {
+      Object.assign(enemy.prev, enemy.pos);
+      enemy.speedNow = 0;
     }
   }
 

@@ -54,6 +54,7 @@ export class EnemyAI {
   private think = 0.6;
   private orbit = 1;
   private hurtFor = 0;
+  private pace = 1;
   private knockX = 0;
   private knockZ = 0;
 
@@ -77,9 +78,9 @@ export class EnemyAI {
     return this.state === "windup" || this.state === "active";
   }
 
-  /** Seconds until the current strike lands, or null. */
+  /** Real seconds until the current strike lands, or null. Slowed enemies give more warning, not less. */
   get strikeIn(): number | null {
-    return this.state === "windup" ? this.windupTime - this.time : null;
+    return this.state === "windup" ? (this.windupTime - this.time) / this.pace : null;
   }
 
   /** 0..1 windup, 1..2 active, 2..3 recovery: drives poses and telegraphs. */
@@ -110,6 +111,7 @@ export class EnemyAI {
       this.time += dt;
       return;
     }
+    this.pace = ctx.pace;
     const step = dt * (this.state === "stagger" ? 1 : ctx.pace);
     this.time += step;
     for (const [id, left] of this.cooldowns) this.cooldowns.set(id, left - step);
@@ -211,6 +213,8 @@ export class EnemyAI {
   /** Mercy after a purge: drop the attack and step back. */
   interrupt(fromYaw: number, knock: number): void {
     if (!this.alive || this.state === "spawn") return;
+    // An open extract window survives being thrown around.
+    if (this.state === "stagger") return this.push(fromYaw, knock);
     this.hurtFor = 0.7;
     this.enter("hurt");
     this.push(fromYaw, knock);
