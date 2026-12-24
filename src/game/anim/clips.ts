@@ -1,5 +1,5 @@
 import type { MoveId } from "../combat/moves";
-import type { SkillId } from "../types";
+import type { Allegiance, SkillId } from "../types";
 
 export const JOINTS = [
   "hips",
@@ -46,6 +46,24 @@ export const BASE: Record<BaseId, Pose> = {
     torso: [4, 0, 0], head: [2, 0, 0], arm_upper_R: [-30, -10, -14], arm_lower_R: [-52, 0, 0], weapon_grip: [82, 0, 8],
     arm_upper_L: [-8, 0, 8], arm_lower_L: [-34, -26, 0],
   },
+};
+
+/** The Mentor's body says whose side he is on before the badge does. Laid over BASE.mentor. */
+export const MENTOR_STANCE: Record<Allegiance | "hollow", Pose> = {
+  // Leaning in, left palm offered
+  Ally: { torso: [8, 0, 0], head: [8, 0, 0], arm_upper_L: [-38, -8, 10], arm_lower_L: [-58, -18, 0] },
+  // Turned away, face still on the ronin, the staff upright between them
+  Stranger: {
+    hips: [0, -34, 0], torso: [-2, -8, 0], head: [2, 38, 0], arm_upper_L: [-2, 0, 4], arm_lower_L: [-8, 0, 0],
+    arm_upper_R: [-58, 16, 0], arm_lower_R: [-30, 0, 0], weapon_grip: [88, 0, 0],
+  },
+  // Staff levelled at the ronin
+  Hostile: {
+    torso: [16, -24, 0], head: [-10, 22, 0], arm_upper_R: [-72, -24, -8], arm_lower_R: [-18, 0, 0], weapon_grip: [122, 0, 0],
+    arm_upper_L: [-20, 0, 26], arm_lower_L: [-70, -20, 0], lift: -0.05,
+  },
+  // An old man who has lost the thread
+  hollow: { torso: [13, 6, 0], head: [16, -12, 9], arm_upper_L: [-4, 0, 4], arm_lower_L: [-16, 0, 0] },
 };
 
 const LUNGE_LEGS: Pose = {

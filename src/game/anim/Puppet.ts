@@ -17,6 +17,8 @@ export interface PuppetInput {
   phase: number;
   /** A held pose (parry, dodge, hurt...) wins over the clip. */
   held: Pose | null;
+  /** Replaces parts of the resting pose. Breathing and walking still play on top. */
+  stance?: Pose;
   /** How fast joints chase the pose. Strikes need high values. */
   snap?: number;
 }
@@ -91,7 +93,7 @@ export class Puppet {
   }
 
   private locomotion(dt: number, input: PuppetInput): Pose {
-    const pose: Pose = { ...this.base };
+    const pose: Pose = { ...this.base, ...input.stance };
     const breathe = Math.sin(this.clock * 1.7);
     const add = (joint: Joint, x: number, y = 0, z = 0) => {
       const a = pose[joint] ?? [0, 0, 0];
