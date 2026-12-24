@@ -24,9 +24,9 @@ export function findBlender() {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const blender = findBlender();
   if (!blender) {
-    const kept = existsSync(join(root, "public/assets/manifest.json"));
+    const kept = existsSync(join(root, "src/models/manifest.json"));
     console.error("Blender was not found. Install it or set BLENDER_PATH.");
-    console.error(kept ? "The committed assets in public/assets are untouched, so the game still builds." : "No assets exist yet.");
+    console.error(kept ? "The committed models in src/models are untouched, so the game still builds." : "No assets exist yet.");
     process.exit(kept ? 0 : 1);
   }
   console.log(`[assets] using ${blender}`);

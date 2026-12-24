@@ -1,9 +1,12 @@
+import { tr } from "../i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Game } from "../game/Game";
 import { createDebugApi } from "../game/snapshot";
 import type { UiState } from "../game/UiBridge";
 import { DialogueBox } from "./DialogueBox";
 import { EndingScreen, FailureScreen, LoadingScreen, PauseMenu, TitleScreen } from "./Screens";
+import { RotateScreen, TouchControls } from "./TouchControls";
+import { useMedia } from "./useMedia";
 import { BurnPrices, ExtractPrompt, FoeName, ParryCue, StatusPanel, Toast, TopBar } from "./Hud";
 import { MemoryDeck } from "./MemoryDeck";
 import { MemoryLog } from "./MemoryLog";
@@ -14,6 +17,7 @@ export function App() {
   const host = useRef<HTMLDivElement>(null);
   const [game, setGame] = useState<Game | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const touch = useMedia("(pointer: coarse)");
 
   useEffect(() => {
     let created: Game;
@@ -35,24 +39,31 @@ export function App() {
   }, []);
 
   return (
-    <main className="app">
+    <main className="app" data-touch={touch || undefined}>
       <div className="viewport" ref={host} />
-      {game && <Overlay game={game} />}
+      {game && <Overlay game={game} touch={touch} />}
       {failure && <FailureScreen message={failure} />}
     </main>
   );
 }
 
-function Overlay({ game }: { game: Game }) {
+function Overlay({ game, touch }: { game: Game; touch: boolean }) {
   const state = useSyncExternalStore(game.ui.subscribe, game.ui.get);
   const playing = state.phase === "playing" || state.phase === "paused";
+  // The fight waits until the phone is turned.
+  const upright = useMedia("(orientation: portrait) and (max-width: 700px)") && touch;
+  useEffect(() => {
+    if (upright && state.phase === "playing") game.setPaused(true);
+  }, [game, upright, state.phase]);
+
+  if (upright) return <RotateScreen />;
   return (
     <>
       {state.phase === "loading" && <LoadingScreen progress={state.progress} />}
       {state.phase === "error" && <FailureScreen message={state.error ?? "Lỗi không rõ"} />}
-      {state.phase === "title" && <TitleScreen game={game} />}
-      {(playing || state.phase === "purge") && <PlayHud game={game} state={state} hidden={state.phase === "purge" || (state.phase === "paused" && !state.logOpen)} covered={state.phase === "paused"} />}
-      {state.phase === "paused" && !state.logOpen && <PauseMenu game={game} state={state} />}
+      {state.phase === "title" && <TitleScreen game={game} touch={touch} />}
+      {(playing || state.phase === "purge") && <PlayHud game={game} state={state} touch={touch} hidden={state.phase === "purge" || (state.phase === "paused" && !state.logOpen)} covered={state.phase === "paused"} />}
+      {state.phase === "paused" && !state.logOpen && <PauseMenu game={game} state={state} touch={touch} />}
       {/* Outside the HUD: a word about a lost picture has to be seen while the HUD is dimmed, and above the menu. */}
       {(playing || state.phase === "purge") && state.toast && <Toast key={state.toast.key} text={state.toast.text} below={state.voice !== null} />}
       {state.phase === "purge" && state.purge && <PurgeModal game={game} purge={state.purge} memory={state.memory} swallowed={state.swallowed} />}
@@ -66,13 +77,14 @@ function Overlay({ game }: { game: Game }) {
 interface PlayHudProps {
   game: Game;
   state: UiState;
+  touch: boolean;
   /** Faded out behind the purge dialog and the pause menu. */
   hidden: boolean;
   /** Out of reach, but still visible beside the log. */
   covered: boolean;
 }
 
-function PlayHud({ game, state, hidden, covered }: PlayHudProps) {
+function PlayHud({ game, state, touch, hidden, covered }: PlayHudProps) {
   return (
     <div className="hud" inert={hidden || covered} data-dim={hidden || undefined}>
       <StatusPanel state={state} />
@@ -84,13 +96,14 @@ function PlayHud({ game, state, hidden, covered }: PlayHudProps) {
       <div className="lower">
         {state.canTalk && state.line?.mode !== "talk" && (
           <p className="talk-prompt">
-            <kbd>E</kbd> Nói chuyện với {state.speaker}
+            <kbd>E</kbd> {tr`Nói chuyện với ${state.speaker}`}
           </p>
         )}
         {state.arming && <BurnPrices options={state.arming} memory={state.memory} />}
         {state.line && !state.arming && <DialogueBox game={game} line={state.line} covered={covered} />}
-        {state.line?.mode !== "talk" && <MemoryDeck game={game} memory={state.memory} blade={state.blade} swallowed={state.swallowed} allegiance={state.npc.allegiance} />}
+        {state.line?.mode !== "talk" && <MemoryDeck game={game} memory={state.memory} blade={state.blade} touch={touch} swallowed={state.swallowed} allegiance={state.npc.allegiance} />}
       </div>
+      {touch && state.line?.mode !== "talk" && <TouchControls game={game} state={state} />}
     </div>
   );
 }

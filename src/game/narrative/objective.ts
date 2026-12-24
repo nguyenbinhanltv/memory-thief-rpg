@@ -1,5 +1,6 @@
 import { ENEMIES } from "../combat/moves";
 import type { NPCState, Stage } from "./NPCSystem";
+import { tr } from "../../i18n";
 
 /** The one line that tells the player what the scene wants. Pure, so it can never lag behind the state. */
 export function objectiveFor(stage: Stage, npc: NPCState, talked: boolean, master: string): string {
@@ -10,9 +11,9 @@ export function objectiveFor(stage: Stage, npc: NPCState, talked: boolean, maste
     case "wave":
       return "Hạ những kẻ Vô Danh";
     case "boss":
-      return fighting ? `Hạ ${ENEMIES.boss.name} và ${master}` : `Hạ ${ENEMIES.boss.name}`;
+      return fighting ? tr`Hạ ${ENEMIES.boss.name} và ${master}` : tr`Hạ ${ENEMIES.boss.name}`;
     case "aftermath":
-      if (fighting) return `Hạ ${master}`;
+      if (fighting) return tr`Hạ ${master}`;
       if (npc.turning !== null) return "Giữ khoảng cách. Người ấy chưa nhận ra ngươi";
       return "Lắng nghe điều còn lại";
     case "ended":

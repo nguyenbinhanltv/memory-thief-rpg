@@ -35,12 +35,14 @@ export class CameraRig {
     return this.yaw + this.orbit;
   }
 
+  /** Set by the wheel and by a pinch: 0.7 is close, 1.45 far. */
+  zoom = 1;
+
   private readonly at = new Vector3(0, 2.6, 10);
   private readonly look = new Vector3(0, 1.2, 0);
   private readonly wantAt = new Vector3();
   private readonly wantLook = new Vector3();
   private orbit = 0;
-  private zoom = 1;
   private trauma = 0;
   private clock = 0;
   private kick = 0;

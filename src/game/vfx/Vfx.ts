@@ -22,6 +22,7 @@ import type { MoveDef } from "../combat/moves";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
 import type { Assets } from "../world/Assets";
 import type { MemoryCard } from "../engine/MemoryEngine";
+import { t } from "../../i18n";
 import { DOMAIN_LABEL } from "../types";
 import { createErosionMaterial, erosionShared } from "./inkErosionShader";
 import { inkShared } from "./inkMaterial";
@@ -538,22 +539,23 @@ export class Vfx {
       c.arc(w / 2, 262, 112, a, a + 0.09);
       c.stroke();
     }
-    c.fillStyle = "#A8382B";
-    c.fillRect(w - 104, h - 116, 54, 54);
-    c.fillStyle = "#F0EADF";
-    c.font = '700 20px "Phudu", serif';
     c.textAlign = "center";
     c.textBaseline = "middle";
-    c.fillText(DOMAIN_LABEL[card.domain], w - 77, h - 88);
+    c.font = '700 24px "Phudu", serif';
+    const stamp = c.measureText(t(DOMAIN_LABEL[card.domain])).width + 32;
+    c.fillStyle = "#A8382B";
+    c.fillRect(w - 50 - stamp, h - 98, stamp, 46);
+    c.fillStyle = "#F0EADF";
+    c.fillText(t(DOMAIN_LABEL[card.domain]), w - 50 - stamp / 2, h - 74);
     c.fillStyle = "#262A29";
     let size = 52;
     do c.font = `700 ${size}px "Phudu", serif`;
-    while (c.measureText(card.name).width > w - 90 && (size -= 2) > 24);
-    c.fillText(card.name, w / 2, 462);
+    while (c.measureText(t(card.name)).width > w - 90 && (size -= 2) > 24);
+    c.fillText(t(card.name), w / 2, 462);
     c.font = '400 23px "Be Vietnam Pro", sans-serif';
     let line = "";
     let y = 522;
-    for (const word of card.text.split(" ")) {
+    for (const word of t(card.text).split(" ")) {
       const next = line ? `${line} ${word}` : word;
       if (c.measureText(next).width > w - 120) {
         c.fillText(line, w / 2, y);

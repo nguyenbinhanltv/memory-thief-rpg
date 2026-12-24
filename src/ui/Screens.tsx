@@ -1,3 +1,4 @@
+import { language, speakIn, t, tr } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { Game } from "../game/Game";
 import { skillHint } from "../game/combat/moves";
@@ -9,6 +10,7 @@ import { lastEnding, seenEndings } from "../game/narrative/seenEndings";
 import { DECAY_LABEL } from "../game/types";
 import type { UiState } from "../game/UiBridge";
 import { AllegianceBadge } from "./DialogueBox";
+import { framed, leaveFrame } from "../game/frame";
 import { Glyph } from "./Glyph";
 import { downloadLog } from "./MemoryLog";
 
@@ -25,7 +27,27 @@ const CONTROLS: [string[], string][] = [
   [["←", "→"], "Xoay góc nhìn (hoặc kéo chuột giữa)"],
 ];
 
-function Controls() {
+/** What the parts of a touch screen do. */
+const THUMBS: [string, string][] = [
+  ["Bên trái", "Kéo để đi"],
+  ["Bên phải", "Kéo để nhìn quanh, chụm để phóng"],
+  ["Nút", "Chém, đỡ, né. Đỡ xong thì đoạt đòn"],
+  ["Ký ức", "Chạm để ra đòn. Bấm “Tự đốt” trước thì đòn mạnh gấp ba"],
+];
+
+function Controls({ touch }: { touch: boolean }) {
+  if (touch) {
+    return (
+      <dl className="controls">
+        {THUMBS.map(([where, what]) => (
+          <div key={where}>
+            <dt>{t(where)}</dt>
+            <dd>{t(what)}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
   return (
     <dl className="controls">
       {CONTROLS.map(([keys, label]) => (
@@ -38,7 +60,7 @@ function Controls() {
               </span>
             ))}
           </dt>
-          <dd>{label}</dd>
+          <dd>{t(label)}</dd>
         </div>
       ))}
     </dl>
@@ -48,7 +70,7 @@ function Controls() {
 export function LoadingScreen({ progress }: { progress: number }) {
   return (
     <div className="screen loading">
-      <p role="status">Đang mài mực... {Math.round(progress * 100)} %</p>
+      <p role="status">{tr`Đang mài mực... ${Math.round(progress * 100)} %`}</p>
     </div>
   );
 }
@@ -56,10 +78,10 @@ export function LoadingScreen({ progress }: { progress: number }) {
 export function FailureScreen({ message }: { message: string }) {
   return (
     <div className="screen loading" role="alert">
-      <h1>Không mở được sân đấu</h1>
-      <p>{message}</p>
+      <h1>{t("Không mở được sân đấu")}</h1>
+      <p>{t(message)}</p>
       <button type="button" className="primary" onClick={() => location.reload()}>
-        Tải lại
+        {t("Tải lại")}
       </button>
     </div>
   );
@@ -70,14 +92,14 @@ function EndingsSeen({ latest }: { latest?: EndingId }) {
   const seen = seenEndings();
   if (!seen.length) return null;
   return (
-    <section className="seen" aria-label="Kết cục đã thấy">
+    <section className="seen" aria-label={t("Kết cục đã thấy")}>
       <h2>
-        Kết cục đã thấy: {seen.length} trên {Object.keys(ENDINGS).length}
+        {tr`Kết cục đã thấy: ${seen.length} trên ${Object.keys(ENDINGS).length}`}
       </h2>
       <ul>
         {(Object.keys(ENDINGS) as EndingId[]).map((id) => (
           <li key={id} data-seen={seen.includes(id) || undefined} data-latest={id === latest || undefined}>
-            {seen.includes(id) ? ENDINGS[id].title : "Chưa thấy"}
+            {t(seen.includes(id) ? ENDINGS[id].title : "Chưa thấy")}
           </li>
         ))}
       </ul>
@@ -85,19 +107,38 @@ function EndingsSeen({ latest }: { latest?: EndingId }) {
   );
 }
 
-export function TitleScreen({ game }: { game: Game }) {
+function LanguageSwitch() {
+  return (
+    <div className="languages" role="group" aria-label={t("Ngôn ngữ")}>
+      {([["en", "English"], ["vi", "Tiếng Việt"]] as const).map(([id, name]) => (
+        <button type="button" key={id} lang={id} aria-pressed={language === id} onClick={() => language !== id && speakIn(id)}>
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function TitleScreen({ game, touch }: { game: Game; touch: boolean }) {
   return (
     <div className="screen title" data-blank={lastEnding() === "no-self" || undefined}>
       <h1>
-        <span>Kẻ Đánh Cắp</span>
-        <span>Ký Ức</span>
+        <span>{t("Kẻ Đánh Cắp")}</span>
+        <span>{t("Ký Ức")}</span>
       </h1>
-      <p className="lede">Ngươi không có máu để đổ. Mỗi lần gục xuống, hãy đốt một ký ức để đứng dậy, rồi xem ai còn nhận ra mình.</p>
+      <p className="lede">{t("Ngươi không có máu để đổ. Mỗi lần gục xuống, hãy đốt một ký ức để đứng dậy, rồi xem ai còn nhận ra mình.")}</p>
       <button type="button" className="primary" autoFocus onClick={() => game.start()}>
-        Bước vào sân
+        {t("Bước vào sân")}
       </button>
-      <Controls />
+      <Controls touch={touch} />
       <EndingsSeen />
+      <div className="small">
+        <LanguageSwitch />
+        <a href="./licenses.txt" target="_blank" rel="noopener">
+          {t("Giấy phép")}
+        </a>
+        {framed && !touch && <span>{t("Esc để rời game")}</span>}
+      </div>
     </div>
   );
 }
@@ -110,13 +151,13 @@ function CarriedMemories({ game, state }: { game: Game; state: UiState }) {
   ].filter((row): row is { card: MemoryCard; key: number | null } => row.card !== null);
   return (
     <section className="carried" aria-labelledby="carried-title">
-      <h2 id="carried-title">Ký ức ngươi mang</h2>
+      <h2 id="carried-title">{t("Ký ức ngươi mang")}</h2>
       <p>
         {anchors > 0
-          ? "Neo Thế Giới giữ một ký ức qua đúng một lần đốt. Ngươi chỉ có một."
+          ? t("Neo Thế Giới giữ một ký ức qua đúng một lần đốt. Ngươi chỉ có một.")
           : rows.some((row) => row.card.pinned)
-            ? "Neo đang giữ một ký ức. Gỡ ra thì đặt lại được chỗ khác."
-            : "Neo Thế Giới đã tan. Ngươi chỉ có một."}
+            ? t("Neo đang giữ một ký ức. Gỡ ra thì đặt lại được chỗ khác.")
+            : t("Neo Thế Giới đã tan. Ngươi chỉ có một.")}
       </p>
       <ul>
         {rows.map(({ card, key }) => {
@@ -127,13 +168,13 @@ function CarriedMemories({ game, state }: { game: Game; state: UiState }) {
               {key ? <kbd>{key}</kbd> : <span className="dot" aria-hidden="true" />}
               <Glyph id={card.id} />
               <div>
-                <strong>{card.name}</strong> <small>{held ? "Bị nuốt" : DECAY_LABEL[card.decay]}</small>
-                <p>{burned ? "Ngươi không còn nhớ đây là gì." : card.skill ? skillHint(card.skill, state.npc.allegiance) : card.text}</p>
+                <strong>{t(card.name)}</strong> <small>{t(held ? "Bị nuốt" : DECAY_LABEL[card.decay])}</small>
+                <p>{t(burned ? "Ngươi không còn nhớ đây là gì." : card.skill ? skillHint(card.skill, state.npc.allegiance) : card.text)}</p>
               </div>
               {!burned && (anchors > 0 || card.pinned) && (
                 <button type="button" aria-pressed={card.pinned} onClick={() => game.togglePin(card.id)}>
-                  {card.pinned ? "Gỡ neo" : "Neo lại"}
-                  <span className="sr-only"> {card.name}</span>
+                  {t(card.pinned ? "Gỡ neo" : "Neo lại")}
+                  <span className="sr-only"> {t(card.name)}</span>
                 </button>
               )}
             </li>
@@ -148,34 +189,39 @@ function Volume({ game, sound }: { game: Game; sound: UiState["sound"] }) {
   const percent = sound.muted ? 0 : Math.round(sound.volume * 100);
   return (
     <label className="volume">
-      <span>Âm lượng</span>
+      <span>{t("Âm lượng")}</span>
       <input type="range" min={0} max={100} step={5} value={percent} onChange={(e) => game.setVolume(Number(e.target.value) / 100)} />
       <output>{percent} %</output>
     </label>
   );
 }
 
-export function PauseMenu({ game, state }: { game: Game; state: UiState }) {
+export function PauseMenu({ game, state, touch }: { game: Game; state: UiState; touch: boolean }) {
   // Focus without scrolling: in a low window the heading would be gone before anybody has read it.
   const resume = useRef<HTMLButtonElement>(null);
   useEffect(() => resume.current?.focus({ preventScroll: true }), []);
   return (
     <div className="screen pause" role="dialog" aria-modal="true" aria-labelledby="pause-title">
-      <h1 id="pause-title">Tạm dừng</h1>
+      <h1 id="pause-title">{t("Tạm dừng")}</h1>
       <div className="pause-body">
         <CarriedMemories game={game} state={state} />
         <div>
           <Volume game={game} sound={state.sound} />
-          <Controls />
+          <Controls touch={touch} />
         </div>
       </div>
       <div className="actions">
         <button type="button" className="primary" ref={resume} onClick={() => game.setPaused(false)}>
-          Tiếp tục
+          {t("Tiếp tục")}
         </button>
         <button type="button" onClick={() => game.restart()}>
-          Chơi lại từ đầu
+          {t("Chơi lại từ đầu")}
         </button>
+        {framed && (
+          <button type="button" onClick={leaveFrame}>
+            {t("Rời game")} {!touch && <kbd>Esc</kbd>}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -191,31 +237,31 @@ export function EndingScreen({ game, state, summary }: { game: Game; state: UiSt
   return (
     <div className="screen ending" data-ending={summary.ending}>
       <h1 ref={heading} tabIndex={-1}>
-        {ending.title}
+        {t(ending.title)}
       </h1>
       <p className="subtitle">
-        {ending.subtitle}
-        {summary.survived ? "" : ". Ngươi gục xuống khi không còn gì để đốt."}
+        {t(ending.subtitle)}
+        {summary.survived ? "" : t(". Ngươi gục xuống khi không còn gì để đốt.")}
       </p>
-      <p className="lede">{summary.text}</p>
+      <p className="lede">{t(summary.text)}</p>
       <ul className="remains">
         {cards.map((card) => (
           <li key={card.id} data-decay={card.decay}>
             <Glyph id={card.id} />
-            <span>{card.name}</span>
-            <small>{DECAY_LABEL[card.decay]}</small>
+            <span>{t(card.name)}</span>
+            <small>{t(DECAY_LABEL[card.decay])}</small>
           </li>
         ))}
       </ul>
       <p className="facts">
-        Thời gian {formatTime(summary.time)}, đốt {state.memory.purges} lần. {state.speaker}: <AllegianceBadge value={summary.mentor} />
-        {summary.mentorDefeated ? " đã ngã xuống" : ""}
+        {tr`Thời gian ${formatTime(summary.time)}, đốt ${state.memory.purges} lần. ${state.speaker}:`} <AllegianceBadge value={summary.mentor} />
+        {summary.mentorDefeated ? t(" đã ngã xuống") : ""}
       </p>
-      {state.firstTime && <p className="first-time">Lần đầu ngươi đi tới kết cục này.</p>}
+      {state.firstTime && <p className="first-time">{t("Lần đầu ngươi đi tới kết cục này.")}</p>}
       <EndingsSeen latest={summary.ending} />
       <div className="actions">
         <button type="button" className="primary" onClick={() => game.restart()}>
-          Chơi lại
+          {t("Chơi lại")}
         </button>
         <button
           type="button"
@@ -224,7 +270,7 @@ export function EndingScreen({ game, state, summary }: { game: Game; state: UiSt
             setSaved(true);
           }}
         >
-          {saved ? "Đã tải sổ ký ức" : "Tải sổ ký ức"}
+          {t(saved ? "Đã tải sổ ký ức" : "Tải sổ ký ức")}
         </button>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { t } from "../i18n";
 import { useEffect, useRef } from "react";
 import type { Game } from "../game/Game";
 import type { SpokenLine } from "../game/narrative/NPCSystem";
@@ -7,7 +8,7 @@ import type { Allegiance } from "../game/types";
 export function AllegianceBadge({ value }: { value: Allegiance }) {
   return (
     <span className="badge" data-allegiance={value}>
-      {ALLEGIANCE_LABEL[value]}
+      {t(ALLEGIANCE_LABEL[value])}
     </span>
   );
 }
@@ -31,17 +32,17 @@ export function DialogueBox({ game, line, covered }: { game: Game; line: SpokenL
   return (
     <section className="dialogue" data-mode={line.mode} data-allegiance={line.allegiance} aria-live="polite" key={line.id}>
       <header>
-        <h2>{line.speaker}</h2>
+        <h2>{t(line.speaker)}</h2>
         <AllegianceBadge value={line.allegiance} />
       </header>
-      <p id="spoken">{line.text}</p>
+      <p id="spoken">{t(line.text)}</p>
       {line.choices.length > 0 && (
         <ul ref={answers} onKeyDown={step} aria-labelledby="spoken">
           {line.choices.map((choice, i) => (
             <li key={choice.id}>
               <button type="button" onClick={() => game.choose(choice.id)}>
                 <kbd>{i + 1}</kbd>
-                {choice.label}
+                {t(choice.label)}
                 {line.choices.length > 1 && i === line.choices.length - 1 && <kbd className="also">E</kbd>}
               </button>
             </li>

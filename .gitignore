@@ -5,3 +5,4 @@ artifacts/
 *.log
 __pycache__/
 *.tsbuildinfo
+.vitest/
