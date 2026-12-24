@@ -1,4 +1,6 @@
 import { MathUtils, NoToneMapping, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
+import { Soundscape } from "./audio/Soundscape";
+import { wireSound } from "./audio/wireSound";
 import { CombatSystem, RECLAIM_BELOW } from "./combat/CombatSystem";
 import type { DenyReason } from "./combat/CombatSystem";
 import { SPAWN_TIME } from "./combat/EnemyAI";
@@ -91,6 +93,9 @@ export class Game {
   private disposed = false;
   private height = 1;
   private readonly quality = new Resolution();
+  private readonly sound = new Soundscape();
+  /** Scripts lead the ronin by the hand; `null` leaves him to the keys. */
+  lead: Vec2 | null = null;
   /** The canvas has the wrong size. It is resized right before the next picture, never after one. */
   private stale = false;
   /** Pixel ratio of the screen at the last resize: a window can move to another one. */
@@ -141,7 +146,7 @@ export class Game {
     this.ui = new UiBridge({
       phase: "loading", progress: 0, error: null, memory: this.memory.state, npc: this.npc.state, speaker: this.npc.speaker,
       line: null, purge: null, extract: null, parryCue: null, swallowed: [], canTalk: false, foe: null, objective: "",
-      blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, logOpen: false, perfOpen: false, summary: null, firstTime: false, frayed: false, arming: null,
+      blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, voice: null, logOpen: false, perfOpen: false, summary: null, sound: { volume: this.sound.volume, muted: this.sound.muted }, firstTime: false, frayed: false, arming: null,
     });
 
     this.renderer = this.registry.track(new WebGLRenderer({ antialias: false, powerPreference: "high-performance" }));
@@ -151,6 +156,7 @@ export class Game {
     this.renderer.info.autoReset = false;
     this.renderer.domElement.className = "stage";
     host.append(this.renderer.domElement);
+    this.registry.track(this.sound);
     this.materials = new InkMaterials(this.registry);
     this.pass = new WorldMemoryPass(this.registry);
 
@@ -262,6 +268,7 @@ export class Game {
 
   start(): void {
     if (this.ui.get().phase !== "title") return;
+    this.sound.unlock();
     this.ui.set({ phase: "playing" });
     this.loop.paused = false;
     this.rig.centre();
@@ -292,6 +299,7 @@ export class Game {
     this.bothCalled = false;
     this.fallen = 0;
     this.quality.reset();
+    this.sound.reset();
     this.npc.last = lastEnding();
     // Whoever burned everything last time finds the title still blank. Colour comes back when he walks in.
     this.pass.setTarget(phase === "title" && this.npc.last === "no-self" ? BLANK_WORLD : worldLayers(this.memory), true);
@@ -307,7 +315,7 @@ export class Game {
     if (phase === "title") this.rig.mode = "title";
     this.rig.update(0, 0, this.subject(), true);
     this.ui.set({
-      phase, line: null, purge: null, extract: null, parryCue: null, swallowed: [], canTalk: false, foe: null, toast: null, summary: null,
+      phase, line: null, purge: null, extract: null, parryCue: null, swallowed: [], canTalk: false, foe: null, toast: null, voice: null, summary: null,
       logOpen: false, speaker: this.npc.speaker, blade: this.bladeView(), objective: this.objective(),
     });
     if (phase === "playing") this.npc.bark("start");
@@ -315,6 +323,8 @@ export class Game {
 
   command(command: Command): void {
     const { phase, line } = this.ui.get();
+    this.sound.unlock();
+    if (command === "mute") return this.setMuted(!this.sound.muted);
     if (command === "perf") return this.ui.set({ perfOpen: !this.ui.get().perfOpen });
     if (command === "log" && (phase === "playing" || phase === "paused")) return this.toggleLog();
     if (command === "pause") {
@@ -351,6 +361,19 @@ export class Game {
         if (this.input.burning) this.combat.sacrifice(Number(command.slice(4)));
         else this.combat.pressSlot(Number(command.slice(4)));
     }
+  }
+
+  setMuted(muted: boolean): void {
+    this.sound.unlock();
+    this.sound.muted = muted;
+    this.ui.set({ sound: { volume: this.sound.volume, muted } });
+  }
+
+  setVolume(volume: number): void {
+    this.sound.unlock();
+    this.sound.volume = volume;
+    this.sound.muted = volume === 0;
+    this.ui.set({ sound: { volume: this.sound.volume, muted: this.sound.muted } });
   }
 
   choose(id: string): void {
@@ -409,6 +432,10 @@ export class Game {
     return { x, z };
   }
 
+  get soundState(): string {
+    return this.sound.state;
+  }
+
   /** Pictures drawn so far. */
   get drawn(): number {
     return this.frames;
@@ -433,7 +460,7 @@ export class Game {
     if (this.ui.get().phase !== "playing") return;
     const { x, y } = this.npc.inConversation || this.purgeIn > 0 ? { x: 0, y: 0 } : this.input.axes();
     const h = this.rig.heading;
-    this.combat.update(dt, { x: Math.sin(h) * y - Math.cos(h) * x, z: Math.cos(h) * y + Math.sin(h) * x });
+    this.combat.update(dt, this.lead ?? { x: Math.sin(h) * y - Math.cos(h) * x, z: Math.cos(h) * y + Math.sin(h) * x });
     this.encounter.update(dt);
     for (const enemy of this.combat.enemies.filter((e) => !e.alive)) {
       const view = this.enemyViews.get(enemy);
@@ -447,14 +474,28 @@ export class Game {
   }
 
   private visual(simDt: number, realDt: number, alpha: number): void {
+    if (this.ready) this.listen();
     // Paused means paused: a burning card, a flash or the spreading ink wait behind the menu too.
     if (!this.ready || (this.halted && simDt === 0)) return;
     this.timers(realDt);
     this.rig.turn(this.input.turning * realDt * 1.9);
+    const { vfx } = this;
     const { player } = this.combat;
     if (this.lastPlace) player.yaw += angleDelta(player.yaw, Math.PI) * (1 - Math.exp(-realDt * 2.5));
+    if (this.npc.inConversation) {
+      const { mentorAt } = this.encounter;
+      player.yaw += angleDelta(player.yaw, Math.atan2(mentorAt.x - player.pos.x, mentorAt.z - player.pos.z)) * (1 - Math.exp(-realDt * 6));
+    }
     this.ronin.update(player, simDt, realDt, alpha, this.combat.swallowed.length);
-    for (const view of this.enemyViews.values()) view.update(simDt, realDt, alpha);
+    const paper = this.pass.current.ink > 0.3;
+    if (this.ronin.footfall) {
+      this.sound.play("step");
+      if (paper) vfx.footprint(this.ronin.footfall, this.ronin.root.rotation.y);
+    }
+    for (const view of this.enemyViews.values()) {
+      view.update(simDt, realDt, alpha);
+      if (paper && view.footfall) vfx.footprint(view.footfall, view.root.rotation.y);
+    }
     if (this.mentor.root.visible) {
       const settled = this.encounter.stage === "prologue" || this.encounter.stage === "ended" || this.npc.state.hollow;
       const beside = this.encounter.stage === "aftermath" && this.npc.state.allegiance === "Ally";
@@ -486,6 +527,24 @@ export class Game {
     if (other) inkShared.uSeeB.value.set(other.x, Math.max(1.2, subject.focusHeight * 0.55), other.z);
     else inkShared.uSeeB.value.copy(this.chest);
     this.pushHud(realDt);
+  }
+
+  /** What the ear is told: the memories that are left, and how much danger there is. */
+  private listen(): void {
+    const { combat, memory } = this;
+    const { phase } = this.ui.get();
+    const foes = combat.enemies.filter((e) => e.alive);
+    this.sound.update({
+      sky: memory.layerStrength("twilight"),
+      pond: memory.layerStrength("reflection"),
+      lantern: memory.layerStrength("lantern"),
+      name: memory.bondStrength("name"),
+      fight: phase === "title" || !foes.length ? 0 : foes.some((e) => e.def.kind !== "grunt") ? 2 : 1,
+      frayed: combat.frayed && phase === "playing",
+      pace: phase === "purge" ? 0.1 : this.loop.timeScale,
+      halted: this.halted,
+      playing: phase === "playing",
+    });
   }
 
   private render(): void {
@@ -563,12 +622,13 @@ export class Game {
   // ------------------------------------------------------------------ events -> picture and UI
 
   private wire(): void {
+    wireSound(this.sound, this);
     const { combat, vfx, ui, npc, memory, encounter } = this;
     const c = combat.events;
 
     memory.events.on("change", (state) => ui.set({ memory: state }));
-    memory.events.on("purge", ({ card }) => {
-      if (ui.get().arming) this.arm(true);
+    memory.events.on("purge", ({ card, kept }) => {
+      if (kept) this.toast(`Neo tan ra. “${kept.name}” vẫn còn đây`);
       if (card.domain === "World") this.pass.setOrigin(combat.player.pos.x, combat.player.pos.z);
       this.pass.setTarget(worldLayers(memory));
       this.ronin.setOath(memory.bondStrength("oath"));
@@ -679,7 +739,7 @@ export class Game {
       vfx.spray(at, heavy ? 22 : 11, enemy.def.kind === "boss" ? "spirit" : "ink", 4.2, { dir });
       if (killed && enemy.def.kind === "grunt") {
         const text = `“${lastWords(this.fallen++ + this.runs * 3, enemy.stolen.size > 0)}”`;
-        ui.set({ toast: { key: ++this.key, text, voice: "soldier" } });
+        ui.set({ voice: { key: ++this.key, text, who: "soldier" } });
       }
       if (killed && enemy.def.kind === "boss") {
         this.bossSays("dying", { mentorDown: npc.state.defeated, answered: this.bothCalled, worldLost: npc.worldLost });
@@ -803,6 +863,14 @@ export class Game {
       if (enemy.def.kind === "mentor") return;
       this.toast("Kẻ này không còn đòn nào để đoạt");
     });
+    // Prices on screen follow whatever changes them while `F` is down.
+    const reprice = () => {
+      if (ui.get().arming) this.arm(true);
+    };
+    memory.events.on("change", reprice);
+    npc.events.on("change", reprice);
+    c.on("swallow", reprice);
+    c.on("regurgitate", reprice);
     c.on("lethal", ({ cause }) => {
       this.purgeCause = cause;
       this.purgeIn = PURGE_DELAY;
@@ -853,7 +921,7 @@ export class Game {
     }
     const { active } = this.memory.state;
     const options = active.filter((card) => card !== null && card.skill !== undefined && card.decay !== "Voided");
-    this.ui.set({ arming: options.map((card) => previewBurn(card!, this.memory, this.npc, this.fate(card!))) });
+    this.ui.set({ arming: options.map((card) => previewBurn(card!, this.memory, this.npc, { ...this.fate(card!), owner: null })) });
   }
 
   /** The fighter becomes the old man again, on the same spot. */
@@ -933,7 +1001,9 @@ export class Game {
         vfx.splat(lamp, 1.1, tone, 0.6);
         if (target) {
           const to = this.point(target, 1.3);
-          vfx.streak(lamp, Math.atan2(to.x - lamp.x, to.z - lamp.z), Math.hypot(to.x - lamp.x, to.z - lamp.z), 0.9, tone, 0.75);
+          const flat = Math.hypot(to.x - lamp.x, to.z - lamp.z);
+          const down = lamp.y - to.y;
+          vfx.streak(lamp, Math.atan2(to.x - lamp.x, to.z - lamp.z), Math.hypot(flat, down), 0.9, tone, 0.75, 0.9, { pitch: Math.atan2(down, flat) });
         }
         vfx.spray(lamp, 50, tone, 3, { homing: true });
         break;
@@ -979,7 +1049,8 @@ export class Game {
         break;
       case "s_nguyet":
         vfx.slash(at, yaw, { radius: 2.9, mirror: true, roll: 0.3, tone: "eaten", life: 0.6 });
-        vfx.streak(at, yaw, 11, 1.9, "eaten", 0.8, 0.12);
+        // The whole lane hurts at once, so the stroke is already there when it does.
+        vfx.streak(at, yaw, 11, 1.9, "eaten", 0.8, 0.12, { from: 0.26 });
         this.rig.shake(0.3);
         break;
       case "b_sweep":
@@ -1020,6 +1091,7 @@ export class Game {
     const view = this.enemyViews.get(enemy);
     if (!view) return;
     const at = enemy.def.kind === "mentor" ? view.world("lantern_socket") : view.world("telegraph_pivot");
+    this.sound.play("glint");
     this.vfx.splat(at.clone(), enemy.def.kind === "boss" ? 1.1 : 0.7, "lamp", 0.24);
     if (!this.npc.state.hints) return;
     // The very first call is a lesson: the world slows down and says what to do.
@@ -1037,7 +1109,7 @@ export class Game {
   }
 
   private bossSays(moment: BossMoment, facts?: BossFacts): void {
-    this.ui.set({ toast: { key: ++this.key, text: `“${bossSays(moment, facts)}”`, voice: "boss" } });
+    this.ui.set({ voice: { key: ++this.key, text: `“${bossSays(moment, facts)}”`, who: "boss" } });
   }
 
   private toast(text: string): void {

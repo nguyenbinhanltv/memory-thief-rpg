@@ -45,7 +45,8 @@ export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSyst
   const again = AGAIN[Math.min(3, memory.burns(card.id) + 1)]!;
   if (fate.owner) body.push(`${fate.owner} lấy lại đòn này.`, again);
   if (fate.inside) body.push(`Nó cháy trong bụng ${fate.inside}.`);
-  if (card.blade) body.push(`${BLADES[card.blade].name} tan khỏi tay.`);
+  const twin = memory.state.active.some((c) => c && c.id !== card.id && c.blade === card.blade && c.decay !== "Voided");
+  if (card.blade && !twin) body.push(`${BLADES[card.blade].name} tan khỏi tay.`);
   if (card.domain === "Combat") body.push("Vệt chém thường mỏng và nhạt đi.");
   if (card.bond === "oath" && npc.state.allegiance === "Ally" && memory.bondStrength("name") > 0) {
     body.push("Gọi Tên Người không còn được đáp lời.");

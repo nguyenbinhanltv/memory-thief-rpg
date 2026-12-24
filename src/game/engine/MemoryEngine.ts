@@ -54,6 +54,8 @@ export interface PurgeEvent {
   remaining: number;
   /** Burned by the ronin's own hand, not to survive. */
   willing: boolean;
+  /** The card the World-Anchor held through this fire. The anchor is gone now. */
+  kept: MemoryCard | null;
 }
 
 export interface MemoryEvents {
@@ -246,6 +248,7 @@ export class MemoryEngine {
     this.write(log, "purged", burned, `${DECAY_LABEL[previous]} → ${DECAY_LABEL.Voided}${willing ? ", tự tay" : ""}`);
     for (const c of weakened) this.write(log, "decayed", c, `Phai theo “${burned.name}”`);
     // An anchor holds through exactly one purge.
+    const kept = this.cards().find((c) => c.pinned) ?? null;
     for (const c of this.cards()) if (c.pinned) this.write(log, "released", c, "Neo đã giữ được một lần rồi tan");
     this.map((c) => (c.pinned ? { ...c, pinned: false } : c));
     this.set({ log, purgePending: false, purges: this.current.purges + 1 });
@@ -255,6 +258,7 @@ export class MemoryEngine {
       weakened,
       remaining: this.cards().filter((c) => c.domain === card.domain && c.decay !== "Voided").length,
       willing,
+      kept,
     };
     this.events.emit("purge", event);
     return event;

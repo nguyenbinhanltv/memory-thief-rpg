@@ -93,6 +93,10 @@ class Actor {
     }
   }
 
+  get footfall(): Vector3 | null {
+    return this.puppet.footfall;
+  }
+
   protected place(prev: Vec2, pos: Vec2, prevYaw: number, yaw: number, alpha: number): void {
     this.root.position.set(MathUtils.lerp(prev.x, pos.x, alpha), 0, MathUtils.lerp(prev.z, pos.z, alpha));
     this.root.rotation.y = prevYaw + angleDelta(prevYaw, yaw) * alpha;

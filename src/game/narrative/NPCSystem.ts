@@ -79,13 +79,25 @@ export class NPCSystem {
   /** Memories the ronin burned by his own hand. */
   private willing = 0;
   private lastPurge: PurgeEvent | null = null;
+  private lastPin: MemoryCard | null = null;
+  /** Cards he has already seen under the anchor. He says it once. */
+  private readonly noticed = new Set<string>();
   private talking: DialogueLine | null = null;
   private drawIn: number | null = null;
   private readonly unsubscribe: () => void;
 
   constructor(memory: MemoryEngine) {
     this.memory = memory;
-    this.unsubscribe = memory.events.on("purge", (event) => this.onPurge(event));
+    const stops = [
+      memory.events.on("purge", (event) => this.onPurge(event)),
+      memory.events.on("pin", ({ card, pinned }) => {
+        if (!pinned || this.noticed.has(card.id) || this.talking) return;
+        this.noticed.add(card.id);
+        this.lastPin = card;
+        this.bark("pin");
+      }),
+    ];
+    this.unsubscribe = () => stops.forEach((stop) => stop());
   }
 
   get state(): NPCState {
@@ -226,6 +238,8 @@ export class NPCSystem {
     this.echoes = 0;
     this.willing = 0;
     this.lastPurge = null;
+    this.lastPin = null;
+    this.noticed.clear();
     this.drawIn = null;
     this.talking = null;
     this.events.emit("change", this.current);
@@ -297,20 +311,23 @@ export class NPCSystem {
   private pick(trigger: Trigger): DialogueLine | null {
     let best: DialogueLine | null = null;
     for (const line of DIALOGUE) {
-      if (line.trigger !== trigger || !this.matches(line.when)) continue;
+      if (line.trigger !== trigger || !this.matches(line.when, trigger === "pin" ? this.lastPin : this.lastPurge?.card)) continue;
       if (!best || (line.priority ?? 0) > (best.priority ?? 0)) best = line;
     }
     return best;
   }
 
-  private matches(when: LineCondition | undefined): boolean {
+  /** `card` is what the line is about: the one that burned, or the one that was anchored. */
+  private matches(when: LineCondition | undefined, card: MemoryCard | null | undefined): boolean {
     if (!when) return !this.current.hollow;
     const lost = this.worldLost;
     const sides = when.allegiance === undefined ? null : ([] as Allegiance[]).concat(when.allegiance);
     return (
       (!sides || sides.includes(this.current.allegiance)) &&
       (when.burned === undefined || this.lastPurge?.card.domain === when.burned) &&
-      (when.origin === undefined || this.lastPurge?.card.origin === when.origin) &&
+      (when.origin === undefined || card?.origin === when.origin) &&
+      (when.pinned === undefined || card?.domain === when.pinned) &&
+      (when.pinnedCard === undefined || card?.id === when.pinnedCard) &&
       (when.echoes === undefined || (this.echoes >= when.echoes[0] && this.echoes <= when.echoes[1])) &&
       (when.thefts === undefined || (this.thefts >= when.thefts[0] && this.thefts <= when.thefts[1])) &&
       (when.pond === undefined || this.memory.layerStrength("reflection") > 0 === when.pond) &&

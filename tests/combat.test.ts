@@ -185,6 +185,29 @@ describe("Burning what was stolen", () => {
     expect(npc.state.hints).toBe(false);
   });
 
+  it("gives nothing back when the ronin threw it into the fire himself", () => {
+    const { combat, enemy, memory } = duel("boss");
+    enemy.force("b_slam");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    expect(combat.tryExtract()).toBe(true);
+    const slot = memory.state.active.findIndex((c) => c?.id === "manh-van-danh");
+    combat.player.stand(1);
+    expect(combat.sacrifice(slot)).toBe(true);
+    for (let t = 0; t < 2; t += FIXED_STEP) combat.update(FIXED_STEP, still);
+    expect(memory.find("manh-van-danh")?.decay).toBe("Voided");
+    expect(enemy.availableMoves()).not.toContain("b_slam");
+  });
+
+  it("does not promise that a blade goes while another memory still holds it", () => {
+    const { memory, npc } = duel("boss");
+    memory.purge("nhat-thiem");
+    memory.steal(STOLEN_CARDS.van_danh!);
+    expect(previewBurn(memory.find("manh-van-danh")!, memory, npc).body).toContain("Linh Kiếm Nuốt Tên tan khỏi tay.");
+    memory.steal(STOLEN_CARDS.thon_danh!);
+    expect(previewBurn(memory.find("manh-van-danh")!, memory, npc).body.join()).not.toContain("Linh Kiếm");
+  });
+
   it("returns nothing to the dead", () => {
     const { combat, enemy, memory } = duel("grunt");
     enemy.force("g_lunge");
@@ -521,6 +544,17 @@ describe("One memory pays once", () => {
     // The anchor was not spent on a fire that had already happened.
     expect(memory.state.anchors).toBe(1);
     expect(combat.burning).toBe(false);
+  });
+
+  it("casts once without any anchor in the way", () => {
+    const { combat } = duel("boss");
+    const casts = vi.fn();
+    combat.events.on("skill", casts);
+    wait(combat, 1.6, () => {
+      combat.composure = 100;
+      combat.sacrifice(0);
+    });
+    expect(casts).toHaveBeenCalledOnce();
   });
 
   it("does not offer the burning card again when the next blow is fatal", () => {
@@ -956,6 +990,17 @@ describe("Story timing", () => {
     run.npc.closeTalk();
     wait(run, 2);
     expect(run.encounter.stage).toBe("ended");
+  });
+
+  it("lets the master see his lesson in the wrong hands, once", () => {
+    const { encounter, npc } = createRun();
+    const said: string[] = [];
+    npc.events.on("line", (line) => said.push(line.id));
+    encounter.startBoss();
+    encounter.boss!.state = "approach";
+    encounter.boss!.force("s_thiem");
+    encounter.boss!.force("s_nguyet");
+    expect(said.filter((id) => id === "borrowed-ally")).toHaveLength(1);
   });
 
   it("never lets a word with the hostile master end the run before he can fight", () => {

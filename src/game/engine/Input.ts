@@ -7,6 +7,7 @@ export type Command =
   | "log"
   | "perf"
   | "pause"
+  | "mute"
   | "slot0"
   | "slot1"
   | "slot2"
@@ -24,6 +25,7 @@ const KEYS: Record<string, Command> = {
   Backquote: "perf",
   F3: "perf",
   Escape: "pause",
+  KeyM: "mute",
   Digit1: "slot0",
   Digit2: "slot1",
   Digit3: "slot2",

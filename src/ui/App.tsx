@@ -52,6 +52,8 @@ function Overlay({ game }: { game: Game }) {
       {state.phase === "error" && <FailureScreen message={state.error ?? "Lỗi không rõ"} />}
       {state.phase === "title" && <TitleScreen game={game} />}
       {(playing || state.phase === "purge") && <PlayHud game={game} state={state} hidden={state.phase === "purge" || (state.phase === "paused" && !state.logOpen)} covered={state.phase === "paused"} />}
+      {/* Outside the HUD: a word about a lost picture has to be seen while the HUD is dimmed. */}
+      {(playing || state.phase === "purge") && state.toast && <Toast key={state.toast.key} text={state.toast.text} below={state.voice !== null} />}
       {state.phase === "paused" && !state.logOpen && <PauseMenu game={game} state={state} />}
       {state.phase === "purge" && state.purge && <PurgeModal game={game} purge={state.purge} memory={state.memory} swallowed={state.swallowed} />}
       {state.phase === "ended" && state.summary && <EndingScreen game={game} state={state} summary={state.summary} />}
@@ -75,10 +77,10 @@ function PlayHud({ game, state, hidden, covered }: PlayHudProps) {
     <div className="hud" inert={hidden || covered} data-dim={hidden || undefined}>
       <StatusPanel state={state} />
       <FoeName foe={state.foe} />
-      <TopBar game={game} />
+      <TopBar game={game} muted={state.sound.muted} />
       {state.parryCue !== null && !state.extract && <ParryCue key={state.parryCue.key} lesson={state.parryCue.lesson} />}
       {state.extract && <ExtractPrompt key={state.extract.key} game={game} extract={state.extract} />}
-      {state.toast && <Toast key={state.toast.key} text={state.toast.text} voice={state.toast.voice} />}
+      {state.voice && <Toast key={state.voice.key} text={state.voice.text} voice={state.voice.who} />}
       <div className="lower">
         {state.canTalk && state.line?.mode !== "talk" && (
           <p className="talk-prompt">
@@ -87,7 +89,7 @@ function PlayHud({ game, state, hidden, covered }: PlayHudProps) {
         )}
         {state.arming && <BurnPrices options={state.arming} memory={state.memory} />}
         {state.line && !state.arming && <DialogueBox game={game} line={state.line} covered={covered} />}
-        {state.line?.mode !== "talk" && <MemoryDeck game={game} memory={state.memory} blade={state.blade} swallowed={state.swallowed} />}
+        {state.line?.mode !== "talk" && <MemoryDeck game={game} memory={state.memory} blade={state.blade} swallowed={state.swallowed} allegiance={state.npc.allegiance} />}
       </div>
     </div>
   );

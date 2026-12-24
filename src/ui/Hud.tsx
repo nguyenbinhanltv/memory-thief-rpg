@@ -65,7 +65,7 @@ export function FoeName({ foe }: { foe: UiState["foe"] }) {
   );
 }
 
-export function TopBar({ game }: { game: Game }) {
+export function TopBar({ game, muted }: { game: Game; muted: boolean }) {
   const act = (run: () => void) => (event: React.MouseEvent<HTMLButtonElement>) => {
     event.currentTarget.blur();
     run();
@@ -74,6 +74,9 @@ export function TopBar({ game }: { game: Game }) {
     <nav className="topbar" aria-label="Công cụ">
       <button type="button" onClick={act(() => game.toggleLog())}>
         Sổ ký ức <kbd>L</kbd>
+      </button>
+      <button type="button" onClick={act(() => game.setMuted(!muted))}>
+        {muted ? "Bật tiếng" : "Tắt tiếng"} <kbd>M</kbd>
       </button>
       <button type="button" onClick={act(() => game.togglePerf())}>
         Hiệu năng <kbd>`</kbd>
@@ -129,9 +132,10 @@ export function BurnPrices({ options, memory }: { options: BurnPreview[]; memory
   );
 }
 
-export function Toast({ text, voice }: { text: string; voice?: Voice }) {
+/** `below` leaves the first line to somebody who is speaking. */
+export function Toast({ text, voice, below }: { text: string; voice?: Voice; below?: boolean }) {
   return (
-    <p className="toast" role="status" data-voice={voice}>
+    <p className="toast" role="status" data-voice={voice} data-below={below || undefined}>
       {voice && <span className="sr-only">{voice === "boss" ? "Kẻ Nuốt Tên: " : "Kẻ Vô Danh: "}</span>}
       {text}
     </p>

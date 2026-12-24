@@ -127,9 +127,10 @@ export class CombatSystem {
       this.forgetSwallowed(replaced.id);
       this.spent.delete(replaced.id);
     });
-    memory.events.on("purge", ({ card }) => {
+    memory.events.on("purge", ({ card, willing }) => {
       this.burnInside(card);
-      const owner = this.ownerOf(card);
+      // A move thrown into the fire by choice is gone for both of them. Only a fall hands it back.
+      const owner = willing ? null : this.ownerOf(card);
       const move = card.skill && owner?.recall(card.skill);
       if (owner && move) this.events.emit("recalled", { enemy: owner, move });
     });
@@ -625,7 +626,7 @@ export class CombatSystem {
       for (const id of [...this.spent]) this.consume(id);
       player.kneel();
       const who = enemy.def.kind === "mentor" ? this.npc.speaker : enemy.def.name;
-      this.events.emit("lethal", { cause: enemy.borrowed.has(move.id) ? `${move.name} của chính ngươi, trong tay ${who}` : `${move.name} của ${who}` });
+      this.events.emit("lethal", { cause: enemy.borrowed.has(move.id) && !move.steals ? `${move.name} của chính ngươi, trong tay ${who}` : `${move.name} của ${who}` });
     } else {
       this.swallow(enemy);
       if (this.composure <= FRAY) this.setFrayed(true);
@@ -665,6 +666,9 @@ export class CombatSystem {
     };
     const passing = player.state === "dodge" || (player.state === "skill" && player.skill?.id === "nhat_thiem");
     const alive = this.enemies.filter((e) => e.alive);
+    // The falling boss stays solid until he has burned away: nobody stands inside his robe.
+    const falling = this.enemies.find((e) => e.state === "dead" && e.def.kind === "boss");
+    if (falling && !passing) push(player.pos, falling.pos, player.radius + falling.def.radius, 1);
     alive.forEach((enemy, i) => {
       if (!passing) push(player.pos, enemy.pos, player.radius + enemy.def.radius, enemy.def.kind === "boss" ? 0.95 : 0.6);
       for (const other of alive.slice(i + 1)) push(enemy.pos, other.pos, enemy.def.radius + other.def.radius + 0.3, 0.5);

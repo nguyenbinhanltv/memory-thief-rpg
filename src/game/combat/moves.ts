@@ -1,5 +1,5 @@
 import type { CardSeed } from "../engine/MemoryEngine";
-import type { BladeId, SkillId, Vec2 } from "../types";
+import type { Allegiance, BladeId, SkillId, Vec2 } from "../types";
 
 export type Shape =
   | { kind: "arc"; radius: number; angle: number }
@@ -192,13 +192,19 @@ export const SKILLS: Record<SkillId, SkillDef> = {
   },
   van_danh: {
     id: "van_danh", name: "Vạn Danh Trảm", hint: "Bổ xuống, chấn động quanh thân", cooldown: 8, windup: 0.34, active: 0.12, recovery: 0.4,
-    damage: 62, shape: { kind: "circle", radius: 4.4, forward: 1.2 }, lunge: 1.0, vfx: "Linh Kiếm và vòng chấn vạn tên",
+    damage: 62, shape: { kind: "circle", radius: 4.4, forward: 1.2 }, lunge: 1.0, vfx: "vòng chấn vạn tên",
   },
   thon_danh: {
     id: "thon_danh", name: "Thôn Danh Ảnh", hint: "Hút địch vào rồi xé", cooldown: 9, windup: 0.26, active: 0.2, recovery: 0.34,
-    damage: 54, shape: { kind: "circle", radius: 5.4 }, lunge: 0, vfx: "Linh Kiếm và xoáy nuốt tên",
+    damage: 54, shape: { kind: "circle", radius: 5.4 }, lunge: 0, vfx: "xoáy nuốt tên",
   },
 };
+
+/** What a skill does for the ronin now. Only an ally answers his name with fire. */
+export function skillHint(id: SkillId, allegiance: Allegiance): string {
+  if (id === "goi_ten" && allegiance !== "Ally") return "Không còn ngọn đèn nào đáp lại. Nó thì vẫn nghe thấy";
+  return SKILLS[id].hint;
+}
 
 /** Memory cards created by Parry-Extract. */
 export const STOLEN_CARDS: Partial<Record<SkillId, CardSeed>> = {

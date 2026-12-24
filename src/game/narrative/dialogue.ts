@@ -16,6 +16,7 @@ export type Trigger =
   | "called"
   | "calledBoth"
   | "borrowed"
+  | "pin"
   | "known"
   | "echo"
   | "bossHalf"
@@ -48,6 +49,9 @@ export interface LineCondition {
   pond?: boolean;
   /** The Mentor recognised the ronin and the sword was lowered. */
   known?: boolean;
+  /** Domain of the memory the ronin has just anchored, or the card itself. */
+  pinned?: Domain;
+  pinnedCard?: string;
   /** How the run before this one ended. */
   last?: EndingId;
   /** Does the ronin still hold his name? */
@@ -87,6 +91,17 @@ export const DIALOGUE: DialogueLine[] = [
     trigger: "start",
     text: "Con về rồi. Hoàng hôn Thanh Vân vẫn còn màu cũ, may thay. Lại đây, trước khi chúng kéo tới.",
   },
+
+  // He sees what the ronin cannot bear to lose
+  { id: "pin-name", trigger: "pin", when: { allegiance: "Ally", pinnedCard: "ten-su-phu", worldLost: [0, 1] }, priority: 6, text: "Con neo tên ta à? Nặng đấy. Đừng vì nó mà quên hết những thứ khác." },
+  { id: "pin-oath", trigger: "pin", when: { allegiance: "Ally", pinnedCard: "loi-the", worldLost: [0, 1] }, priority: 6, text: "Lời ấy con hứa hồi mới cao tới chuôi kiếm. Ta tưởng con quên lâu rồi." },
+  { id: "pin-world", trigger: "pin", when: { allegiance: "Ally", pinned: "World", worldLost: [0, 1] }, priority: 4, text: "Giữ lại một góc trời cũng được. Người ta cần chỗ đứng thì mới nhớ nổi." },
+  { id: "pin-lesson", trigger: "pin", when: { allegiance: "Ally", pinned: "Combat", origin: "own", worldLost: [0, 1] }, priority: 4, text: "Con giữ đường kiếm. Ừ, phải sống đã, rồi hẵng tính chuyện nhớ." },
+  { id: "pin-stolen", trigger: "pin", when: { allegiance: "Ally", pinned: "Combat", origin: "stolen", worldLost: [0, 1] }, priority: 4, text: "Con neo đồ của người ta. Thế đồ của con thì ai giữ?" },
+  { id: "pin-dark", trigger: "pin", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 3, text: "Giữ chặt vào." },
+  { id: "pin-stranger", trigger: "pin", when: { allegiance: "Stranger" }, priority: 2, text: "Ghim chặt thế. Sợ mất cái gì à?" },
+  { id: "pin-hostile", trigger: "pin", when: { allegiance: "Hostile" }, priority: 2, text: "Neo cũng không giữ nổi ngươi đâu." },
+  { id: "pin-hollow", trigger: "pin", when: { hollow: true }, priority: 3, text: "Cái gì mà quý thế?" },
 
   // Something of the last run is still in the air
   { id: "start-remembered", trigger: "start", when: { last: "remembered" }, priority: 5, text: "Con về rồi. Lần này con nhớ cả đường. Hoàng hôn vẫn còn màu cũ. Lại đây, trước khi chúng kéo tới." },

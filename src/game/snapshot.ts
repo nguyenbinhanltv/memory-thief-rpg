@@ -1,3 +1,4 @@
+import { measureSound } from "./audio/measure";
 import type { MoveId } from "./combat/moves";
 import { CAMERA_MODES } from "./engine/CameraRig";
 import type { CameraMode } from "./engine/CameraRig";
@@ -65,6 +66,7 @@ export function createDebugApi(game: Game) {
         npc: { ...npc.state, speaker: npc.speaker, line: ui.line?.id ?? null },
         world: { ...pass.current, reflecting: game.arena?.reflecting ?? false },
         summary: ui.summary,
+        sound: game.soundState,
         burn: game.vfx?.burn ?? null,
         render: {
           frames: game.drawn,
@@ -142,12 +144,22 @@ export function createDebugApi(game: Game) {
       game.combat.composure = 100;
       game.combat.player.stand(0);
     },
+    /** Walk along a direction of the world for some ticks. */
+    walk(x: number, z: number, ticks: number) {
+      game.lead = { x, z };
+      game.loop.step(ticks);
+      game.lead = null;
+    },
+    /** Wet prints on the page right now. */
+    prints: () => game.vfx.prints,
     parry: () => game.combat.player.press("parry"),
     extract: () => game.combat.tryExtract(),
     attack: () => game.combat.player.press("attack"),
     skill: (slot: number) => game.combat.useSlot(slot),
     confirmPurge: (id: string) => game.confirmPurge(id),
     exportLog: () => game.exportLog(),
+    /** Peak, loudness and length of every sound, rendered offline: nobody hears it. */
+    measureSound,
 
     /** Compiled shader programs: a new one in the middle of a fight is a hitch. */
     programs: () =>

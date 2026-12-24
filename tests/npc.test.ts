@@ -308,6 +308,25 @@ describe("Mentor", () => {
     expect(last().id).toBe("known-talk");
   });
 
+  it("sees what the ronin nails down, and says so once", () => {
+    const { memory, npc, lines, last } = setup();
+    const pin = (id: string) => (memory.togglePin(id), last().id);
+    for (const [id, line] of [["ten-su-phu", "pin-name"], ["loi-the", "pin-oath"], ["ho-soi-trang", "pin-world"], ["nhat-thiem", "pin-lesson"]]) {
+      expect(pin(id!)).toBe(line);
+      memory.togglePin(id!);
+    }
+    memory.steal(STOLEN_CARDS.thich_hon!);
+    expect(pin("manh-thich-hon")).toBe("pin-stolen");
+    memory.togglePin("manh-thich-hon");
+    const said = lines.length;
+    memory.togglePin("ten-su-phu");
+    expect(lines).toHaveLength(said);
+    memory.togglePin("ten-su-phu");
+    memory.purge("loi-the");
+    expect(pin("hoang-hon")).toBe("pin-stranger");
+    expect(npc.state.allegiance).toBe("Stranger");
+  });
+
   it("does not change sides in the middle of a sentence", () => {
     const { memory, npc } = setup();
     memory.purge("ten-su-phu");
@@ -363,7 +382,8 @@ describe("The hollow Mentor", () => {
 describe("The Name Eater", () => {
   it("has something to say about every memory he can eat, and a last word for every run", () => {
     const tastes = (Object.keys(SKILLS) as SkillId[]).map((skill) => bossSays("swallow", { skill }));
-    expect(tastes.every((text) => text.length > 5)).toBe(true);
+    // The two moves that were his own taste the same.
+    expect(new Set(tastes).size).toBe(tastes.length - 1);
     expect(bossSays("dying")).toContain("Tuyết Hành");
     expect(bossSays("dying", { worldLost: 2 })).toContain("Tuyết rơi");
     expect(bossSays("dying", { worldLost: 3, answered: true })).toContain("cả hai đứa");
@@ -463,6 +483,15 @@ describe("Endings", () => {
     // Robbing him wins over everything he remembers.
     memory.reclaim("ten-su-phu");
     expect(decideEnding(memory, true)).toBe("thief");
+  });
+
+  it("does not say the thief remembers a man whose name he burned", () => {
+    const memory = new MemoryEngine();
+    memory.purge("loi-the");
+    memory.reclaim("loi-the");
+    memory.purge("ten-su-phu");
+    expect(decideEnding(memory)).toBe("thief");
+    expect(endingText(memory, { ending: "thief", survived: true, mentorDefeated: false, mentorKnew: false })).toContain("Hai người lạ");
   });
 
   it("names the thief when a Bond was stolen back", () => {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Game } from "../game/Game";
-import { SKILLS } from "../game/combat/moves";
+import { skillHint } from "../game/combat/moves";
 import { formatTime } from "../game/engine/MemoryEngine";
 import type { MemoryCard } from "../game/engine/MemoryEngine";
 import { ENDINGS } from "../game/narrative/endings";
@@ -21,6 +21,7 @@ const CONTROLS: [string[], string][] = [
   [["1", "5"], "Dùng ký ức đang mang"],
   [["F"], "Giữ rồi bấm 1–5: tự tay đốt ký ức, đòn mạnh gấp ba"],
   [["Q"], "Đổi kiếm"],
+  [["M"], "Bật, tắt tiếng"],
   [["←", "→"], "Xoay góc nhìn (hoặc kéo chuột giữa)"],
 ];
 
@@ -127,7 +128,7 @@ function CarriedMemories({ game, state }: { game: Game; state: UiState }) {
               <Glyph id={card.id} />
               <div>
                 <strong>{card.name}</strong> <small>{held ? "Bị nuốt" : DECAY_LABEL[card.decay]}</small>
-                <p>{burned ? "Ngươi không còn nhớ đây là gì." : card.skill ? SKILLS[card.skill].hint : card.text}</p>
+                <p>{burned ? "Ngươi không còn nhớ đây là gì." : card.skill ? skillHint(card.skill, state.npc.allegiance) : card.text}</p>
               </div>
               {!burned && (anchors > 0 || card.pinned) && (
                 <button type="button" aria-pressed={card.pinned} onClick={() => game.togglePin(card.id)}>
@@ -143,13 +144,27 @@ function CarriedMemories({ game, state }: { game: Game; state: UiState }) {
   );
 }
 
+function Volume({ game, sound }: { game: Game; sound: UiState["sound"] }) {
+  const percent = sound.muted ? 0 : Math.round(sound.volume * 100);
+  return (
+    <label className="volume">
+      <span>Âm lượng</span>
+      <input type="range" min={0} max={100} step={5} value={percent} onChange={(e) => game.setVolume(Number(e.target.value) / 100)} />
+      <output>{percent} %</output>
+    </label>
+  );
+}
+
 export function PauseMenu({ game, state }: { game: Game; state: UiState }) {
   return (
     <div className="screen pause" role="dialog" aria-modal="true" aria-labelledby="pause-title">
       <h1 id="pause-title">Tạm dừng</h1>
       <div className="pause-body">
         <CarriedMemories game={game} state={state} />
-        <Controls />
+        <div>
+          <Volume game={game} sound={state.sound} />
+          <Controls />
+        </div>
       </div>
       <div className="actions">
         <button type="button" className="primary" autoFocus onClick={() => game.setPaused(false)}>

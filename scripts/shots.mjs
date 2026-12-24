@@ -114,12 +114,13 @@ const SCENES = {
       m.step(150);
     }
     m.rest();
-    m.place(-3.4, 3.2);
+    m.place(-1.6, 0.6);
     m.setCamera("duel");
     m.step(20);
     m.force("s_nguyet");
     for (let i = 0; i < 120 && m.snapshot().enemies[0].strikeIn !== null; i++) m.advance(1);
     m.step(12);
+    m.setCamera("duel");
   },
   "robbed"(m) {
     m.place(0, 0, Math.PI);
@@ -132,6 +133,13 @@ const SCENES = {
     for (let i = 0; i < 30 && !m.snapshot().extract; i++) m.advance(1);
     m.extract();
     m.step(110);
+  },
+  "ink-steps"(m) {
+    m.step(20);
+    for (const c of ["hoang-hon", "ho-soi-trang", "den-long"]) m.forcePurge("World", c);
+    m.step(300);
+    m.place(-3.4, 3.4);
+    m.walk(1, 0.25, 84);
   },
   "boss-called"(m) {
     m.step(30);
@@ -149,7 +157,6 @@ const SCENES = {
     m.place(0.6, -1.2, Math.PI);
     m.boss();
     m.step(170);
-    m.setCamera("duel");
     m.step(30);
     m.hurt(1499);
     while (m.snapshot().enemies[0].hp > 0) m.attack(), m.advance(1);

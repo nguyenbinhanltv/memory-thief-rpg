@@ -146,6 +146,7 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 .extract[data-empty] { opacity: 0.75; }
 
 .toast {
+  pointer-events: none;
   position: absolute;
   left: 50%;
   top: 112px;
@@ -157,6 +158,7 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
   animation: toast 2.8s forwards;
 }
 
+.toast[data-below] { top: 162px; }
 .toast[data-voice] { color: var(--paper-2); font: 600 19px/1.4 var(--text); text-wrap: balance; animation-duration: 4.2s; }
 .toast[data-voice="boss"] { color: #c9c1ff; }
 
@@ -439,6 +441,9 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 .pause h1 { font-size: 44px; }
 .pause-body { display: grid; grid-template-columns: minmax(0, 560px) max-content; gap: 1.4rem 4rem; align-items: start; }
 .pause .controls { grid-template-columns: 1fr; margin: 0; }
+.volume { display: grid; grid-template-columns: auto minmax(0, 1fr) 3.4em; gap: 0.9rem; align-items: center; margin-bottom: 1.2rem; font-weight: 600; }
+.volume input { width: 100%; accent-color: var(--lamp); }
+.volume output { text-align: right; font-variant-numeric: tabular-nums; color: var(--paper-2); }
 .carried h2 { font-size: 24px; }
 .carried > p { color: var(--paper-2); margin-bottom: 0.6rem; }
 .carried ul { list-style: none; padding: 0; }
@@ -449,7 +454,8 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 .carried li p { font-size: 14px; line-height: 1.4; color: var(--paper-2); }
 .carried button { padding: 0.35rem 0.75rem; font-size: 14px; }
 .carried [data-pinned] button { border-color: var(--lamp); color: var(--lamp); }
-.carried [data-decay="Voided"] :is(strong, p) { text-decoration: line-through; color: var(--paper-3); }
+.carried [data-decay="Voided"] :is(strong, p) { color: var(--paper-3); }
+.carried [data-decay="Voided"] strong { text-decoration: line-through; }
 .carried [data-decay="Voided"] .glyph { opacity: 0.3; }
 
 .ending { background: linear-gradient(90deg, rgb(16 19 18 / 0.95), rgb(16 19 18 / 0.82) 50%, rgb(16 19 18 / 0.05) 74%); }

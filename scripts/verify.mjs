@@ -26,7 +26,7 @@ async function shot(name, area = { x: 0, y: 0, width: 1, height: 1 }) {
   // Let CSS transitions finish: they run on real time, the held simulation does not.
   await page.waitForTimeout(1400);
   await page.screenshot({ path: join(out, `${name}.png`) });
-  await page.addStyleTag({ content: ".hud{visibility:hidden}" }).then((tag) => tag.evaluate((n) => (n.id = "no-hud")));
+  await page.addStyleTag({ content: ".hud,.toast{visibility:hidden}" }).then((tag) => tag.evaluate((n) => (n.id = "no-hud")));
   const png = (await page.screenshot()).toString("base64");
   await run(() => document.getElementById("no-hud").remove());
   return run(async ([data, box]) => {
@@ -147,6 +147,7 @@ try {
   await page.getByRole("button", { name: "Bước vào sân" }).click();
   await page.waitForTimeout(500);
   const live0 = await state();
+  check("sound starts with the first click", live0.sound === "running", live0.sound);
   await page.keyboard.down("KeyW");
   await page.waitForTimeout(350);
   await page.keyboard.up("KeyW");
@@ -160,7 +161,9 @@ try {
   // ---------------------------------------------------------------- pause, resize
   await page.keyboard.press("Escape");
   await page.waitForTimeout(250);
-  const held0 = (await state()).render.frames;
+  const quiet = await state();
+  check("sound stops behind the pause menu", quiet.sound === "suspended", quiet.sound);
+  const held0 = quiet.render.frames;
   await page.waitForTimeout(1000);
   const held1 = (await state()).render.frames;
   check("the scene rests behind the pause menu", held1 - held0 <= 15, `${held1 - held0} pictures in a second`);
@@ -211,7 +214,7 @@ try {
       m.attack();
       m.step(30);
     }, extra);
-    const style = await page.addStyleTag({ content: ".hud{visibility:hidden}" });
+    const style = await page.addStyleTag({ content: ".hud,.toast{visibility:hidden}" });
     twin.push(await page.screenshot());
     await style.evaluate((n) => n.remove());
   }
@@ -316,7 +319,7 @@ try {
       m.scrub(v);
       m.step(0);
     }, value);
-    const style = await page.addStyleTag({ content: ".hud{visibility:hidden}" });
+    const style = await page.addStyleTag({ content: ".hud,.toast{visibility:hidden}" });
     strokes.push(await page.screenshot());
     await style.evaluate((n) => n.remove());
   }
@@ -454,7 +457,8 @@ try {
   await page.keyboard.press("KeyE");
   await step(2);
   const talking = await both();
-  const focus = () => run(() => document.activeElement?.textContent ?? "");
+  // Without a focus the active element is the body, and its text is the whole page.
+  const focus = () => run(() => document.activeElement?.closest(".dialogue button")?.textContent ?? "");
   await page.keyboard.press("KeyL");
   await page.waitForTimeout(100);
   await page.keyboard.press("KeyL");
@@ -629,7 +633,8 @@ try {
   const eaten = await state();
   await shot("boss-half");
   check("half: his hit swallows a skill and the deck shows it", eaten.swallowed.length === 1 && (await page.locator(".card[data-held]").count()) === 1, eaten.swallowed[0]);
-  check("half: he says what it tastes like", (await page.locator('.toast[data-voice="boss"]').count()) === 1);
+  const taste = await page.locator('.toast[data-voice="boss"]').textContent();
+  check("half: he says what it tastes like", taste.includes({ "nhat-thiem": "Một sáng tuyết", "nguyet-luan": "Nửa vầng trăng" }[eaten.swallowed[0]]), taste);
   check("half: somebody says so", halved.npc.line === "half-ally", halved.npc.line);
   // His backswing may land too, so count what he holds just before the parry.
   await until((s) => s.enemies[0].state === "approach", 300);
@@ -725,6 +730,19 @@ try {
   const drawn = new Set(turning.map((yaw) => yaw.toFixed(4))).size;
   check("a turn in slow motion is drawn in every frame", drawn >= 24, `${drawn} different facings in 40 frames`);
 
+  // ---------------------------------------------------------------- what the ear gets, measured offline
+  const { sounds, score } = await run(() => window.__MEMORY_THIEF__.measureSound());
+  const heard = Object.entries(sounds);
+  const wrong = heard.filter(([, s]) => !(s.peak > 0.03 && s.peak < 0.95 && s.rms > 0.004)).map(([name, s]) => `${name} ${s.peak.toFixed(3)}`);
+  check("every sound is there and none clips", heard.length >= 30 && wrong.length === 0, wrong.join(", ") || `${heard.length} sounds`);
+  check("a parry is louder than a cut in the air, and rings", sounds.parry.rms > sounds.swing.rms * 2 && sounds.parry.bright > sounds.hit.bright * 3);
+  check("a world without memories is a quieter piece, and a fight a louder one", score.empty.rms < score.whole.rms * 0.8 && score.fight.rms > score.whole.rms * 1.2, `${score.empty.rms.toFixed(3)} < ${score.whole.rms.toFixed(3)} < ${score.fight.rms.toFixed(3)}`);
+  await page.keyboard.press("KeyM");
+  const off = await run(() => localStorage.getItem("memory-thief:muted"));
+  const label = await page.locator(".topbar button", { hasText: "tiếng" }).innerText();
+  await page.keyboard.press("KeyM");
+  check("M mutes, says so and remembers it", off === "1" && label.includes("Bật tiếng") && (await run(() => localStorage.getItem("memory-thief:muted"))) === "0", label);
+
   // ---------------------------------------------------------------- the last picture
   await run(() => {
     const m = window.__MEMORY_THIEF__;
@@ -732,7 +750,12 @@ try {
     m.setCamera("follow");
     m.boss();
     m.step(120);
-    m.place(0.3, -7.6);
+    // The lens needs time to come round behind him and look south.
+    for (let i = 0; i < 300; i++) {
+      m.rest();
+      m.place(0.3, -7.6);
+      m.advance(1);
+    }
     m.hurt(5000);
     m.step(300);
   });
@@ -742,7 +765,10 @@ try {
   // The fight faced south and the last picture faces north: it has to be there at once.
   const cut = (await state()).player.frame;
   check("the last picture is a cut, with the ronin on the right third", cut.x > 0.1 && cut.x < 0.6 && Math.abs(cut.y) < 0.8, `${cut.x.toFixed(2)}, ${cut.y.toFixed(2)}`);
-  await step(200);
+  await step(30);
+  const later = (await state()).player.frame;
+  check("the last picture does not glide into place", Math.hypot(cut.x - later.x, cut.y - later.y) < 0.01, `${later.x.toFixed(2)}, ${later.y.toFixed(2)}`);
+  await step(170);
   const clip = { x: 860, y: 280, width: 330, height: 460 };
   const twice = [];
   for (let i = 0; i < 2; i++) {

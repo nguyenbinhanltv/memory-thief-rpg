@@ -50,6 +50,13 @@ describe("Memory Deck", () => {
     expect(memory.purge("ten-su-phu")).not.toBeNull();
   });
 
+  it("tells what the anchor held, once", () => {
+    const memory = new MemoryEngine();
+    memory.togglePin("ten-su-phu");
+    expect(memory.purge("loi-the")?.kept?.id).toBe("ten-su-phu");
+    expect(memory.purge("nhat-thiem")?.kept).toBeNull();
+  });
+
   it("gives the anchor back when it is removed before use", () => {
     const memory = new MemoryEngine();
     memory.togglePin("ten-su-phu");
