@@ -707,7 +707,7 @@ export class Game {
       const { mentorAt } = this.encounter;
       player.yaw += angleDelta(player.yaw, Math.atan2(mentorAt.x - player.pos.x, mentorAt.z - player.pos.z)) * (1 - Math.exp(-realDt * 6));
     }
-    this.shade?.update(player.pos, realDt, alpha, this.pass.current.ink > 0.3);
+    this.shade?.update(player.pos, realDt, alpha, this.pass.current.ink);
     this.ronin.leave(this.last.update(realDt));
     this.ronin.update(player, simDt, realDt, alpha, this.combat.swallowed.length);
     const paper = this.pass.current.ink > 0.3;

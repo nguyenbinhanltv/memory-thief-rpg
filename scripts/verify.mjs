@@ -2110,10 +2110,17 @@ try {
   check("and his name is on the screen only when it is his again", spoken.length > 4 && !spoken.join().includes("Vãn") && nameSaid.includes("Vãn Quy"), nameSaid.replace(/\s+/g, " ").slice(0, 80));
   // Its words never lie on the board they are about, and on paper the mouth is seal red.
   const overBoard = [];
+  // It turns red as the world turns to paper, and not from one picture to the next.
+  const turned = [];
+  let jump = 0;
   for (const world of [null, "hoang-hon"]) {
     await callsMe(1);
     if (world) await run((id) => window.__MEMORY_THIEF__.forcePurge("World", id), world);
-    await until((s) => s.called?.calls === 3, 500);
+    for (let i = 0, red = 0; i < 500 && (await state()).called.calls < 3; i++, red = turned.at(-1)) {
+      await step(1);
+      turned.push((await state()).called.red);
+      jump = Math.max(jump, Math.abs(turned.at(-1) - red));
+    }
     await step(50);
     await page.waitForTimeout(300);
     if (world) await shot("gate-voice-paper");
@@ -2140,7 +2147,7 @@ try {
     for (let i = 0; i < px.length; i += 4) if (px[i] > 120 && px[i] - px[i + 1] > 60 && px[i] - px[i + 2] > 60) n += 1;
     return n;
   }, (await page.screenshot({ clip: { x: Math.round(redX - 30), y: Math.round(redY - 40), width: 60, height: 80 } })).toString("base64"));
-  check("its words do not lie on the board, and on paper its mouth is seal red", overBoard.every(({ apart }) => apart) && redMouth > 60, `${overBoard.map(({ apart }) => apart).join()}, ${redMouth} red pixels`);
+  check("its words do not lie on the board, and on paper its mouth is seal red", overBoard.every(({ apart }) => apart) && redMouth > 60 && turned[0] === 0 && turned.at(-1) === 1 && jump < 0.25, `${overBoard.map(({ apart }) => apart).join()}, ${redMouth} red pixels, ${jump.toFixed(2)} at once`);
   // Before it calls, the player looks the other way. The lens brings him back to the gate.
   await run(() => {
     const m = window.__MEMORY_THIEF__;

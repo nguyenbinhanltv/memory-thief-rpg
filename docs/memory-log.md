@@ -31,8 +31,8 @@ The last round of the loop. The user stopped it here.
   for five seconds. Now it calls three times into that silence, a mouth and a few embers over the water, a step nearer
   every time, and `E` answers. Whoever says nothing is not found at once: it stands open for a moment, looking round.
   Whoever says yes is eaten from the first hit and not only below half, but the warning before a blow comes early for
-  the whole fight, also when the master no longer helps. And when it falls it gives the name back: Vãn Quy, Latehome. The screen never shows it
-  before. Walking on towards the gate ends the wait.
+  the whole fight, also when the master no longer helps. And when it falls it gives the name back: Vãn Quy, Latehome.
+  The screen never shows it before, and the last page has it too, unless nobody is left to carry it. Walking on towards the gate ends the wait.
 - **GLSL.** Somebody is sitting on the moon. It was a white hole in the sky. Now there is a banyan on it and the man from
   the old tale under it, for as long as the pond that mirrors him is remembered. Then only the tree is left.
 - **Dialogue.** Two words about the answer, two about the name, a name for whoever asks for his own, and one about the man on
@@ -40,10 +40,15 @@ The last round of the loop. The user stopped it here.
 - **Review of round 23.** Two readers, two sceptics, 14 findings, 13 different ones. The worst: the soldier on his way home
   walked through the ronin, the master and the boss, and nobody could hear the other half of his sentence because the
   master talked over it. His cleaver stood in the stone, and he could hide the ronin from the lens.
-- **Checks.** 251 unit tests, 193 WebGL checks, 45 on a touch screen. Nine things broken on purpose in a copy: eight were
-  noticed. Not proven: that the sound really waits for the soldier on his way home (only the rule for it is tested), and
-  the petals and far joints of round 23. Of the reference states only intact changed, by its moon. This round has not
-  had the review by two readers that every round before it had.
+- **Review of this round.** Two readers, two sceptics, 14 findings, all confirmed, all fixed. The worst: after an answer
+  the master's staff ate memories too once he had turned hostile, the page threw an error and the memory was gone for the
+  rest of the run. The call was written across the name on the gate. A second tap on `E` for the soldier answered the
+  voice, and the next call cut him off. On paper the mouth was white on white; now it turns seal red with the world.
+  Two more readers went over the fixes and found six small things, four of them made by the fixes. All are fixed: after
+  a late gift there is still time to answer, the master is heard to the end, and the call has a place in small windows.
+- **Checks.** 256 unit tests, 196 WebGL checks, 47 on a touch screen and in English. Every fixed rule and the picture of
+  the call were broken again in a copy, and each was noticed, the soldier's voice on his way home as well. Not proven:
+  the petals and far joints of round 23. Of the reference states only intact changed, by its moon.
 
 ### 23 (2026-12-25): whoever is robbed puts the sword down
 

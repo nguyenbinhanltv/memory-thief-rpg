@@ -1,5 +1,5 @@
 import { Box3, Color, MathUtils, PointLight, Vector3 } from "three";
-import type { Mesh, Object3D } from "three";
+import type { ColorRepresentation, Mesh, Object3D } from "three";
 import { HELD, LOST_STANCE, MENTOR_STANCE, MOVE_CLIPS, PLAYER_CLIPS, SKILL_CLIPS } from "../anim/clips";
 import type { BaseId, Clip, Pose } from "../anim/clips";
 import { Cloth } from "../anim/Cloth";
@@ -112,7 +112,7 @@ class Actor {
     return this.dress.ink.ink.uErode.value;
   }
 
-  setGlow(color: string, power: number): void {
+  setGlow(color: ColorRepresentation, power: number): void {
     this.dress.glow.color.set(color).multiplyScalar(power);
     this.glowColor.copy(this.dress.glow.color);
   }

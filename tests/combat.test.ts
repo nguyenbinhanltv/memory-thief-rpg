@@ -2458,10 +2458,42 @@ describe("The voice under the gate", () => {
       go(3.9);
       expect(calls.length, `gift at ${at}`).toBe(before);
       expect(encounter.stage).toBe("wave");
-      go(9);
+      go(12);
       expect(encounter.stage).toBe("boss");
       expect(calls).toHaveLength(3);
     }
+  });
+
+  it("can still be answered after a late gift, and never cuts the master's word about it", () => {
+    for (const at of [3.2, 4.8, 6, 7.2, 8.1, 8.4, 8.8])
+      for (const answers of [true, false]) {
+        const run = alone();
+        const { combat, encounter, memory, npc, go } = run;
+        const soldier = combat.spawn("grunt", { x: 3, z: 3 });
+        soldier.state = "approach";
+        memory.steal({ ...STOLEN_CARDS.thich_hon!, voice: soldier.face });
+        soldier.stolen.add("g_lunge");
+        soldier.empty({ x: 3, z: 3 });
+        go(at);
+        Object.assign(combat.player.pos, { x: 2, z: 2 });
+        expect(combat.giveBack(), `gift at ${at}`).toBe(true);
+        let word = Infinity;
+        let next = Infinity;
+        let open = 0;
+        let t = 0;
+        npc.events.on("line", ({ id }) => id === "returned" && (word = t));
+        encounter.events.on("calls", () => (next = Math.min(next, t)));
+        for (; t < 20 && encounter.stage === "wave"; t += FIXED_STEP) {
+          go(FIXED_STEP);
+          if (encounter.calling) open += FIXED_STEP;
+          if (answers && open > CALL_DEAF + 0.05) expect(encounter.answer(), `answer after a gift at ${at}`).toBe(true);
+        }
+        next = Math.min(next, t);
+        expect(encounter.stage).toBe("boss");
+        expect(word, `his word after a gift at ${at}`).toBeLessThan(5);
+        expect(next - word, `his word after a gift at ${at}`).toBeGreaterThan(3);
+        if (!answers) expect(open).toBeGreaterThan(CALL_DEAF + 1);
+      }
   });
 
   it("is spoken of truthfully", () => {

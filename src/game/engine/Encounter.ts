@@ -41,8 +41,10 @@ const BOSS_COMES = 8.9;
 /** When it calls, in the same silence, and not before the master has said not to answer. From the second call on there may be an answer, but not from a key that was still being mashed. */
 export const CALLS = [4.9, 6.3, 7.7] as const;
 export const CALL_DEAF = 0.8;
-/** Seconds a soldier has for the rest of his sentence. Nothing calls, comes or can be answered while he speaks. */
+/** Seconds a soldier has for the rest of his sentence. Nothing calls, comes or can be answered while he speaks, nor while the master says his word about it. */
 const GIFT = 4.2;
+/** Whoever was busy with a soldier gets this long to answer before the boss is there. */
+const ANSWERS_WITHIN = 2;
 /** Whoever walks on towards the gate in this silence has given his answer too. */
 const NORTH = -3;
 /** The first word about a burned evening is about the ronin. This much later he looks down. */
@@ -129,6 +131,7 @@ export class Encounter {
       this.sinceLine = 0;
       this.gift = GIFT;
       this.since = 0;
+      if (this.calls >= 2) this.rest = Math.min(this.rest, BOSS_COMES - ANSWERS_WITHIN);
       // Time for him to walk home.
       if (this.stage === "aftermath") this.rest = 0;
     });
@@ -268,7 +271,7 @@ export class Encounter {
     this.due = null;
     if (this.spoken.has(due)) return;
     this.spoken.add(due);
-    this.npc.bark(due);
+    if (this.npc.bark(due) && due === "returned" && this.stage === "wave") this.gift = Math.max(this.gift, HEARD);
   }
 
   /** Nobody is thrown out of the story. It ends where the ronin walks out of it. */

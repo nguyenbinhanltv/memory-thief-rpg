@@ -690,6 +690,49 @@ try {
       await page.screenshot({ path: join(out, `${width}x${height}-purge-${fall}.png`) });
     }
     check("in English the dialog does not move and cuts nothing off either", cards.length === 7 && tops.size === 6 && [...tops].every((top) => top.endsWith("+0")), [...tops].join(" "));
+    // The call from under the gate, in windows where there is hardly room for it, over a wound that is still open.
+    await page.setViewportSize({ width: 1440, height: 860 });
+    await frame.evaluate(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.step(30);
+      m.begin();
+      // The last wave may hurt him first.
+      for (let i = 0, met = false, last = false; i < 9000 && m.snapshot().called?.calls !== 1; i++) {
+        const { enemies, player } = m.snapshot();
+        const foes = enemies.some((e) => !["dead", "spawn"].includes(e.state));
+        if (met && enemies.every((e) => e.state === "dead")) last = true;
+        met ||= foes;
+        if (!last) m.rest();
+        if (foes && (!last || player.composure < 45)) m.hurt(5000);
+        m.advance(1);
+      }
+      m.step(4);
+    });
+    const crowded = [];
+    let wounds = 0;
+    for (const [width, height] of [[480, 800], [540, 800], [600, 800], [700, 900], [900, 500], [1000, 700], [1366, 641]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(120);
+      const seen = await frame.evaluate(() => {
+        const box = (node) => node.getBoundingClientRect();
+        const meets = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+        const call = document.querySelector(".toast[data-high]");
+        const near = [...document.querySelectorAll(".objective, .frayed, .status > *, .topbar button")].filter((node) => box(node).width);
+        const cards = [...document.querySelectorAll(".deck .card")].filter((card) => card.querySelector("kbd") && card.querySelector(".domain"));
+        return {
+          wound: document.querySelectorAll(".frayed").length,
+          wrong: [
+            ...(call ? near.filter((node) => meets(box(call), box(node))).map((node) => `the call and ${node.className || node.textContent}`) : ["no call"]),
+            ...cards.filter((card) => meets(box(card.querySelector("kbd")), box(card.querySelector(".domain")))).map((card) => `key and tag of ${card.textContent}`),
+          ],
+        };
+      });
+      wounds += seen.wound;
+      await page.screenshot({ path: join(out, `${width}x${height}-call.png`) });
+      crowded.push(...seen.wrong.map((text) => `${width}x${height}: ${text}`));
+    }
+    check("the call has a place of its own in every window, and so has the number of a key", crowded.length === 0 && wounds === 7, `${wounds} wounds, ${crowded.slice(0, 6).join(" | ")}`);
     check("1440x860: nothing overlaps or is cut", wrong.length === 0, wrong.slice(0, 5).join(" | "));
   } finally {
     problems.push(...site.problems);
