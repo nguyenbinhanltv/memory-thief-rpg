@@ -598,6 +598,12 @@ export class Game {
     return { x: this.rig.look3d(x, 1.2, z).x, visible: this.mentor.root.visible, at: { x, z } };
   }
 
+  /** Pin how many of his names have burned; null gives it back to the game. For checks. */
+  scorch(names: number | null): void {
+    const view = this.encounter.boss && this.enemyViews.get(this.encounter.boss);
+    if (view) view.scrub = names;
+  }
+
   /** The boss's robe and his ring of names, and where his face is in the picture. For checks. */
   get bossShape() {
     const boss = this.encounter?.boss;

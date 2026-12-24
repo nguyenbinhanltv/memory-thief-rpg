@@ -13,6 +13,8 @@ a blade, the colour of the sky, the reflection on the pond) and changes how your
 | ![Forgets](docs/screenshots/forgets.jpg) | ![Cracked card](docs/screenshots/card-cracked.jpg) |
 | **The choice: the courtyard shows what would be gone** | **A name for the one who eats them** |
 | ![Choice](docs/screenshots/choice.jpg) | ![Given](docs/screenshots/given.jpg) |
+| **He asks for a name** | **Two memories burned by hand, four letters gone for good** |
+| ![Plea](docs/screenshots/plea.jpg) | ![Letters burnt](docs/screenshots/letters-burnt.jpg) |
 
 ## Run it
 
@@ -46,7 +48,7 @@ pnpm dev            # http://localhost:5290
 | `E` | Extract after a parry; talk to the master |
 | `Space` / left `Shift` | Dodge |
 | `1` to `5` | Use the memory in an active slot |
-| `F` held, then `1` to `5` | Burn that memory by choice: one last cast at three times its strength |
+| `F` held, then `1` to `5` | Burn that memory by choice: one last cast at three times its strength, and two letters out of the boss's name for good |
 | `Q` | Change blade |
 | `M` | Sound on or off (the volume is in the pause menu) |
 | `←` `→`, middle mouse, wheel | Turn and zoom the camera |
@@ -132,6 +134,10 @@ While he holds one of your moves he fights with it. Parry that stroke and exactl
 
 **His old name.** He was the master's pupil once. Call the master beside him and he stops to listen, one time
 only. From then on he hungers for that name, so anchor it if you mean to keep it.
+
+**The fire that wins.** The boss burned every memory he had to win one fight, and so can you. A memory of your own,
+burned by hand while he stands there, takes two of his nine letters, and he cannot read them back. Three of them make
+the fight three times as short. The last page knows how you won.
 
 **His last letter.** The blow that would end him beside your master does not. He goes down on his knees and asks for
 a name. Give him your master's with `E`: nothing burns, he is whole again, and you are the one who no longer knows

@@ -15,8 +15,6 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] He really kneels: the plea as a picture (graphics, medium)
-- [ ] The fire that wins (Đốt thì phải thắng) (feature, medium)
 - [ ] Follow the lantern to the gate (Theo đèn ra cổng) (feature, medium)
 - [ ] The one you robbed puts down his sword (Người rỗng) (feature, medium)
 - [ ] The water remembers: burn the dusk and the pond still shows it (glsl, medium)
@@ -24,6 +22,27 @@ In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item
 - [ ] Do not answer (Đừng thưa) (feature, medium)
 
 ## Rounds
+
+### 21 (2026-12-24): on his knees, and the fire that wins
+
+- **Feature.** The story says the Name Eater "burned every memory it had to win one fight". The rules said the opposite:
+  with bots, burning by hand made the fight longer. Now a memory of your own, burned by hand in front of him, takes two
+  of the nine letters out of his name, and no reading brings them back. The fight takes 33 s without a fire, 25 with
+  the dusk, 10 with three memories, and 7 with all four, but then the master has forgotten you. The
+  letters stay in the bar as charcoal, two tablets burn in the ring behind his head, and the price tag says so before.
+- **Graphics.** He really kneels. The model has no legs, so the robe itself goes down, folded in the vertex shader. The
+  ring of stolen names hangs in the air for a moment and falls round his knees. The lens goes to the side: both faces,
+  the master watching behind them, the cards out of the picture. Whoever gives him the name sees the names of the others
+  burn away from the stone.
+- **GLSL.** One uniform folds the robe and its shadow, one counts the burned tablets. No new shader program: 33 before
+  and after.
+- **Dialogue.** He knows how it was done ("Yes. This is how I did it, too."), he looks at what has fallen from him, and
+  three endings have new words.
+- **Review of round 20.** Two readers, two sceptics, 12 findings, all confirmed, all fixed. The worst: the cherry trees
+  boiled, because an interpolated seed differs in its last bit from one picture to the next. A key pressed while both
+  answers were still dim could kill him a second later, and a click between the two answers did it at once.
+- **Checks.** 219 unit tests, 168 WebGL checks, 42 on a touch screen. Broken on purpose in a copy: everything above. Two
+  checks of this round passed anyway and measure something else now.
 
 ### 20 (2026-12-24): the gate and the trees remember
 

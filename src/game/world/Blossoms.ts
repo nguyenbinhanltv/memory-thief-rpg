@@ -11,7 +11,8 @@ attribute vec4 aSeed;
 uniform float uTime, uBare;
 varying vec2 vAt;
 varying vec3 vOut;
-varying vec4 vSeed;
+// Flat: interpolated, it differs in its last bit from picture to picture, and the hashes below make another flower of that.
+flat varying vec4 vSeed;
 varying vec3 vInkWorld;
 varying float vFar;
 void main() {
@@ -25,7 +26,8 @@ void main() {
   vec4 mv = viewMatrix * vec4(at, 1.0);
   float turn = aSeed.x * 6.2832 + 0.10 * sin(uTime * 1.3 + aSeed.y * 30.0);
   mv.xy += mat2(cos(turn), -sin(turn), sin(turn), cos(turn)) * position.xy * (0.34 + 0.22 * aSeed.y) * left;
-  vInkWorld = at;
+  // Where this corner stands, so that the hole in front of the ronin cuts through a cluster and does not swallow it whole.
+  vInkWorld = cameraPosition + transpose(mat3(viewMatrix)) * mv.xyz;
   vFar = -mv.z;
   gl_Position = projectionMatrix * mv;
 }
@@ -36,7 +38,7 @@ uniform float uInk, uTime;
 uniform vec3 uFog;
 varying vec2 vAt;
 varying vec3 vOut;
-varying vec4 vSeed;
+flat varying vec4 vSeed;
 varying vec3 vInkWorld;
 varying float vFar;
 ${NOISE_GLSL}

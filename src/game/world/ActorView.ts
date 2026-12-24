@@ -286,6 +286,8 @@ export class EnemyView extends Actor {
   /** He has been on his knees: he does not get up to die. */
   private knelt = false;
   private kneel = 0;
+  /** Pins the number of burned names, to look at them. */
+  scrub: number | null = null;
   /** How many tablets the ronin's fires have taken. */
   private burnt = 0;
   /** Seconds since the ring let go of him. */
@@ -360,7 +362,7 @@ export class EnemyView extends Actor {
     else this.setErode(0);
     // Whoever has a name of his own needs none of theirs.
     this.burnt = Math.min(ASH.letters * enemy.ash, this.burnt + (simDt * ASH.letters) / NAME_BURNS);
-    if (this.scorched) this.scorched.ink.uBurnt.value = Math.max(this.burnt, NAMES * mend);
+    if (this.scorched) this.scorched.ink.uBurnt.value = this.scrub ?? Math.max(this.burnt, NAMES * mend);
     this.fade(realDt);
   }
 

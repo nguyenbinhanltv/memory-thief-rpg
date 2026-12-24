@@ -314,9 +314,20 @@ try {
       m.step(2);
       m.skill(0);
       for (let i = 0; i < 90 && m.snapshot().plea === null; i++) m.advance(1);
+      m.step(4);
+    });
+    const lit = async () => {
+      await page.waitForTimeout(450);
+      return Number(await page.locator(".pad.steal").evaluate((n) => getComputedStyle(n).opacity));
+    };
+    const early = await lit();
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
       for (let i = 0; i < 400 && m.snapshot().plea < 2.6; i++) m.advance(1);
       m.step(1);
     });
+    const ready = await lit();
+    check("the button that gives is dim as long as he cannot hear", early < 0.5 && ready === 1, `${early} then ${ready}`);
     await page.waitForTimeout(2300);
     await page.screenshot({ path: join(out, "844x390-plea.png") });
     const words = await page.locator('.toast[data-voice="boss"]').innerText();
@@ -465,6 +476,48 @@ try {
   } finally {
     problems.push(...phone.problems.filter((p) => !problems.includes(p)));
     await phone.close();
+  }
+
+  // Vietnamese needs more room, and the narrowest phones have less.
+  {
+    const small = await openGame({ width: 667, height: 375, touch: true, lang: "vi" });
+    await small.page.evaluate(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.start();
+      m.hold();
+      m.restart();
+      m.step(30);
+      m.boss();
+      m.step(150);
+      const { x, z } = m.snapshot().enemies[0];
+      m.place(x, z + 2.4, Math.PI);
+      m.hurt(m.snapshot().enemies[0].hp - 20);
+      m.step(2);
+      m.skill(0);
+      for (let i = 0; i < 90 && m.snapshot().plea === null; i++) m.advance(1);
+      while (m.snapshot().plea < 2.6) m.advance(1);
+      m.step(1);
+    });
+    const tight = [];
+    for (const [width, height] of [[667, 375], [640, 360], [568, 320]]) {
+      await small.page.setViewportSize({ width, height });
+      await small.page.waitForTimeout(250);
+      tight.push(
+        ...(await small.page.evaluate(() => {
+          const answers = [...document.querySelectorAll(".plea button")].map((n) => n.getBoundingClientRect());
+          if (answers.length !== 2) return ["no question"];
+          return [...document.querySelectorAll('.pad, .stick, .dialogue, .toast[data-voice="boss"]')]
+            .filter((n) => {
+              const b = n.getBoundingClientRect();
+              return answers.some((a) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1);
+            })
+            .map((n) => `${innerWidth} ${n.className}`);
+        })),
+      );
+      if (width === 667) await small.page.screenshot({ path: join(out, "667x375-plea-vi.png") });
+    }
+    await small.close();
+    check("in Vietnamese on the narrowest phones no answer lies on a button", tight.length === 0, tight.join(" | "));
   }
 
   // ---------------------------------------------------------------- inside the site

@@ -132,6 +132,8 @@ export function createDebugApi(game: Game) {
     get scrubbed() {
       return erosionShared.uScrub.value < 0 ? null : erosionShared.uScrub.value;
     },
+    /** Pin how many names in the boss's ring have burned (0-11); null gives it back to the game. */
+    scorch: (names: number | null) => game.scorch(names),
     /** Lay down one of each stroke in front of the ronin, to look at the erosion. */
     specimen() {
       const { pos, yaw } = game.combat.player;

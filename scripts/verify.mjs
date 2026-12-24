@@ -1388,14 +1388,39 @@ try {
   });
   await consider("hoang-hon", 200);
   const thought = await state();
+  // Two times the same letter in one picture. One of them would go with this memory, and it is half eaten.
+  const cover = await page.addStyleTag({ content: ".hud, .toast, dialog, dialog * { visibility: hidden !important } dialog::backdrop { opacity: 0 !important; backdrop-filter: none !important }" });
+  const gilded = [];
+  for (const x of [-0.3, 1.34]) {
+    const at = await run((x) => {
+      const at = window.__MEMORY_THIEF__.project(x, 4.09, -13.1);
+      return [((at.x + 1) / 2) * innerWidth, ((1 - at.y) / 2) * innerHeight];
+    }, x);
+    const data = (await page.screenshot({ clip: { x: Math.round(at[0] - 8), y: Math.max(0, Math.round(at[1] - 11)), width: 16, height: 14 } })).toString("base64");
+    gilded.push(
+      await run(async (png) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${png}`;
+        await image.decode();
+        const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+        const c = canvas.getContext("2d");
+        c.drawImage(image, 0, 0);
+        const { data: px } = c.getImageData(0, 0, canvas.width, canvas.height);
+        let n = 0;
+        for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] > 300) n += 1;
+        return n / (px.length / 4);
+      }, data),
+    );
+  }
+  await cover.evaluate((n) => n.remove());
   await run(() => window.__MEMORY_THIEF__.confirmPurge("nguyet-luan"));
   await step(200);
   const named2 = (await state()).plaque;
   const fallen0 = await difference(full, less);
   check(
     "a letter falls from the gate with every memory, and a thought only makes it smoulder",
-    named0 === "THANHVÂN" && named1 === "THANVÂN" && thought.plaque === "THANVÂN" && thought.smoulder > 0.3 && thought.smoulder < 0.5 && named2 === "THANVÂ" && fallen0 > 0.3,
-    `${named0} ${named1} ${named2}, ${(fallen0 * 100).toFixed(0)}% of the letter, ${thought.smoulder.toFixed(2)}`,
+    named0 === "THANHVÂN" && named1 === "THANVÂN" && thought.plaque === "THANVÂN" && thought.smoulder > 0.3 && thought.smoulder < 0.5 && named2 === "THANVÂ" && fallen0 > 0.3 && gilded[1] < gilded[0] * 0.7,
+    `${named0} ${named1} ${named2}, ${(fallen0 * 100).toFixed(0)}% of the letter, ${thought.smoulder.toFixed(2)}: ${gilded.map((n) => (n * 100).toFixed(0)).join("% against ")}% of an N`,
   );
 
   // The trees flower as long as somebody remembers.
@@ -1414,7 +1439,7 @@ try {
     const bareHud = await page.addStyleTag({ content: ".hud,.toast{visibility:hidden!important}" });
     const picture = (await page.screenshot({ clip: grove })).toString("base64");
     await bareHud.evaluate((n) => n.remove());
-    const pink = await page.evaluate(
+    const spots = await page.evaluate(
       async ([data]) => {
         const image = new Image();
         image.src = `data:image/png;base64,${data}`;
@@ -1423,21 +1448,38 @@ try {
         const c = canvas.getContext("2d");
         c.drawImage(image, 0, 0);
         const { data: px } = c.getImageData(0, 0, canvas.width, canvas.height);
-        let n = 0;
-        for (let i = 0; i < px.length; i += 4) if (px[i] > 196 && px[i + 1] > 146 && px[i] - px[i + 1] > 10 && px[i + 2] >= px[i + 1]) n += 1;
-        return n / (px.length / 4);
+        const spots = [];
+        for (let i = 0; i < px.length; i += 4) if (px[i] > 196 && px[i + 1] > 146 && px[i] - px[i + 1] > 10 && px[i + 2] >= px[i + 1]) spots.push([(i / 4) % canvas.width, Math.floor(i / 4 / canvas.width)]);
+        return spots;
       },
       [picture],
     );
-    return { bare: (await state()).bare, pink };
+    return { bare: (await state()).bare, pink: spots.length / (grove.width * grove.height), spots, picture };
   };
   const inFlower = await tree();
+  // One sixtieth of a second later it is the same tree.
+  await step(1);
+  const still = await page.addStyleTag({ content: ".hud,.toast{visibility:hidden!important}" });
+  const boils = await difference(inFlower.picture, (await page.screenshot({ clip: grove })).toString("base64"));
+  await still.evaluate((n) => n.remove());
   const thinner = await tree("nhat-thiem", "nguyet-luan", "ten-su-phu", "loi-the");
   check(
     "the trees lose their flowers with the memories",
     inFlower.bare === 0 && Math.abs(thinner.bare - 4 / 7) < 0.01 && inFlower.pink > 0.05 && thinner.pink < inFlower.pink * 0.7,
     `${(inFlower.pink * 100).toFixed(1)}% pink -> ${(thinner.pink * 100).toFixed(1)}%, bare ${thinner.bare.toFixed(2)}`,
   );
+  check("a flower is the same flower in the next picture", boils < 0.1, `${(boils * 100).toFixed(2)}% changed`);
+  const [cx, cy] = [0, 1].map((k) => inFlower.spots.reduce((sum, at) => sum + at[k], 0) / inFlower.spots.length);
+  const far = ([x, y]) => Math.hypot(x - cx, y - cy);
+  const middle = inFlower.spots.map(far).sort((a, b) => a - b)[Math.floor(inFlower.spots.length / 2)];
+  const stay = [(d) => d <= middle, (d) => d > middle].map((where) => thinner.spots.filter((at) => where(far(at))).length / (inFlower.spots.length / 2));
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(1);
+  });
+  const bareAgain = (await state()).bare;
+  check("the outermost fall first, and a new run begins in flower", stay[1] < stay[0] * 0.8 && bareAgain === 0, `${(stay[0] * 100).toFixed(0)}% left in the middle, ${(stay[1] * 100).toFixed(0)}% at the rim, bare ${bareAgain}`);
 
   // ---------------------------------------------------------------- he asks for a name
   const beg = async () => {
@@ -1462,7 +1504,11 @@ try {
   await beg();
   const begging = await state();
   const keys0 = await page.locator(".plea li").allInnerTexts();
-  const dim = async () => (await page.locator(".plea").getAttribute("data-deaf")) !== null;
+  // What is seen, and not what the page was told.
+  const dim = async () => {
+    await page.waitForTimeout(450);
+    return Number(await page.locator(".plea ul").evaluate((n) => getComputedStyle(n).opacity)) < 0.5;
+  };
   const dimAtFirst = await dim();
   const bar0 = await page.locator(".foe").getAttribute("aria-label");
   const wish = await page.locator(".status .objective").innerText();
@@ -1494,6 +1540,52 @@ try {
     kneels.boss.camera === "plea" && kneels.boss.fold > 0.98 && kneels.boss.ring < 0.1 && kneels.boss.y < layout.hat && layout.between > 0.15 && layout.top > layout.feet + 10 && layout.deck === "hidden",
     JSON.stringify({ ...kneels.boss, ...layout }),
   );
+  /** Round the one who kneels, as it is on the screen: how dark the stone behind his back is, and where the names before his knees are. */
+  const around = async () => {
+    const { enemies, player } = await state();
+    const spots = await run(([boss, ronin]) => {
+      const m = window.__MEMORY_THIEF__;
+      const gap = Math.hypot(boss.x - ronin.x, boss.z - ronin.z);
+      const [fx, fz] = [(boss.x - ronin.x) / gap, (boss.z - ronin.z) / gap];
+      const px = (x, y, z) => {
+        const at = m.project(x, y, z);
+        return [((at.x + 1) / 2) * innerWidth, ((1 - at.y) / 2) * innerHeight];
+      };
+      // The side of him that is turned to the lens.
+      const side = [1, -1].map((s) => px(boss.x + fz * 1.42 * s, 0.05, boss.z - fx * 1.42 * s)).sort((a, b) => b[1] - a[1])[0];
+      return { back: px(boss.x + fx * 1.05, 0.2, boss.z + fz * 1.05), side };
+    }, [enemies[0], player]);
+    const clip = ([x, y], width, height) => ({ x: Math.round(x - width / 2), y: Math.round(y - height / 2), width, height });
+    const cover = await page.addStyleTag({ content: ".hud,.toast{visibility:hidden!important}" });
+    const robe = (await page.screenshot({ clip: clip(spots.back, 24, 12) })).toString("base64");
+    await cover.evaluate((n) => n.remove());
+    const dark = await run(async (png) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+      const c = canvas.getContext("2d");
+      c.drawImage(image, 0, 0);
+      const { data: px } = c.getImageData(0, 0, canvas.width, canvas.height);
+      let n = 0;
+      for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] < 170) n += 1;
+      return n / (px.length / 4);
+    }, robe);
+    return { dark, strip: clip(spots.side, 220, 40) };
+  };
+  /** What there is to see of his names: the same moment with all of them, and as it is. */
+  const namesMissing = async (strip, whole) => {
+    const cover = await page.addStyleTag({ content: ".hud,.toast{visibility:hidden!important}" });
+    const as = async (n) => {
+      await run((n) => (window.__MEMORY_THIEF__.scorch(n), window.__MEMORY_THIEF__.step(1)), n);
+      return (await page.screenshot({ clip: strip })).toString("base64");
+    };
+    const changed = await difference(await as(whole), await as(null));
+    await cover.evaluate((n) => n.remove());
+    return changed;
+  };
+  const onStone = await around();
+  const untouched = await namesMissing(onStone.strip, 0);
   check("and that compiles no new shader", kneels.render.programs === compiled, `${compiled} at the title, ${kneels.render.programs} now`);
   // The gap between the two answers, and the ring above them, belong to the question.
   const gap = await run(() => {
@@ -1543,14 +1635,20 @@ try {
     handed.enemies[0].state === "pupil" && handed.stage === "aftermath" && handed.purges === 0 && handed.deck.find((c) => c.id === "ten-su-phu").given && onCard === "true|Đã trao|none|" && handed.npc.speaker === "Người cầm đèn" && handed.npc.allegiance === "Ally" && handed.npc.line === null,
     `${handed.enemies[0].state}, ${onCard}, ${handed.npc.speaker}`,
   );
-  await step(190);
+  await step(130);
+  const burntAway = await namesMissing((await around()).strip, 0);
+  await step(58);
   await page.waitForTimeout(1000);
   const greeted = await state();
   const bar = await page.locator(".foe").getAttribute("aria-label");
   await shot("given");
   const gilt = await goldOnHim();
   check("the master greets him, the bar writes his name, and the burns close with gold", greeted.npc.line === "given-ally" && bar.startsWith("Tuyết Hành, đã xóa 0") && greeted.pupil?.mended > 0.95 && gilt > 0.02, `${greeted.npc.line}, ${bar}, ${(gilt * 100).toFixed(1)}% gold`);
-  check("and the names of the others are gone from the stone", greeted.boss.burnt > 10.9 && greeted.boss.ring < 0.1 && greeted.boss.camera === "plea", JSON.stringify(greeted.boss));
+  check(
+    "his robe lies on the stone, and the names of the others burn away from it",
+    onStone.dark > 0.8 && untouched < 0.03 && burntAway > 0.1 && greeted.boss.burnt > 10.9 && greeted.boss.ring < 0.1 && greeted.boss.camera === "plea",
+    `robe ${(onStone.dark * 100).toFixed(0)}%, names missing ${(untouched * 100).toFixed(1)}% -> ${(burntAway * 100).toFixed(1)}%, ${JSON.stringify(greeted.boss)}`,
+  );
   const besideHim = [Math.hypot(greeted.master.at.x - greeted.enemies[0].x, greeted.master.at.z - greeted.enemies[0].z)];
   await until((s) => s.phase === "ended", 900);
   await step(240);
@@ -1595,7 +1693,7 @@ try {
   const crowded = [];
   await beg();
   await until((s) => s.plea > 2.3, 400);
-  for (const [width, height] of [[1160, 800], [1000, 700], [900, 500], [700, 900], [480, 800]]) {
+  for (const [width, height] of [[1440, 810], [1160, 800], [1000, 700], [900, 500], [700, 900], [480, 800]]) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(250);
     await step(1);
@@ -1610,6 +1708,23 @@ try {
         }).map((name) => `${innerWidth}x${innerHeight} ${name}`);
       })),
     );
+    // The open hand, and the prices.
+    await page.keyboard.down("KeyF");
+    await step(1);
+    await page.waitForTimeout(60);
+    crowded.push(
+      ...(await run(() => {
+        const answers = document.querySelector(".plea ul");
+        if (getComputedStyle(answers).visibility !== "visible") return [];
+        const p = answers.getBoundingClientRect();
+        return [".prices", ".deck ol"].filter((name) => [...document.querySelectorAll(name)].some((n) => {
+          const q = n.getBoundingClientRect();
+          return getComputedStyle(n).visibility === "visible" && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1;
+        })).map((name) => `${innerWidth}x${innerHeight} F ${name}`);
+      })),
+    );
+    await page.keyboard.up("KeyF");
+    await step(1);
   }
   await page.setViewportSize({ width: 1440, height: 810 });
   await page.waitForTimeout(250);

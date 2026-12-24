@@ -155,6 +155,14 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 /* The picture is his. The cards leave it, and the two answers take their place, clear of both of them. */
 .hud:has(.plea):not(:has(.prices)) .deck { position: absolute; visibility: hidden; }
 .hud:has(.plea):not(:has(.prices)) .lower { bottom: 144px; }
+/* The hand is open. A wide window has room for the prices beside his question. Elsewhere, and where the cards are the
+   buttons, the question makes way for them: `E` and `J`, or the lit button, still answer. */
+[data-touch] .hud:has(.prices) .cue.plea { visibility: hidden; }
+@media (max-width: 1000px) { .hud:has(.prices) .cue.plea { visibility: hidden; } }
+@media (min-width: 1001px) {
+  :root:not([data-touch]) .hud:has(.plea) .deck { position: absolute; visibility: hidden; }
+  :root:not([data-touch]) .hud:has(.plea) .lower { bottom: 144px; }
+}
 /* A click between the two answers is not one of them. */
 .cue.plea { top: auto; bottom: 36px; gap: 0.5rem; pointer-events: auto; }
 .plea svg { width: 54px; }
