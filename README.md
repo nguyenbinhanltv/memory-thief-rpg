@@ -44,6 +44,7 @@ pnpm dev            # http://localhost:5290
 | `1` to `5` | Use the memory in an active slot |
 | `F` held, then `1` to `5` | Burn that memory by choice: one last cast at three times its strength |
 | `Q` | Change blade |
+| `M` | Sound on or off (the volume is in the pause menu) |
 | `←` `→`, middle mouse, wheel | Turn and zoom the camera |
 | `L`, `` ` ``, `Esc` | Memory Log, debug panel, pause |
 
@@ -66,13 +67,13 @@ his lessons are whole, he calls the parry early enough to react to.
 **Parry-Extract.** A timed parry opens a 1.2 s window. `E` takes a move from the enemy: it goes into
 your deck, and that enemy cannot use it again. Fragments fill the empty slot first, then burned Combat and
 World cards, then the oldest stolen move. A burned Bond goes last: somebody may still remember it.
-Burn a stolen move and its living owner has it back. Take it again and it comes back faded, then cracked, and
+Burn a stolen move to stand up again and its living owner has it back; burn it by choice and it is gone for both. Take it again and it comes back faded, then cracked, and
 after the third fire not at all. Whoever was robbed carries a hole through the chest, and so do you while the
 boss holds a memory of yours.
 
 | Burned | In the scene | The master |
 | --- | --- | --- |
-| Combat | The skill, its strokes and any stolen blade disappear; basic cuts get thinner. A stolen move goes back to its living owner | Disappointed, stops calling out parries, unless the move was stolen |
+| Combat | The skill, its strokes and any stolen blade disappear; basic cuts get thinner. A stolen move goes back to its living owner, unless you burned it by choice | Disappointed, stops calling out parries, unless the move was stolen |
 | World | The sky's colour, the lanterns or the pond's reflection goes; ink on parchment spreads from where you burned it. Without the pond wounds stop closing; without the lanterns the mark of a blow shows late | Speaks less, and darker |
 | Bond | His name leaves the dialogue box, or the sect cloak burns | Ally → Stranger at once, Hostile 9 s later or on the second Bond; joins the boss fight, or waits until it is over |
 
@@ -94,6 +95,10 @@ remembers of you. The Bond returns, cracked. He puts the staff down and does not
 guard it is. `E` then puts the sword down, and with it every move you stole. He is on your side again for good,
 whatever you burn afterwards: *Someone Remembers (Còn Người Nhớ)*.
 
+**Sound.** Everything is synthesised, there are no audio files. The memories hold the music up: twilight the long
+tones, the lantern festival the bells, the pond the echo, and the master's name the last note of every phrase.
+Burn one and its voice falls silent.
+
 ## How it is built
 
 ```
@@ -101,6 +106,7 @@ scripts/blender/      kit.py (modelling kit, vertex colour, baked occlusion), bu
 scripts/              build-assets.mjs, browser.mjs, verify.mjs
 src/game/engine/      GameLoop, MemoryEngine, Encounter, CameraRig, Input, DisposalRegistry
 src/game/combat/      moves (all numbers), Player, EnemyAI, CombatSystem
+src/game/audio/       score (pure), synth, sounds, Soundscape, offline measurement
 src/game/narrative/   dialogue (data), NPCSystem, consequences, endings
 src/game/vfx/         inkErosionShader, worldMemoryPass, worldLayers, inkMaterial, Vfx
 src/game/anim/        Puppet, clips, Cloth

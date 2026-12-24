@@ -16,10 +16,26 @@ The running log of the polish loop. Each round starts by reading this file and e
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
 - [ ] 200 % zoom and low windows: titles, skill keys, the boss's name and the parry cue stay visible
-- [ ] The Anchor means something to the master
 - [ ] Move the strokes out of Game.ts
 
 ## Rounds
+
+### 14 (2026-12-24): the music forgets with you
+
+- **Feature.** Sound, all of it synthesised: 31 effects and a score in a minor pentatonic mode. Each memory
+  holds up one voice. Burn twilight and the long tones go, the festival and the bells go, the pond and the
+  echo goes, the master's name and no phrase ever comes home again. Drums for a fight, a heartbeat when the
+  ronin is about to break, everything muffled in slow motion. `M` mutes, the pause menu has a volume, both are
+  remembered. Silent behind the pause menu and in a hidden tab.
+- **GLSL.** On paper every step leaves the print of a straw sandal that creeps along the fibres and dries away.
+- **Dialogue.** The master sees what you nail down: nine lines, each said once. When the anchor dissolves, the
+  game says what it saved.
+- **Review of round 12.** Three readers, three sceptics, 21 findings, all fixed. The worst: a stolen move thrown
+  into the fire could be taken again at once and killed the boss in five parries. The camera could turn over
+  when the boss arrived or a talk opened. The boss's last words were wiped by any other message and now have
+  their own line. Five checks stayed green without their feature and now fail.
+- **Checks.** 131 unit tests, 92 WebGL checks. Every sound is rendered offline and measured; nobody has judged
+  by ear yet whether it is beautiful.
 
 ### 13 (2026-12-24): what you take leaves a hole
 

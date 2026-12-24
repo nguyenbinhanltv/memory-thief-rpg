@@ -20,12 +20,6 @@ CSS only, plus one verify block.
 
 **Done when.** verify at 720x405: the title, pause and ending h1 have getBoundingClientRect().top >= 0 with scrollTop 0; all five slot kbd elements are visible; after a forced swallow .toast and .foe do not intersect; .cue meets none of .foe, .toast or .deck, checked with both the parry cue and the extract prompt. The pause check repeats at 1280x600 with a filled fifth slot. The 1440x810 pictures are unchanged.
 
-## The Anchor means something to the master
-
-*dialogue*
-
-Nothing in the story notices which memory you nail down, or the moment the anchor dissolves.
-
 ## Move the strokes out of Game.ts
 
 *tech*
