@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { STOLEN_CARDS } from "../src/game/combat/moves";
 import { MemoryEngine } from "../src/game/engine/MemoryEngine";
 import { DIALOGUE } from "../src/game/narrative/dialogue";
 import { decideEnding, ENDINGS, endingText } from "../src/game/narrative/endings";
 import { HOSTILE_DELAY, NPCSystem, TURN_BEAT } from "../src/game/narrative/NPCSystem";
+import { rememberEnding, seenEndings } from "../src/game/narrative/seenEndings";
 import { objectiveFor } from "../src/game/narrative/objective";
 import type { SpokenLine } from "../src/game/narrative/NPCSystem";
 
@@ -197,6 +198,42 @@ describe("Mentor", () => {
     expect(last().id).toBe("boss-ally-dark");
   });
 
+  it("keeps a voice after he has turned away", () => {
+    const after = (first: string[], burn: string) => {
+      const { memory, last } = setup();
+      for (const id of first) memory.purge(id);
+      memory.purge(burn);
+      return last().id;
+    };
+    const hostile = ["loi-the", "ten-su-phu"];
+    expect(after(["loi-the"], "ho-soi-trang")).toBe("purge-stranger-world");
+    expect(after(hostile, "nhat-thiem")).toBe("purge-hostile-combat");
+    expect(after(hostile, "ho-soi-trang")).toBe("purge-hostile-world");
+    expect(after([...hostile, "hoang-hon"], "ho-soi-trang")).toBe("purge-hostile-world-dark");
+    const down = (...burned: string[]) => {
+      const { memory, npc, last } = setup();
+      for (const id of burned) memory.purge(id);
+      npc.bark("bossDown");
+      return last().id;
+    };
+    expect(down("loi-the")).toBe("down-stranger");
+    expect(down(...hostile)).toBe("down-hostile");
+  });
+
+  it("finishes his sentence when the boss falls just after he turned", () => {
+    const { memory, npc, last } = setup();
+    let engaged = 0;
+    npc.events.on("engage", () => (engaged += 1));
+    npc.setStage("boss");
+    memory.purge("ten-su-phu");
+    npc.update(HOSTILE_DELAY + 0.1);
+    npc.setStage("aftermath");
+    expect(last().id).toBe("turn-hostile");
+    expect(engaged).toBe(0);
+    npc.update(TURN_BEAT + 0.1);
+    expect(engaged).toBe(1);
+  });
+
   it("previews the consequence before the player confirms", () => {
     const { memory, npc } = setup();
     expect(npc.preview({ domain: "Bond", origin: "own" }).join(" ")).toContain("Người lạ");
@@ -234,6 +271,24 @@ describe("The hollow Mentor", () => {
     npc.setStage("aftermath");
     npc.bark("bossDown");
     expect(last().id).toBe("hollow-down");
+  });
+});
+
+describe("Endings seen", () => {
+  it("are remembered once each, and survive broken storage", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) });
+    expect(seenEndings()).toEqual([]);
+    expect(rememberEnding("thief")).toBe(true);
+    expect(rememberEnding("thief")).toBe(false);
+    expect(rememberEnding("remembered")).toBe(true);
+    expect(seenEndings()).toEqual(["remembered", "thief"]);
+    store.set("memory-thief:endings", "{broken");
+    expect(seenEndings()).toEqual([]);
+    vi.stubGlobal("localStorage", undefined);
+    expect(seenEndings()).toEqual([]);
+    expect(() => rememberEnding("fragment")).not.toThrow();
+    vi.unstubAllGlobals();
   });
 });
 

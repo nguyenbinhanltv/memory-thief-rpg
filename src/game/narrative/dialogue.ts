@@ -259,6 +259,13 @@ export const DIALOGUE: DialogueLine[] = [
     text: "Một kẻ tự đốt mình. Đáng sợ thật.",
   },
 
+  { id: "purge-stranger-world", trigger: "purge", when: { allegiance: "Stranger", burned: "World", worldLost: [0, 1] }, priority: 5, text: "Trời vừa nhạt đi. Ngươi làm, phải không?" },
+  { id: "purge-stranger-world-dark", trigger: "purge", when: { allegiance: "Stranger", burned: "World", worldLost: [2, 9] }, priority: 5, text: "Lại nhạt nữa." },
+  { id: "purge-hostile-combat", trigger: "purge", when: { allegiance: "Hostile", burned: "Combat" }, priority: 5, text: "Kiếm còn chẳng nhớ, ngươi lấy gì đỡ ta?" },
+  { id: "purge-hostile-world", trigger: "purge", when: { allegiance: "Hostile", burned: "World", worldLost: [0, 1] }, priority: 5, text: "Đốt cả trời để thở thêm một hơi. Nó ngày xưa cũng thế." },
+  { id: "purge-hostile-world-dark", trigger: "purge", when: { allegiance: "Hostile", burned: "World", worldLost: [2, 9] }, priority: 5, text: "Đốt nữa đi." },
+  { id: "purge-hostile-bond", trigger: "purge", when: { allegiance: "Hostile", burned: "Bond" }, priority: 5, text: "Mắt ngươi trống rồi. Vậy cũng đỡ đau." },
+
   // Allegiance changes
   {
     id: "turn-stranger-name",
@@ -342,6 +349,10 @@ export const DIALOGUE: DialogueLine[] = [
   { id: "half-stranger", trigger: "bossHalf", when: { allegiance: "Stranger" }, priority: 2, text: "Nó nhìn ngươi như nhìn bữa ăn." },
   { id: "half-hostile", trigger: "bossHalf", when: { allegiance: "Hostile" }, priority: 2, text: "Nó vá mình bằng ngươi. Hai kẻ rách như nhau." },
   { id: "half-hollow", trigger: "bossHalf", when: { hollow: true }, priority: 3, text: "Con vật kia đang khóc, phải không?" },
+  { id: "down-stranger", trigger: "bossDown", when: { allegiance: "Stranger", worldLost: [0, 1] }, priority: 2, text: "Nó từng gọi ta là sư phụ. Ngươi cũng định gọi thế, phải không?" },
+  { id: "down-stranger-dark", trigger: "bossDown", when: { allegiance: "Stranger", worldLost: [2, 9] }, priority: 2, text: "Nó im rồi. Ngươi là ai?" },
+  { id: "down-hostile", trigger: "bossDown", when: { allegiance: "Hostile", worldLost: [0, 1] }, priority: 2, text: "Tuyết Hành nằm xuống rồi. Giờ tới ngươi." },
+  { id: "down-hostile-dark", trigger: "bossDown", when: { allegiance: "Hostile", worldLost: [2, 9] }, priority: 2, text: "Còn ngươi." },
   { id: "down-ally", trigger: "bossDown", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Nghe không? Những cái tên đang bay về. Cả tên con nữa. Về thôi, đồ nhi." },
   { id: "down-ally-dark", trigger: "bossDown", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 3, text: "Xong rồi. Đưa tay đây. Ta dắt con về, con không cần thấy đường." },
 ];

@@ -112,7 +112,8 @@ export class NPCSystem {
 
   setStage(stage: Stage): void {
     this.stage = stage;
-    this.maybeEngage();
+    // If he turned a moment before the boss fell, let him finish the sentence.
+    if (!(stage === "aftermath" && this.drawIn !== null)) this.maybeEngage();
   }
 
   /** Simulation time only: a paused game never turns the Mentor. */
@@ -182,7 +183,7 @@ export class NPCSystem {
     if (this.current.defeated) return ["Người ấy không còn ở đây để nhớ hay quên."];
     if (this.current.hollow) return ["Người không còn nhớ ngươi để mà giận."];
     if (domain === "Bond") {
-      if (allegiance === "Hostile") return ["Người đã rút đèn. Không còn gì để mất thêm."];
+      if (allegiance === "Hostile") return ["Người ấy đã chĩa đèn vào ngươi. Không còn gì để mất thêm."];
       if (allegiance === "Stranger") return ["Người lạ → Thù địch ngay lập tức."];
       return [
         "Đồng minh → Người lạ, rồi thành Thù địch.",
@@ -190,7 +191,8 @@ export class NPCSystem {
         ...(hints ? ["Mất lời nhắc đỡ đòn."] : []),
       ];
     }
-    if (allegiance !== "Ally") return ["Người ấy không quan tâm."];
+    if (allegiance === "Hostile") return ["Người ấy đứng nhìn ngươi cháy."];
+    if (allegiance === "Stranger") return ["Người ấy lùi lại một bước."];
     if (domain === "Combat" && origin === "stolen") return ["Sư phụ không trách. Đòn ấy không phải người dạy."];
     if (domain === "Combat") return hints ? ["Sư phụ thất vọng: mất lời nhắc đỡ đòn."] : ["Sư phụ thở dài, không nhắc nữa."];
     return ["Sư phụ nói ít đi, giọng tối hơn."];
@@ -227,6 +229,7 @@ export class NPCSystem {
     if (domain === "Bond") {
       if (this.current.allegiance === "Ally") this.setAllegiance("Stranger");
       else if (this.current.allegiance === "Stranger") this.setAllegiance("Hostile");
+      else this.bark("purge");
       return;
     }
     this.bark("purge");
