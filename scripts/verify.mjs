@@ -1,0 +1,305 @@
+// End-to-end check of the built game in headless WebGL.
+//   pnpm build && pnpm verify
+// Writes artifacts/verify/*.png and report.json. Exits 1 on the first failed expectation or on any
+// console error, page error or failed request.
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { openGame, root } from "./browser.mjs";
+
+const out = join(root, "artifacts/verify");
+mkdirSync(out, { recursive: true });
+
+const game = await openGame();
+const { page, problems } = game;
+const results = [];
+
+const check = (name, ok, detail = "") => {
+  results.push({ name, ok: Boolean(ok), detail });
+  console.log(`${ok ? "  ok  " : " FAIL "} ${name}${detail === "" ? "" : `  (${detail})`}`);
+};
+const run = (fn, arg) => page.evaluate(fn, arg);
+const state = () => run(() => window.__MEMORY_THIEF__.snapshot());
+const step = (ticks) => run((n) => window.__MEMORY_THIEF__.step(n), ticks);
+
+/** Screenshot plus the mean HSV saturation of the 3D canvas, HUD excluded. */
+async function shot(name) {
+  // Let CSS transitions finish: they run on real time, the held simulation does not.
+  await page.waitForTimeout(1400);
+  await page.screenshot({ path: join(out, `${name}.png`) });
+  await page.addStyleTag({ content: ".hud{visibility:hidden}" }).then((tag) => tag.evaluate((n) => (n.id = "no-hud")));
+  const png = (await page.screenshot()).toString("base64");
+  await run(() => document.getElementById("no-hud").remove());
+  return run(async (data) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${data}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = 160;
+    canvas.height = 90;
+    const c = canvas.getContext("2d");
+    c.drawImage(image, 0, 0, 160, 90);
+    const { data: px } = c.getImageData(0, 0, 160, 90);
+    let saturation = 0;
+    let light = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      const hi = Math.max(px[i], px[i + 1], px[i + 2]);
+      const lo = Math.min(px[i], px[i + 1], px[i + 2]);
+      saturation += hi ? (hi - lo) / hi : 0;
+      light += (px[i] + px[i + 1] + px[i + 2]) / 765;
+    }
+    const n = px.length / 4;
+    return { saturation: saturation / n, light: light / n };
+  }, png);
+}
+
+/** Moves the held clock tick by tick until a predicate over the snapshot holds. -1: it never did. */
+async function until(test, limit = 600) {
+  for (let i = 0; i < limit; i++) {
+    if (test(await state())) return i;
+    await run(() => window.__MEMORY_THIEF__.advance(1));
+  }
+  return -1;
+}
+
+/** Plays with the debug hooks until the ending, answering the real purge dialog through the DOM. */
+async function playToEnding(prefer) {
+  for (let i = 0; i < 400; i++) {
+    const phase = await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      for (let t = 0; t < 240; t++) {
+        const s = m.snapshot();
+        if (s.phase !== "playing") return s.phase;
+        const windup = s.enemies.find((e) => e.state === "windup");
+        if (windup && windup.strikeIn < 0.12 && windup.strikeIn > 0.05 && s.tick % 7 < 4) m.parry();
+        else if (s.extract) m.extract();
+        else {
+          const foe = s.enemies.find((e) => e.state !== "dead");
+          if (foe && Math.hypot(foe.x - s.player.x, foe.z - s.player.z) > 2.6 && s.player.state === "move") {
+            const d = Math.hypot(foe.x - s.player.x, foe.z - s.player.z);
+            m.place(s.player.x + ((foe.x - s.player.x) / d) * 0.07, s.player.z + ((foe.z - s.player.z) / d) * 0.07);
+          } else if (foe) m.attack();
+          if (t % 80 === 0) for (let k = 0; k < 5; k++) m.skill(k);
+        }
+        m.advance(1);
+      }
+      return "playing";
+    });
+    if (phase === "ended") return state();
+    if (phase === "purge") {
+      await page.locator("dialog.purge").waitFor();
+      const ids = await page.locator("dialog.purge input:not(:disabled)").evaluateAll((nodes) => nodes.map((n) => n.value));
+      const id = prefer.find((p) => ids.includes(p)) ?? ids[0];
+      await page.locator(`dialog.purge input[value="${id}"]`).check({ force: true });
+      await page.locator("dialog.purge button[type=submit]").click();
+    } else if (phase !== "playing") throw new Error(`Unexpected phase ${phase}`);
+  }
+  throw new Error("The run never ended");
+}
+
+try {
+  // ---------------------------------------------------------------- real time and real keys
+  await page.getByRole("button", { name: "Bước vào sân" }).click();
+  await page.waitForTimeout(500);
+  const live0 = await state();
+  await page.keyboard.down("KeyW");
+  await page.waitForTimeout(350);
+  await page.keyboard.up("KeyW");
+  await page.waitForTimeout(1200);
+  const live1 = await state();
+  const elapsed = live1.tick - live0.tick;
+  check("requestAnimationFrame drives the simulation", elapsed > 45, `${elapsed} ticks`);
+  check("W walks towards the gate", live1.player.z < live0.player.z - 0.6, `z ${live0.player.z.toFixed(2)} -> ${live1.player.z.toFixed(2)}`);
+  check("React hears about events, not frames", live1.uiRevision - live0.uiRevision <= 5, `${live1.uiRevision - live0.uiRevision} updates in ${elapsed} ticks`);
+  check("pixel ratio is capped at 2", live1.render.pixelRatio <= 2, live1.render.pixelRatio);
+
+  // ---------------------------------------------------------------- 1. intact world, Ally Mentor
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.hold();
+    m.restart();
+    m.step(70);
+  });
+  const intact = await state();
+  const intactLook = await shot("intact");
+  check("intact: Mentor is an Ally with hints and a buff", intact.npc.allegiance === "Ally" && intact.npc.hints && intact.npc.buff);
+  check("intact: deck has 5 active and 3 passive slots", (await page.locator(".deck ol").nth(1).locator("li").count()) === 5 && (await page.locator(".deck ol").nth(0).locator("li").count()) === 3);
+  check("intact: pond reflects", intact.world.reflecting && intact.world.reflection === 1);
+  check("intact: dialogue box shows the Ally badge", (await page.locator(".dialogue .badge").textContent()) === "Đồng minh");
+
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.place(-1.7, 2.5, -2.2);
+    m.step(12);
+  });
+  await page.keyboard.press("KeyE");
+  await step(100);
+  const talk = await state();
+  await shot("dialogue");
+  check("E opens the conversation", talk.npc.line === "ally-greet" && (await page.locator(".dialogue li").count()) === 4, talk.npc.line);
+  await page.keyboard.press("Digit1");
+  check("number keys pick a choice", (await state()).npc.line === "ally-parry");
+  await page.keyboard.press("Escape");
+
+  // ---------------------------------------------------------------- 2. Parry-Extract
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.place(0, 0, Math.PI);
+    m.begin();
+    m.step(100);
+    m.setCamera("duel");
+    m.force("g_lunge");
+  });
+  await until((s) => s.enemies[0].strikeIn !== null && s.enemies[0].strikeIn < 0.13, 200);
+  await page.keyboard.press("KeyK");
+  const waited = await until((s) => s.extract !== null, 30);
+  await step(4);
+  const parried = await state();
+  await shot("combat");
+  check("K parries inside the window", waited >= 0 && parried.enemies[0].state === "stagger", `composure ${parried.player.composure}`);
+  check("the extract window is open", parried.extract && parried.extract.left > 0.9 && parried.extract.left <= 1.2, `${parried.extract?.left.toFixed(2)} s`);
+  await page.keyboard.press("KeyE");
+  await step(16);
+  const stolen = await state();
+  await shot("extract");
+  check("E steals the move", stolen.deck.some((c) => c.id === "manh-thich-hon" && c.origin === "stolen"));
+  check("the enemy loses it", !stolen.enemies[0].available.includes("g_lunge"), stolen.enemies[0].available.join(","));
+  check("the stolen blade is in hand", stolen.player.blade === "cleaver");
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.step(50);
+    m.specimen();
+    m.scrub(0.55);
+    m.step(3);
+  });
+  await shot("erosion-scrub");
+  check("uProgress can be scrubbed", (await run(() => window.__MEMORY_THIEF__.scrubbed)) === 0.55);
+  await run(() => window.__MEMORY_THIEF__.scrub(null));
+
+  // ---------------------------------------------------------------- 3. World memory purged
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(60);
+    m.lethal();
+    m.step(60);
+  });
+  await page.locator("dialog.purge").waitFor();
+  const ticksBefore = (await state()).tick;
+  await step(30);
+  check("the purge dialog pauses the simulation", (await state()).tick === ticksBefore);
+  await page.locator('dialog.purge input[value="hoang-hon"]').check({ force: true });
+  await shot("purge-choice");
+  const price = await page.locator("dialog.purge .price").innerText();
+  check("the dialog names the price", price.includes("Tà Dương") && price.includes("mất màu") && price.includes("nói ít đi") && price.includes("Hồ Soi Trăng"));
+  await page.locator("dialog.purge button[type=submit]").click();
+  await step(40);
+  await shot("memory-burning");
+  await step(260);
+  const world = await state();
+  const worldLook = await shot("world-purged");
+  check("world: card burned, domain weakened", world.deck.find((c) => c.id === "hoang-hon").decay === "Voided" && world.deck.find((c) => c.id === "ho-soi-trang").decay === "Faded");
+  check("world: the player lives", world.phase === "playing" && world.player.composure === 100 && world.purges === 1);
+  check("world: colour drains from the picture", worldLook.saturation < intactLook.saturation * 0.45, `${intactLook.saturation.toFixed(3)} -> ${worldLook.saturation.toFixed(3)}`);
+  check("world: lanterns dim", world.world.lantern < 0.6, world.world.lantern.toFixed(2));
+  check("world: the Mentor stays an Ally", world.npc.allegiance === "Ally" && world.npc.line === "purge-world-1", world.npc.line);
+
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.forcePurge("World", "ho-soi-trang");
+    m.forcePurge("World", "den-long");
+    m.setCamera("pond");
+    m.step(420);
+  });
+  const ink = await state();
+  const inkLook = await shot("world-ink");
+  check("ink: all layers gone, mirror pass off", ink.world.ink === 1 && ink.world.lantern === 0 && !ink.world.reflecting);
+  check("ink: parchment, not darkness", inkLook.light > intactLook.light && inkLook.saturation < 0.16, `light ${inkLook.light.toFixed(2)}, saturation ${inkLook.saturation.toFixed(3)}`);
+  check("ink: skipping the mirror saves draw calls", ink.render.calls < intact.render.calls, `${intact.render.calls} -> ${ink.render.calls}`);
+
+  // ---------------------------------------------------------------- 4. Bond memory purged
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(30);
+    m.forcePurge("Bond", "ten-su-phu");
+    m.step(50);
+  });
+  const stranger = await state();
+  await shot("bond-stranger");
+  check("bond: Ally -> Stranger at once, buff and hints revoked", stranger.npc.allegiance === "Stranger" && !stranger.npc.buff && !stranger.npc.hints);
+  check("bond: his name is gone", stranger.npc.speaker === "Người cầm đèn" && (await page.locator(".dialogue h2").textContent()) === "Người cầm đèn");
+  await until((s) => s.npc.allegiance === "Hostile", 700);
+  check("bond: Stranger -> Hostile", (await state()).npc.allegiance === "Hostile");
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.boss();
+    m.place(-4.2, 1.6);
+    m.setCamera("duel");
+    m.step(70);
+  });
+  const hostile = await state();
+  await shot("bond-purged");
+  check("bond: the Mentor joins the boss fight", hostile.npc.engaged && hostile.enemies.some((e) => e.kind === "mentor") && hostile.enemies.some((e) => e.kind === "boss"));
+  check("bond: dialogue shows the Hostile badge", (await page.locator(".dialogue .badge").textContent()) === "Thù địch", hostile.npc.line);
+
+  // ---------------------------------------------------------------- log
+  await page.keyboard.press("KeyL");
+  await shot("memory-log");
+  check("the log drawer records burned memories", (await page.locator(".drawer li").count()) === hostile.log.length && hostile.log.length === 2);
+  const markdown = await run(() => window.__MEMORY_THIEF__.exportLog());
+  check("the log exports as Markdown", markdown.startsWith("# Kẻ Đánh Cắp Ký Ức") && markdown.includes("**Đốt** Tên Sư Phụ"));
+  await page.keyboard.press("KeyL");
+
+  // ---------------------------------------------------------------- whole runs, both named endings
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.begin();
+  });
+  const won = await playToEnding(["nhat-thiem", "nguyet-luan", "manh-thich-hon", "manh-van-danh", "manh-thon-danh", "ho-soi-trang", "den-long", "hoang-hon"]);
+  await step(1);
+  await shot("ending-remembered");
+  check("a run ends in Remembered Self when the Bonds are kept", won.summary.ending === "remembered" && won.summary.survived, `${won.summary.time.toFixed(0)} s, ${won.purges} purges`);
+
+  await page.getByRole("button", { name: "Chơi lại" }).click();
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    for (const id of ["hoang-hon", "ho-soi-trang", "den-long"]) m.forcePurge("World", id);
+    for (const id of ["loi-the", "ten-su-phu"]) m.forcePurge("Bond", id);
+    m.begin();
+  });
+  const empty = await playToEnding([]);
+  await step(200);
+  await shot("ending-no-self");
+  check("burning every World and Bond memory ends in No-Self", empty.summary.ending === "no-self", `mentor ${empty.summary.mentor}, defeated ${empty.summary.mentorDefeated}`);
+
+  // ---------------------------------------------------------------- resources
+  const counts = [];
+  for (let i = 0; i < 4; i++) {
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.begin();
+      m.step(200);
+      m.boss();
+      m.step(260);
+    });
+    const { render } = await state();
+    counts.push(`${render.geometries}/${render.textures}/${render.tracked}`);
+  }
+  check("restarting does not leak geometries, textures or materials", new Set(counts.slice(1)).size === 1, counts.join("  "));
+  const left = await run(() => window.__MEMORY_THIEF__.teardown());
+  check("teardown frees every tracked resource", left.geometries === 0 && left.textures === 0 && left.tracked === 0, JSON.stringify(left));
+} catch (error) {
+  check("the script ran to the end", false, error.stack);
+} finally {
+  await game.close();
+}
+
+check("no console errors, page errors or failed requests", problems.length === 0, problems.slice(0, 5).join(" | "));
+const failed = results.filter((r) => !r.ok);
+writeFileSync(join(out, "report.json"), `${JSON.stringify({ passed: results.length - failed.length, failed: failed.length, results, problems }, null, 2)}\n`);
+console.log(`\n${results.length - failed.length}/${results.length} checks passed. Screenshots: artifacts/verify`);
+process.exit(failed.length ? 1 : 0);
