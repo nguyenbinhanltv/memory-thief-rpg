@@ -1,0 +1,32 @@
+import { MathUtils } from "three";
+import type { EnemyAI } from "../combat/EnemyAI";
+import { RECITE } from "../combat/moves";
+
+/** How far the halved boss is burned away while he still stands. */
+const SCAR = 0.12;
+const WRITE_IN = 1.25;
+/** Seconds in which he is back after he has melted away. */
+const RETURN = 0.35;
+
+export const deathTime = (enemy: EnemyAI): number => (enemy.def.kind === "boss" ? 3.4 : 1.6);
+
+/** How much of an enemy is missing, and how strongly he glows. `null`: whole and ordinary. */
+export function dissolve(enemy: EnemyAI): { body: number; glow: number } | null {
+  if (enemy.state === "spawn") {
+    // Eyes and mouth first, then the body around them.
+    const body = MathUtils.clamp(1 - enemy.time / WRITE_IN, 0, 1);
+    return { body, glow: MathUtils.clamp((1 - body) * 5, 0, 1) };
+  }
+  const from = enemy.enraged ? SCAR : 0;
+  const light = enemy.enraged ? 1.45 : 1;
+  // He lets go of his shape to read himself, and is there again before the first letter.
+  if (enemy.state === "fading") return { body: MathUtils.lerp(from, 1, MathUtils.clamp(enemy.time / RECITE.gone, 0, 1)), glow: 1.6 };
+  if (enemy.state === "recite") return { body: MathUtils.lerp(1, from, MathUtils.clamp(enemy.time / RETURN, 0, 1)), glow: 1.6 };
+  if (enemy.state === "dead") {
+    const k = MathUtils.clamp((enemy.time - 0.15) / (deathTime(enemy) - 0.3), 0, 1);
+    // The names inside flare through the cracks before they leave.
+    const flare = enemy.def.kind === "boss" && enemy.time < 0.15 ? 2.2 : light;
+    return { body: from + (1 - from) * k, glow: flare * Math.max(0, 1 - k * 1.4) };
+  }
+  return enemy.enraged ? { body: SCAR, glow: light } : null;
+}

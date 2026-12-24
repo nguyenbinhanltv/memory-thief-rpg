@@ -5,7 +5,7 @@ import type { CameraMode } from "../game/engine/CameraRig";
 import type { Domain } from "../game/types";
 import { DOMAIN_LABEL } from "../game/types";
 
-type DebugCamera = Exclude<CameraMode, "title">;
+type DebugCamera = Exclude<CameraMode, "title" | "ending">;
 
 const CAMERA_LABEL: Record<DebugCamera, string> = {
   follow: "Theo sau",
@@ -19,7 +19,7 @@ const CAMERA_LABEL: Record<DebugCamera, string> = {
 export function PerfOverlay({ game }: { game: Game }) {
   const out = useRef<HTMLPreElement>(null);
   const [scrub, setScrub] = useState<number | null>(null);
-  const [camera, setCamera] = useState<DebugCamera>(game.rig.mode === "title" ? "follow" : game.rig.mode);
+  const [camera, setCamera] = useState<DebugCamera>(game.rig.mode === "title" || game.rig.mode === "ending" ? "follow" : game.rig.mode);
 
   useEffect(
     () =>

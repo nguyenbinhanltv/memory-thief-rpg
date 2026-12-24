@@ -50,6 +50,13 @@ describe("Memory Deck", () => {
     expect(memory.purge("ten-su-phu")).not.toBeNull();
   });
 
+  it("tells what the anchor held, once", () => {
+    const memory = new MemoryEngine();
+    memory.togglePin("ten-su-phu");
+    expect(memory.purge("loi-the")?.kept?.id).toBe("ten-su-phu");
+    expect(memory.purge("nhat-thiem")?.kept).toBeNull();
+  });
+
   it("gives the anchor back when it is removed before use", () => {
     const memory = new MemoryEngine();
     memory.togglePin("ten-su-phu");
@@ -67,7 +74,6 @@ describe("Memory Deck", () => {
   it("puts stolen fragments in the empty slot, then over burned cards, never over living ones", () => {
     const memory = new MemoryEngine();
     expect(memory.steal(STOLEN_CARDS.thich_hon!)?.slot).toBe(4);
-    expect(memory.steal(STOLEN_CARDS.thich_hon!)).toBeNull();
     memory.purge("hoang-hon");
     expect(memory.steal(STOLEN_CARDS.van_danh!)).toMatchObject({ slot: 2, replaced: { id: "hoang-hon" } });
     expect(memory.steal(STOLEN_CARDS.thon_danh!)?.replaced?.origin).toBe("stolen");
@@ -76,12 +82,58 @@ describe("Memory Deck", () => {
   });
 });
 
+describe("Stealing the same move twice", () => {
+  it("makes a faded fragment whole, but a burned one comes back weaker each time, and then never", () => {
+    const memory = new MemoryEngine();
+    memory.steal(STOLEN_CARDS.thich_hon!);
+    memory.purge("nhat-thiem");
+    expect(memory.find("manh-thich-hon")?.decay).toBe("Faded");
+    expect(memory.steal(STOLEN_CARDS.thich_hon!)).toMatchObject({ slot: 4, replaced: null });
+    expect(memory.find("manh-thich-hon")?.decay).toBe("Intact");
+    for (const left of ["Faded", "Fractured"]) {
+      memory.purge("manh-thich-hon");
+      expect(memory.steal(STOLEN_CARDS.thich_hon!)?.slot).toBe(4);
+      expect(memory.find("manh-thich-hon")?.decay).toBe(left);
+    }
+    memory.purge("manh-thich-hon");
+    expect(memory.burns("manh-thich-hon")).toBe(3);
+    expect(memory.steal(STOLEN_CARDS.thich_hon!)).toBeNull();
+    // Another man's memory is another matter.
+    expect(memory.steal(STOLEN_CARDS.van_danh!)).not.toBeNull();
+  });
+
+  it("leaves a burned Bond its place while anything else can go", () => {
+    const memory = new MemoryEngine();
+    memory.steal(STOLEN_CARDS.thich_hon!);
+    memory.purge("ten-su-phu");
+    expect(memory.steal(STOLEN_CARDS.van_danh!)?.replaced?.id).toBe("manh-thich-hon");
+    expect(memory.lostBond()?.id).toBe("ten-su-phu");
+    // With the only fragment anchored there is no other place left.
+    memory.togglePin("manh-van-danh");
+    expect(memory.steal(STOLEN_CARDS.thon_danh!)?.replaced?.id).toBe("ten-su-phu");
+  });
+
+  it("replaces the oldest fragment and leaves an anchored one alone", () => {
+    const memory = new MemoryEngine();
+    memory.steal(STOLEN_CARDS.thich_hon!);
+    memory.purge("nhat-thiem");
+    memory.steal(STOLEN_CARDS.van_danh!);
+    expect(memory.steal(STOLEN_CARDS.thon_danh!)?.replaced?.id).toBe("manh-thich-hon");
+
+    const anchored = new MemoryEngine();
+    anchored.steal(STOLEN_CARDS.thich_hon!);
+    anchored.togglePin("manh-thich-hon");
+    expect(anchored.steal(STOLEN_CARDS.van_danh!)).toBeNull();
+    expect(anchored.find("manh-thich-hon")?.pinned).toBe(true);
+  });
+});
+
 describe("World layers", () => {
   it("is whole at the start and stark ink when every World memory is gone", () => {
     const memory = new MemoryEngine();
-    expect(worldLayers(memory)).toEqual({ saturation: 1, lantern: 1, reflection: 1, ink: 0 });
+    expect(worldLayers(memory)).toEqual({ saturation: 1, lantern: 1, reflection: 1, ink: 0, sky: 0 });
     for (const id of ["hoang-hon", "ho-soi-trang", "den-long"]) memory.purge(id);
-    expect(worldLayers(memory)).toEqual({ saturation: 0, lantern: 0, reflection: 0, ink: 1 });
+    expect(worldLayers(memory)).toEqual({ saturation: 0, lantern: 0, reflection: 0, ink: 1, sky: 1 });
   });
 
   it("ties each layer to its own memory", () => {
@@ -89,6 +141,11 @@ describe("World layers", () => {
     pond.purge("ho-soi-trang");
     expect(worldLayers(pond).reflection).toBe(0);
     expect(worldLayers(pond).lantern).toBeGreaterThan(0.4);
+    expect(worldLayers(pond).sky).toBeLessThan(0.45);
+    const dusk = new MemoryEngine();
+    dusk.purge("hoang-hon");
+    expect(worldLayers(dusk).sky).toBeGreaterThan(0.8);
+    expect(worldLayers(dusk).ink).toBeLessThan(0.55);
     const lamp = new MemoryEngine();
     lamp.purge("den-long");
     expect(worldLayers(lamp).lantern).toBe(0);

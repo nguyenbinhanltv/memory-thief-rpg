@@ -34,6 +34,8 @@ export class Player {
   readonly vel: Vec2 = { x: 0, z: 0 };
   readonly radius = 0.4;
   yaw = Math.PI;
+  /** Facing at the start of the tick, for drawing between two of them. */
+  prevYaw = Math.PI;
   state: PlayerState = "move";
   time = 0;
   /** Index of the next cut in the chain. */
@@ -90,7 +92,9 @@ export class Player {
   }
 
   useSkill(id: SkillId, faceYaw: number | null): boolean {
-    if (!this.canAct && !(this.state === "attack" && this.phase >= 2)) return false;
+    // A move that was just torn out may be thrown straight back.
+    const fromTheft = this.state === "extract" && this.time > 0.18;
+    if (!this.canAct && !fromTheft && !(this.state === "attack" && this.phase >= 2)) return false;
     this.skill = SKILLS[id];
     this.enter("skill");
     if (faceYaw !== null) this.yaw = faceYaw;
@@ -123,6 +127,7 @@ export class Player {
   update(dt: number, intent: MoveIntent, aim: number | null, targetDistance: number): void {
     this.prev.x = this.pos.x;
     this.prev.z = this.pos.z;
+    this.prevYaw = this.yaw;
     this.time += dt;
     this.safe = Math.max(0, this.safe - dt);
     this.dodgeRest = Math.max(0, this.dodgeRest - dt);
@@ -178,7 +183,7 @@ export class Player {
     this.pos.x = this.prev.x = at.x;
     this.pos.z = this.prev.z = at.z;
     this.vel.x = this.vel.z = 0;
-    this.yaw = yaw;
+    this.yaw = this.prevYaw = yaw;
     this.safe = 0;
     this.combo = 0;
     this.buffered = null;

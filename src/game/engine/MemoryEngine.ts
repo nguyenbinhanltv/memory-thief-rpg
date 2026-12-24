@@ -52,6 +52,10 @@ export interface PurgeEvent {
   weakened: MemoryCard[];
   /** Cards of this domain that still hold something. */
   remaining: number;
+  /** Burned by the ronin's own hand, not to survive. */
+  willing: boolean;
+  /** The card the World-Anchor held through this fire. The anchor is gone now. */
+  kept: MemoryCard | null;
 }
 
 export interface MemoryEvents {
@@ -60,6 +64,7 @@ export interface MemoryEvents {
   purge: PurgeEvent;
   steal: { card: MemoryCard; slot: number; replaced: MemoryCard | null };
   pin: { card: MemoryCard; pinned: boolean };
+  reclaim: { card: MemoryCard };
 }
 
 export type CardSeed = Omit<MemoryCard, "decay" | "pinned" | "origin">;
@@ -143,6 +148,9 @@ const initialState = (): MemoryState => ({
   log: [],
 });
 
+/** What is left of a stolen move that was burned 0, 1 or 2 times. After that nothing can be taken back. */
+export const STOLEN_DECAY: readonly Decay[] = ["Intact", "Faded", "Fractured"];
+
 /**
  * The player's Memory Deck: health bar, skill bar and story state in one place.
  * State is immutable, so the UI can compare snapshots by reference.
@@ -224,7 +232,7 @@ export class MemoryEngine {
   }
 
   /** Burn a card: it is voided, and the rest of its domain decays one step (never to Voided). */
-  purge(id: string): PurgeEvent | null {
+  purge(id: string, willing = false): PurgeEvent | null {
     const card = this.find(id);
     if (!card || card.pinned || card.decay === "Voided") return null;
     const previous = card.decay;
@@ -237,9 +245,10 @@ export class MemoryEngine {
     });
     const burned = this.find(id)!;
     const weakened = this.cards().filter((c) => weakenedIds.has(c.id));
-    this.write(log, "purged", burned, `${DECAY_LABEL[previous]} → ${DECAY_LABEL.Voided}`);
+    this.write(log, "purged", burned, `${DECAY_LABEL[previous]} → ${DECAY_LABEL.Voided}${willing ? ", tự tay" : ""}`);
     for (const c of weakened) this.write(log, "decayed", c, `Phai theo “${burned.name}”`);
     // An anchor holds through exactly one purge.
+    const kept = this.cards().find((c) => c.pinned) ?? null;
     for (const c of this.cards()) if (c.pinned) this.write(log, "released", c, "Neo đã giữ được một lần rồi tan");
     this.map((c) => (c.pinned ? { ...c, pinned: false } : c));
     this.set({ log, purgePending: false, purges: this.current.purges + 1 });
@@ -248,6 +257,8 @@ export class MemoryEngine {
       previous,
       weakened,
       remaining: this.cards().filter((c) => c.domain === card.domain && c.decay !== "Voided").length,
+      willing,
+      kept,
     };
     this.events.emit("purge", event);
     return event;
@@ -259,22 +270,71 @@ export class MemoryEngine {
   }
 
   /**
-   * Put a stolen fragment in the deck: an empty active slot, then a burned one, then the oldest
-   * stolen fragment. The ronin's own living memories are never overwritten.
+   * Put a stolen fragment in the deck. The same fragment again makes the card whole, burned or not.
+   * Otherwise it takes an empty active slot, then a burned one, then the oldest stolen fragment.
+   * The ronin's own living memories and anchored cards are never overwritten, and a burned Bond keeps
+   * its place as long as it can: somebody may still remember it.
    */
   steal(seed: CardSeed): { slot: number; replaced: MemoryCard | null } | null {
+    const decay = STOLEN_DECAY[this.burns(seed.id)];
+    if (!decay) return null;
     const active = this.current.active;
-    let slot = active.findIndex((card) => card === null);
+    const again = active.findIndex((card) => card?.id === seed.id);
+    let slot = again;
+    if (slot < 0) slot = active.findIndex((card) => card === null);
+    if (slot < 0) slot = active.findIndex((card) => card?.decay === "Voided" && card.domain !== "Bond");
+    if (slot < 0) slot = this.oldestFragment();
     if (slot < 0) slot = active.findIndex((card) => card?.decay === "Voided");
-    if (slot < 0) slot = active.findIndex((card) => card?.origin === "stolen");
-    if (slot < 0 || this.find(seed.id)) return null;
-    const replaced = active[slot];
-    const card: MemoryCard = { ...seed, decay: "Intact", pinned: false, origin: "stolen" };
+    if (slot < 0) return null;
+    const replaced = again < 0 ? active[slot] : null;
+    const card: MemoryCard = { ...seed, decay, pinned: again >= 0 && active[again]!.pinned, origin: "stolen" };
     const log = [...this.current.log];
-    this.write(log, "stolen", card, replaced ? `Thay cho “${replaced.name}”` : `Vào ô ${slot + 1}`);
+    const note = again >= 0 ? `Đoạt lần nữa: ${DECAY_LABEL[decay]}` : replaced ? `Thay cho “${replaced.name}”` : `Vào ô ${slot + 1}`;
+    this.write(log, "stolen", card, note);
     this.set({ active: active.map((c, i) => (i === slot ? card : c)), log });
     this.events.emit("steal", { card, slot, replaced });
     return { slot, replaced };
+  }
+
+  /** A burned Bond that still lives in someone else's head. His name comes before the oath. */
+  lostBond(): MemoryCard | null {
+    const lost = this.cards().filter((card) => card.domain === "Bond" && card.decay === "Voided");
+    return lost.find((card) => card.bond === "name") ?? lost[0] ?? null;
+  }
+
+  /** Take a burned Bond back from the one who remembers it. It returns cracked, and stolen. */
+  reclaim(id: string): MemoryCard | null {
+    const card = this.find(id);
+    if (card?.domain !== "Bond" || card.decay !== "Voided") return null;
+    const log = [...this.current.log];
+    this.map((c) => (c.id === id ? { ...c, decay: "Fractured", origin: "stolen" } : c));
+    const back = this.find(id)!;
+    this.write(log, "stolen", back, "Lấy lại từ trí nhớ của người ấy");
+    this.set({ log });
+    this.events.emit("reclaim", { card: back });
+    return back;
+  }
+
+  /** How often a card has been burned in this run. The log knows, even when the card lost its slot since. */
+  burns(id: string): number {
+    return this.current.log.filter((entry) => entry.kind === "purged" && entry.cardId === id).length;
+  }
+
+  /** Lay down every stolen move that is still alive. Returns the cards that went. */
+  letGo(): MemoryCard[] {
+    const gone = this.current.active.filter(
+      (card) => card !== null && card.origin === "stolen" && card.domain === "Combat" && card.decay !== "Voided",
+    ) as MemoryCard[];
+    if (!gone.length) return [];
+    const log = [...this.current.log];
+    for (const card of gone) this.write(log, "released", card, "Buông xuống cùng thanh kiếm");
+    this.set({
+      active: this.current.active.map((card) => (card && gone.includes(card) ? null : card)),
+      // Nothing burned, so an anchor on one of them comes back to the hand.
+      anchors: this.current.anchors + gone.filter((card) => card.pinned).length,
+      log,
+    });
+    return gone;
   }
 
   /** Spend the World-Anchor on a card, or take it back before it has been used. */
@@ -328,6 +388,19 @@ export class MemoryEngine {
         : ["Chưa mất gì, cũng chưa lấy gì."]),
       "",
     ].join("\n");
+  }
+
+  /** Slot of the stolen Combat fragment that was taken longest ago, anchored ones excepted. */
+  private oldestFragment(): number {
+    const { active, log } = this.current;
+    let slot = -1;
+    let oldest = Infinity;
+    active.forEach((card, i) => {
+      if (card?.origin !== "stolen" || card.domain !== "Combat" || card.pinned) return;
+      const taken = log.findLast((e) => e.kind === "stolen" && e.cardId === card.id)?.seq ?? 0;
+      if (taken < oldest) [slot, oldest] = [i, taken];
+    });
+    return slot;
   }
 
   private write(log: LogEntry[], kind: LogKind, card: MemoryCard, note: string): void {

@@ -5,6 +5,7 @@ import {
   Color,
   Float32BufferAttribute,
   Group,
+  MathUtils,
   Mesh,
   PlaneGeometry,
   Points,
@@ -15,11 +16,16 @@ import {
 } from "three";
 import type { PerspectiveCamera, Scene } from "three";
 import type { EnemyAI } from "../combat/EnemyAI";
+import type { Projectile } from "../combat/CombatSystem";
+import { angleDelta } from "../combat/moves";
 import type { MoveDef } from "../combat/moves";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
+import type { Assets } from "../world/Assets";
 import type { MemoryCard } from "../engine/MemoryEngine";
 import { DOMAIN_LABEL } from "../types";
 import { createErosionMaterial, erosionShared } from "./inkErosionShader";
+import { inkShared } from "./inkMaterial";
+import { MemoryWindow } from "./MemoryWindow";
 import type { ErosionKind, ErosionMaterial } from "./inkErosionShader";
 
 export const TONES = {
@@ -29,6 +35,8 @@ export const TONES = {
   spirit: { color: "#a9a2ff", edge: "#f0ecff" },
   lamp: { color: "#ffb45e", edge: "#fff1c9" },
   ink: { color: "#1d2126", edge: "#c4452f" },
+  /** A stroke of the ronin's that the boss has had in his mouth. */
+  eaten: { color: "#dfe6fa", edge: "#8a74ff" },
 } as const;
 
 export type Tone = keyof typeof TONES;
@@ -48,6 +56,8 @@ interface Telegraph {
   move: MoveDef;
   effect: Effect;
   glinted: boolean;
+  /** Strength of the lantern memory: how early and how clearly the ground shows the blow. */
+  light: number;
 }
 
 const DROPLETS = 420;
@@ -55,13 +65,13 @@ const DROPLETS = 420;
 const dropletVertex = /* glsl */ `
 attribute vec4 aColor;
 attribute float aSize;
-uniform float uScale;
+uniform float uPixelHeight;
 varying vec4 vColor;
 void main() {
   vColor = aColor;
   vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = aSize * uScale / max(0.6, -mv.z);
+  gl_PointSize = aSize * uPixelHeight * 1.15 / max(0.6, -mv.z);
 }
 `;
 
@@ -127,7 +137,7 @@ function streakGeometry(segments = 28): BufferGeometry {
 /** Pooled, shader-driven effects. Nothing is allocated during a fight. */
 export class Vfx {
   readonly group = new Group();
-  private readonly pools = new Map<ErosionKind, Effect[]>();
+  private readonly pools = new Map<ErosionKind | "print", Effect[]>();
   private readonly telegraphs: Telegraph[] = [];
   private readonly shapes: Record<"arc" | "wide" | "streak" | "disc" | "lane" | "quad" | "card", BufferGeometry>;
   private readonly camera: PerspectiveCamera;
@@ -143,9 +153,14 @@ export class Vfx {
     next: 0,
   };
   private readonly home = new Vector3();
+  /** How far the frame is between the last two ticks. */
+  private alpha = 1;
   private seed = 0;
 
-  constructor(scene: Scene, camera: PerspectiveCamera, registry: DisposalRegistry) {
+  /** The memory in the burning card, when it has one to show. */
+  readonly window: MemoryWindow;
+
+  constructor(scene: Scene, camera: PerspectiveCamera, assets: Assets, registry: DisposalRegistry) {
     this.camera = camera;
     const flat = (g: PlaneGeometry | CircleGeometry) => g.rotateX(Math.PI / 2);
     this.shapes = {
@@ -157,7 +172,7 @@ export class Vfx {
       quad: registry.track(new PlaneGeometry(2, 2)),
       card: registry.track(new PlaneGeometry(0.72, 1.08)),
     };
-    const pool = (kind: ErosionKind, size: number, shape: BufferGeometry, billboard = false) => {
+    const pool = (kind: ErosionKind, size: number, shape: BufferGeometry, billboard = false, name: ErosionKind | "print" = kind) => {
       const list: Effect[] = [];
       for (let i = 0; i < size; i++) {
         const mesh = new Mesh(shape, registry.track(createErosionMaterial(kind)));
@@ -168,7 +183,7 @@ export class Vfx {
         this.group.add(mesh);
         list.push({ mesh, kind, age: 0, life: 1, busy: false, billboard, tick: null });
       }
-      this.pools.set(kind, list);
+      this.pools.set(name, list);
     };
     pool("ribbon", 14, this.shapes.arc);
     pool("ring", 8, this.shapes.disc);
@@ -176,11 +191,14 @@ export class Vfx {
     pool("sector", 5, this.shapes.disc);
     pool("lane", 5, this.shapes.lane);
     pool("vortex", 2, this.shapes.disc);
+    // The same splat, lying down.
+    pool("splat", 26, this.shapes.disc, false, "print");
 
     this.cardCanvas.width = 480;
     this.cardCanvas.height = 720;
     this.cardTexture = registry.track(new CanvasTexture(this.cardCanvas));
     this.cardTexture.colorSpace = SRGBColorSpace;
+    this.window = new MemoryWindow(assets, this.cardTexture, registry);
     const card = new Mesh(
       this.shapes.card,
       registry.track(createErosionMaterial("card", { map: this.cardTexture, aspect: new Vector2(1, 1.5), onTop: true, edge: new Color("#ff5a22") })),
@@ -201,9 +219,10 @@ export class Vfx {
     erosionShared.uScrub.value = value ?? -1;
   }
 
-  slash(at: Vector3, yaw: number, options: { radius: number; pitch?: number; roll?: number; mirror?: boolean; tone?: Tone; life?: number; strength?: number; wide?: boolean }): void {
-    const { radius, pitch = 0, roll = 0, mirror = false, tone = "moon", life = 0.42, strength = 1, wide = false } = options;
+  slash(at: Vector3, yaw: number, options: { radius: number; pitch?: number; roll?: number; mirror?: boolean; tone?: Tone; life?: number; strength?: number; wide?: boolean; dry?: boolean }): void {
+    const { radius, pitch = 0, roll = 0, mirror = false, tone = "moon", life = 0.42, strength = 1, wide = false, dry = false } = options;
     const effect = this.take("ribbon", life, tone, 0.35 + 0.65 * strength);
+    effect.mesh.material.uniforms.uDry.value = dry ? 1 : 0;
     effect.mesh.geometry = wide ? this.shapes.wide : this.shapes.arc;
     effect.mesh.position.copy(at);
     effect.mesh.rotation.set(pitch, yaw, roll);
@@ -211,11 +230,13 @@ export class Vfx {
     effect.mesh.scale.set(mirror ? -radius : radius, radius, radius * (0.72 + 0.28 * strength));
   }
 
-  streak(at: Vector3, yaw: number, length: number, width: number, tone: Tone, life = 0.5, roll = 0): void {
+  /** `pitch` tips it down; `from` starts it part of the way, for a stroke that has already landed. */
+  streak(at: Vector3, yaw: number, length: number, width: number, tone: Tone, life = 0.5, roll = 0, { pitch = 0, from = 0 } = {}): void {
     const effect = this.take("ribbon", life, tone);
+    effect.age = from * life;
     effect.mesh.geometry = this.shapes.streak;
     effect.mesh.position.copy(at);
-    effect.mesh.rotation.set(0, yaw, roll);
+    effect.mesh.rotation.set(pitch, yaw, roll);
     effect.mesh.scale.set(width, 1, length);
   }
 
@@ -232,6 +253,19 @@ export class Vfx {
     effect.mesh.scale.setScalar(size);
   }
 
+  get prints(): number {
+    return this.pools.get("print")!.filter((e) => e.busy).length;
+  }
+
+  /** On paper every step is a wet print that bleeds into the page and dries away. */
+  footprint(at: Vector3, yaw: number): void {
+    const effect = this.take("print", 5.5, "ink", 0.8);
+    effect.mesh.material.uniforms.uFill.value = 1;
+    effect.mesh.position.set(at.x, 0.05, at.z);
+    effect.mesh.rotation.set(0, yaw, 0);
+    effect.mesh.scale.set(0.15, 1, 0.25);
+  }
+
   vortex(at: Vector3, radius: number, tone: Tone, life = 0.95): void {
     const effect = this.take("vortex", life, tone);
     effect.mesh.position.set(at.x, 0.07, at.z);
@@ -239,14 +273,16 @@ export class Vfx {
     effect.mesh.scale.set(radius, 1, radius);
   }
 
-  /** Flying crescent. The caller's position object is followed until it expires. */
-  crescent(pos: { x: number; z: number }, yaw: number, height: number, tone: Tone, life: number): void {
+  /** Flying crescent. The bolt is followed until it expires. */
+  crescent({ pos, prev, yaw, life }: Pick<Projectile, "pos" | "prev" | "yaw" | "life">, height: number, tone: Tone): void {
     const effect = this.take("ribbon", life, tone);
     effect.mesh.geometry = this.shapes.arc;
     effect.mesh.rotation.set(0, yaw, 0.32);
     effect.mesh.scale.set(1.5, 1.5, 1.25);
     effect.tick = (e, t) => {
-      e.mesh.position.set(pos.x - Math.sin(yaw) * 0.6, height, pos.z - Math.cos(yaw) * 0.6);
+      const x = MathUtils.lerp(prev.x, pos.x, this.alpha);
+      const z = MathUtils.lerp(prev.z, pos.z, this.alpha);
+      e.mesh.position.set(x - Math.sin(yaw) * 0.6, height, z - Math.cos(yaw) * 0.6);
       // Hold the stroke fully laid, then let it erode at the end of the flight.
       e.mesh.material.uniforms.uProgress.value = 0.3 + 0.7 * t ** 2.2;
     };
@@ -281,7 +317,7 @@ export class Vfx {
     geometry.getAttribute("aSize").needsUpdate = true;
   }
 
-  telegraph(enemy: EnemyAI, move: MoveDef): void {
+  telegraph(enemy: EnemyAI, move: MoveDef, light: number): void {
     const lane = move.shape.kind === "lane";
     const effect = this.take(lane ? "lane" : "sector", 99, "cinnabar");
     const { uniforms } = effect.mesh.material;
@@ -292,11 +328,12 @@ export class Vfx {
       effect.mesh.scale.set(move.shape.radius, 1, move.shape.radius);
       uniforms.uArc.value = move.shape.kind === "arc" ? (move.shape.angle * Math.PI) / 360 : Math.PI;
     }
-    this.telegraphs.push({ enemy, move, effect, glinted: false });
+    this.telegraphs.push({ enemy, move, effect, glinted: false, light });
   }
 
   /** Calls back once per attack when the parry window is about to open. */
-  update(dt: number, home: Vector3, pixelHeight: number, onGlint: (enemy: EnemyAI, move: MoveDef) => void): void {
+  update(dt: number, alpha: number, home: Vector3, lead: number, onGlint: (enemy: EnemyAI, move: MoveDef) => void): void {
+    this.alpha = alpha;
     this.home.copy(home);
     for (let i = this.telegraphs.length - 1; i >= 0; i--) {
       const t = this.telegraphs[i]!;
@@ -304,11 +341,17 @@ export class Vfx {
       const live = enemy.alive && enemy.move === move && enemy.state === "windup";
       if (live) {
         const forward = move.shape.kind === "circle" ? (move.shape.forward ?? 0) : 0;
-        effect.mesh.position.set(enemy.pos.x + Math.sin(enemy.yaw) * forward, 0.045, enemy.pos.z + Math.cos(enemy.yaw) * forward);
-        effect.mesh.rotation.set(0, enemy.yaw, 0);
+        const yaw = enemy.prevYaw + angleDelta(enemy.prevYaw, enemy.yaw) * alpha;
+        const x = MathUtils.lerp(enemy.prev.x, enemy.pos.x, alpha);
+        const z = MathUtils.lerp(enemy.prev.z, enemy.pos.z, alpha);
+        effect.mesh.position.set(x + Math.sin(yaw) * forward, 0.045, z + Math.cos(yaw) * forward);
+        effect.mesh.rotation.set(0, yaw, 0);
         effect.mesh.material.uniforms.uFill.value = enemy.phase;
+        // Dim lanterns: the mark comes late and faint. On paper only late, or it would be gone.
+        const late = 0.4 * (1 - t.light);
+        effect.mesh.material.uniforms.uOpacity.value = enemy.phase < late ? 0 : Math.min(1, (enemy.phase - late) * 9) * MathUtils.lerp(0.6 + 0.4 * t.light, 1, erosionShared.uInk.value);
         effect.age = 0;
-        if (!t.glinted && (enemy.strikeIn ?? 1) < 0.27) {
+        if (!t.glinted && (enemy.strikeIn ?? 1) < lead) {
           t.glinted = true;
           onGlint(enemy, move);
         }
@@ -320,7 +363,7 @@ export class Vfx {
       }
     }
     for (const pool of this.pools.values()) for (const effect of pool) if (effect.busy) this.advance(effect, dt);
-    this.moveDroplets(dt, pixelHeight);
+    this.moveDroplets(dt);
   }
 
   /** The burning card runs on real time, because the world is nearly stopped around it. */
@@ -328,8 +371,22 @@ export class Vfx {
     if (this.cardEffect.busy) this.advance(this.cardEffect, realDt);
   }
 
-  burnCard(card: MemoryCard, life = 1.5): void {
-    this.paintCard(card);
+  /** How far the card in the lens has burned, 0..1, or null. */
+  get burn(): number | null {
+    return this.cardEffect.busy ? this.cardEffect.age / this.cardEffect.life : null;
+  }
+
+  /** Is there a scene behind the paper right now? */
+  get remembering(): boolean {
+    return this.cardEffect.busy && this.cardEffect.mesh.material.uniforms.uMap.value === this.window.texture;
+  }
+
+  /** `hold` is the share of its life in which the card is only looked at. */
+  burnCard(card: MemoryCard, life = 1.5, hold = 0.16): void {
+    const scene = MemoryWindow.has(card.id);
+    this.paintCard(card, !scene || MemoryWindow.moon(card.id));
+    if (scene) this.window.show(card.id);
+    this.cardEffect.mesh.material.uniforms.uMap.value = scene ? this.window.texture : this.cardTexture;
     const e = this.cardEffect;
     e.age = 0;
     e.life = life;
@@ -337,8 +394,8 @@ export class Vfx {
     e.mesh.visible = true;
     e.mesh.material.uniforms.uSeed.value = this.next() * 40;
     e.tick = (effect, t) => {
-      effect.mesh.material.uniforms.uProgress.value = Math.max(0, (t - 0.16) / 0.84);
-      const settle = Math.min(1, t / 0.12);
+      effect.mesh.material.uniforms.uProgress.value = Math.max(0, (t - hold) / (1 - hold));
+      const settle = Math.min(1, (t * life) / 0.18);
       effect.mesh.scale.setScalar(0.86 + 0.14 * settle);
       effect.mesh.material.uniforms.uOpacity.value = settle;
       effect.mesh.rotation.set(0, Math.sin(t * 5) * 0.05, -0.03 + t * 0.05);
@@ -358,6 +415,8 @@ export class Vfx {
     for (const pool of this.pools.values()) for (const e of pool) this.free(e);
     this.free(this.cardEffect);
     this.drop.life.fill(0);
+    this.drop.next = 0;
+    this.seed = 0;
     this.scrub(null);
   }
 
@@ -378,7 +437,7 @@ export class Vfx {
     effect.tick = null;
   }
 
-  private take(kind: ErosionKind, life: number, tone: Tone, opacity = 1): Effect {
+  private take(kind: ErosionKind | "print", life: number, tone: Tone, opacity = 1): Effect {
     const pool = this.pools.get(kind)!;
     // Reuse the oldest stroke when the pool is spent.
     const effect = pool.find((e) => !e.busy) ?? pool.reduce((a, b) => (a.age / a.life > b.age / b.life ? a : b));
@@ -390,6 +449,8 @@ export class Vfx {
     const { uniforms } = effect.mesh.material;
     uniforms.uProgress.value = 0;
     uniforms.uFill.value = 0;
+    uniforms.uDry.value = 0;
+    uniforms.uBite.value = tone === "eaten" ? 1 : 0;
     uniforms.uSeed.value = this.next() * 60;
     uniforms.uOpacity.value = opacity;
     uniforms.uColor.value.set(TONES[tone].color).multiplyScalar(0.82);
@@ -403,7 +464,7 @@ export class Vfx {
     return this.seed / 2147483647;
   }
 
-  private moveDroplets(dt: number, pixelHeight: number): void {
+  private moveDroplets(dt: number): void {
     const { velocity, life, span, homing } = this.drop;
     const geometry = this.droplets.geometry;
     const position = geometry.getAttribute("position").array as Float32Array;
@@ -432,7 +493,6 @@ export class Vfx {
     if (!alive) return;
     geometry.getAttribute("position").needsUpdate = true;
     geometry.getAttribute("aColor").needsUpdate = true;
-    this.droplets.material.uniforms.uScale!.value = pixelHeight * 1.15;
   }
 
   private createDroplets(registry: DisposalRegistry): Points<BufferGeometry, ShaderMaterial> {
@@ -445,7 +505,7 @@ export class Vfx {
       registry.track(
         new ShaderMaterial({
           name: "ink-droplets",
-          uniforms: { uScale: { value: 600 }, uInk: erosionShared.uInk },
+          uniforms: { uPixelHeight: inkShared.uPixelHeight, uInk: erosionShared.uInk },
           vertexShader: dropletVertex,
           fragmentShader: dropletFragment,
           transparent: true,
@@ -459,7 +519,7 @@ export class Vfx {
     return points;
   }
 
-  private paintCard(card: MemoryCard): void {
+  private paintCard(card: MemoryCard, mark: boolean): void {
     const c = this.cardCanvas.getContext("2d")!;
     const { width: w, height: h } = this.cardCanvas;
     c.fillStyle = "#F0EADF";
@@ -469,7 +529,7 @@ export class Vfx {
     c.strokeRect(24, 24, w - 48, h - 48);
     // A brush circle that never closes, the mark of every memory.
     c.lineCap = "round";
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; mark && i < 90; i++) {
       const t = i / 89;
       const a = -1.2 + t * 5.6;
       c.lineWidth = 4 + 30 * Math.sin(Math.PI * Math.min(1, t * 1.2 + 0.1)) ** 2;

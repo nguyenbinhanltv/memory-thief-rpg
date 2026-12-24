@@ -1,11 +1,14 @@
 import { Emitter } from "../engine/Emitter";
-import type { MemoryEngine, PurgeEvent } from "../engine/MemoryEngine";
-import type { Allegiance, Domain } from "../types";
+import type { MemoryCard, MemoryEngine, PurgeEvent } from "../engine/MemoryEngine";
+import type { Allegiance } from "../types";
 import { DIALOGUE } from "./dialogue";
 import type { Choice, DialogueLine, LineCondition, Trigger } from "./dialogue";
+import type { EndingId } from "./endings";
 
 /** Seconds a Stranger waits before he makes up his mind. */
 export const HOSTILE_DELAY = 9;
+/** The line that turns him Hostile gets its own moment before he steps into the fight. */
+export const TURN_BEAT = 3.2;
 
 export type Stage = "prologue" | "wave" | "boss" | "aftermath" | "ended";
 
@@ -30,6 +33,10 @@ export interface NPCState {
   /** Hostile and in the fight. */
   readonly engaged: boolean;
   readonly defeated: boolean;
+  /** The ronin stole the Mentor's memory of him: no anger left, and no recognition. */
+  readonly hollow: boolean;
+  /** He recognised the ronin and the sword was lowered. He remembers for both of them. */
+  readonly known: boolean;
 }
 
 export interface NPCEvents {
@@ -49,6 +56,8 @@ const START: NPCState = {
   turning: null,
   engaged: false,
   defeated: false,
+  hollow: false,
+  known: false,
 };
 
 /**
@@ -59,19 +68,52 @@ export class NPCSystem {
   readonly events = new Emitter<NPCEvents>();
   private readonly memory: MemoryEngine;
   private current: NPCState = START;
+  /** How the run before this one ended. He does not know why it weighs on him. */
+  last: EndingId | null = null;
   private stage: Stage = "prologue";
   private combatLost = false;
+  /** How many of his own lessons have been burned. */
+  private lessons = 0;
+  /** Times he has been parried in his own duel. */
+  private echoes = 0;
+  /** Memories the ronin burned by his own hand. */
+  private willing = 0;
   private lastPurge: PurgeEvent | null = null;
+  private lastPin: MemoryCard | null = null;
+  /** Cards he has already seen under the anchor. He says it once. */
+  private readonly noticed = new Set<string>();
+  /** Lines marked `once` that have been said. */
+  private readonly said = new Set<string>();
+  /** The ronin admitted that he did not remember, and was told. */
+  told = false;
+  /** Somebody has just died with his name on his lips. What the master has to say about anything else can wait. */
+  hushed = false;
+  private held: Trigger | null = null;
   private talking: DialogueLine | null = null;
+  private drawIn: number | null = null;
   private readonly unsubscribe: () => void;
 
   constructor(memory: MemoryEngine) {
     this.memory = memory;
-    this.unsubscribe = memory.events.on("purge", (event) => this.onPurge(event));
+    const stops = [
+      memory.events.on("purge", (event) => this.onPurge(event)),
+      memory.events.on("pin", ({ card, pinned }) => {
+        if (!pinned || this.noticed.has(card.id) || this.talking) return;
+        this.noticed.add(card.id);
+        this.lastPin = card;
+        this.bark("pin");
+      }),
+    ];
+    this.unsubscribe = () => stops.forEach((stop) => stop());
   }
 
   get state(): NPCState {
     return this.current;
+  }
+
+  /** Three parries were enough for him to know whose guard it was. */
+  get recognised(): boolean {
+    return this.echoes >= 3;
   }
 
   get inConversation(): boolean {
@@ -87,21 +129,32 @@ export class NPCSystem {
     return "Người cầm đèn";
   }
 
+  private get thefts(): number {
+    return this.memory.state.log.filter((entry) => entry.kind === "stolen").length;
+  }
+
   get worldLost(): number {
     return (["twilight", "reflection", "lantern"] as const).filter((l) => this.memory.layerStrength(l) === 0).length;
   }
 
   setStage(stage: Stage): void {
     this.stage = stage;
-    this.maybeEngage();
+    // His line over the dead gets its own beat, whatever he was about to do.
+    if (stage === "aftermath" && this.drawIn !== null) this.drawIn = TURN_BEAT;
+    else this.maybeEngage();
+    const { turning } = this.current;
+    if (stage === "aftermath" && turning !== null) this.current = { ...this.current, turning: Math.max(turning, TURN_BEAT) };
   }
 
   /** Simulation time only: a paused game never turns the Mentor. */
   update(dt: number): void {
+    // Nobody changes sides in the middle of a sentence.
+    if (this.talking) return;
     const { turning } = this.current;
-    if (turning === null) return;
-    if (turning - dt > 0) this.current = { ...this.current, turning: turning - dt };
-    else this.setAllegiance("Hostile");
+    if (turning !== null) {
+      if (turning - dt > 0) this.current = { ...this.current, turning: turning - dt };
+      else this.setAllegiance("Hostile");
+    } else if (this.drawIn !== null && (this.drawIn -= dt) <= 0) this.maybeEngage();
   }
 
   talk(): boolean {
@@ -128,6 +181,11 @@ export class NPCSystem {
 
   /** Say the best matching line for a story beat, if there is one. */
   bark(trigger: Trigger): boolean {
+    if (this.current.defeated && trigger !== "defeated") return false;
+    if (this.hushed) {
+      if (trigger === "purge" || trigger === "turnStranger" || trigger === "turnHostile" || trigger === "defeated") this.held = trigger;
+      return false;
+    }
     const line = this.pick(trigger);
     if (!line) return false;
     this.talking = null;
@@ -135,17 +193,51 @@ export class NPCSystem {
     return true;
   }
 
+  /** The silence is over. What happened in the meantime comes first, then a word for the dead. */
+  breakSilence(): void {
+    this.hushed = false;
+    const { held } = this;
+    this.held = null;
+    this.bark(held ?? "bossDown");
+  }
+
+  /** The ronin parried him with a guard he once taught. */
+  echo(): void {
+    this.echoes += 1;
+    this.bark("echo");
+  }
+
   defeat(): void {
     this.patch({ defeated: true, engaged: false });
     this.bark("defeated");
   }
 
+  /** His memory of the ronin is gone: he stops fighting because he no longer knows whom. */
+  hollowOut(): void {
+    const from = this.current.allegiance;
+    this.drawIn = null;
+    this.patch({ allegiance: "Stranger", hints: false, buff: null, turning: null, engaged: false, hollow: true });
+    this.events.emit("allegiance", { from, to: "Stranger" });
+    this.bark("hollow");
+  }
+
+  /** The sword is down and he knows who held it. Nothing the ronin forgets can turn him again. */
+  recognise(): void {
+    const from = this.current.allegiance;
+    this.drawIn = null;
+    this.patch({ allegiance: "Ally", hints: false, buff: null, turning: null, engaged: false, known: true });
+    this.events.emit("allegiance", { from, to: "Ally" });
+    this.bark("known");
+  }
+
   /** What burning a card would do to the Mentor. Shown before the player confirms. */
-  preview(domain: Domain): string[] {
+  preview({ domain, origin }: Pick<MemoryCard, "domain" | "origin">): string[] {
     const { allegiance, hints, buff } = this.current;
     if (this.current.defeated) return ["Người ấy không còn ở đây để nhớ hay quên."];
+    if (this.current.hollow) return ["Người không còn nhớ ngươi để mà giận."];
+    if (this.current.known && domain === "Bond") return ["Người nhớ thay ngươi rồi."];
     if (domain === "Bond") {
-      if (allegiance === "Hostile") return ["Người đã rút đèn. Không còn gì để mất thêm."];
+      if (allegiance === "Hostile") return ["Người ấy đã chĩa đèn vào ngươi. Không còn gì để mất thêm."];
       if (allegiance === "Stranger") return ["Người lạ → Thù địch ngay lập tức."];
       return [
         "Đồng minh → Người lạ, rồi thành Thù địch.",
@@ -153,7 +245,9 @@ export class NPCSystem {
         ...(hints ? ["Mất lời nhắc đỡ đòn."] : []),
       ];
     }
-    if (allegiance !== "Ally") return ["Người ấy không quan tâm."];
+    if (allegiance === "Hostile") return ["Người ấy đứng nhìn ngươi cháy."];
+    if (allegiance === "Stranger") return ["Người ấy lùi lại một bước."];
+    if (domain === "Combat" && origin === "stolen") return ["Sư phụ không trách. Đòn ấy không phải người dạy."];
     if (domain === "Combat") return hints ? ["Sư phụ thất vọng: mất lời nhắc đỡ đòn."] : ["Sư phụ thở dài, không nhắc nữa."];
     return ["Sư phụ nói ít đi, giọng tối hơn."];
   }
@@ -162,7 +256,17 @@ export class NPCSystem {
     this.current = START;
     this.stage = "prologue";
     this.combatLost = false;
+    this.lessons = 0;
+    this.echoes = 0;
+    this.willing = 0;
     this.lastPurge = null;
+    this.lastPin = null;
+    this.noticed.clear();
+    this.said.clear();
+    this.told = false;
+    this.hushed = false;
+    this.held = null;
+    this.drawIn = null;
     this.talking = null;
     this.events.emit("change", this.current);
   }
@@ -174,15 +278,21 @@ export class NPCSystem {
 
   private onPurge(event: PurgeEvent): void {
     this.lastPurge = event;
-    const { domain } = event.card;
+    // Throwing away what was never his is no fault in his eyes.
+    if (event.willing && event.card.origin === "own") this.willing += 1;
+    const { domain, origin } = event.card;
     if (this.current.defeated) return;
-    if (domain === "Combat") {
+    // A stolen move was never his lesson: burning it costs neither his hints nor his patience.
+    if (domain === "Combat" && origin === "own") {
+      this.lessons += 1;
       this.combatLost = true;
       this.patch({ hints: false });
     }
-    if (domain === "Bond") {
+    if (this.current.hollow) return;
+    if (domain === "Bond" && !this.current.known) {
       if (this.current.allegiance === "Ally") this.setAllegiance("Stranger");
       else if (this.current.allegiance === "Stranger") this.setAllegiance("Hostile");
+      else this.bark("purge");
       return;
     }
     this.bark("purge");
@@ -199,11 +309,12 @@ export class NPCSystem {
     });
     this.events.emit("allegiance", { from, to });
     this.bark(to === "Stranger" ? "turnStranger" : "turnHostile");
-    this.maybeEngage();
+    if (to === "Hostile") this.drawIn = TURN_BEAT;
   }
 
   /** A hostile Mentor joins the boss fight, or steps in once the boss is gone. */
   private maybeEngage(): void {
+    this.drawIn = null;
     const { allegiance, engaged, defeated } = this.current;
     if (allegiance !== "Hostile" || engaged || defeated) return;
     if (this.stage !== "boss" && this.stage !== "aftermath") return;
@@ -213,6 +324,8 @@ export class NPCSystem {
   }
 
   private speak(line: DialogueLine, mode: SpokenLine["mode"]): void {
+    if (line.once) this.said.add(line.id);
+    if (line.id.startsWith("told-")) this.told = true;
     this.events.emit("line", {
       id: line.id,
       speaker: this.speaker,
@@ -226,22 +339,36 @@ export class NPCSystem {
   private pick(trigger: Trigger): DialogueLine | null {
     let best: DialogueLine | null = null;
     for (const line of DIALOGUE) {
-      if (line.trigger !== trigger || !this.matches(line.when)) continue;
+      if (line.trigger !== trigger || this.said.has(line.id) || !this.matches(line.when, trigger === "pin" ? this.lastPin : this.lastPurge?.card)) continue;
       if (!best || (line.priority ?? 0) > (best.priority ?? 0)) best = line;
     }
     return best;
   }
 
-  private matches(when: LineCondition | undefined): boolean {
-    if (!when) return true;
+  /** `card` is what the line is about: the one that burned, or the one that was anchored. */
+  private matches(when: LineCondition | undefined, card: MemoryCard | null | undefined): boolean {
+    if (!when) return !this.current.hollow;
     const lost = this.worldLost;
     const sides = when.allegiance === undefined ? null : ([] as Allegiance[]).concat(when.allegiance);
     return (
       (!sides || sides.includes(this.current.allegiance)) &&
       (when.burned === undefined || this.lastPurge?.card.domain === when.burned) &&
+      (when.origin === undefined || card?.origin === when.origin) &&
+      (when.pinned === undefined || card?.domain === when.pinned) &&
+      (when.pinnedCard === undefined || card?.id === when.pinnedCard) &&
+      (when.echoes === undefined || (this.echoes >= when.echoes[0] && this.echoes <= when.echoes[1])) &&
+      (when.thefts === undefined || (this.thefts >= when.thefts[0] && this.thefts <= when.thefts[1])) &&
+      (when.pond === undefined || this.memory.layerStrength("reflection") > 0 === when.pond) &&
+      (when.willing === undefined ||
+        (this.lastPurge?.willing === true && this.willing >= when.willing[0] && this.willing <= when.willing[1])) &&
+      (when.lessons === undefined || (this.lessons >= when.lessons[0] && this.lessons <= when.lessons[1])) &&
       (when.burnedCard === undefined || this.lastPurge?.card.id === when.burnedCard) &&
       (when.worldLost === undefined || (lost >= when.worldLost[0] && lost <= when.worldLost[1])) &&
       (when.combatLost === undefined || this.combatLost === when.combatLost) &&
+      (when.hollow ?? false) === this.current.hollow &&
+      (when.known === undefined || when.known === this.current.known) &&
+      (when.last === undefined || when.last === this.last) &&
+      (when.name === undefined || when.name === this.memory.bondStrength("name") > 0) &&
       (when.bossDown === undefined || (this.stage === "aftermath") === when.bossDown)
     );
   }

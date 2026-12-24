@@ -1,41 +1,71 @@
 import { BLADES, SKILLS } from "../combat/moves";
 import type { MemoryCard, MemoryEngine } from "../engine/MemoryEngine";
-import type { WorldLayer } from "../types";
+import type { Decay, WorldLayer } from "../types";
 import type { NPCSystem } from "./NPCSystem";
 
 export interface BurnPreview {
   card: MemoryCard;
+  /** Where it goes instead, when somebody else has a claim on it. */
+  fate: string[];
   /** What leaves the scene: skill, blade, light, colour. */
   body: string[];
   /** What the Mentor will do. */
   mentor: string[];
   /** Cards that decay one step with it. */
-  weakened: string[];
+  weakened: { id: string; name: string; to: Decay }[];
 }
 
-const LAYER_LOSS: Record<WorldLayer, string> = {
-  twilight: "Bầu trời mất màu, cảnh vật ngả về mực và giấy.",
-  reflection: "Mặt hồ thôi phản chiếu.",
-  lantern: "Đèn đá quanh sân tắt.",
+/** Where a card is in the fight, when that changes its price. */
+export interface BurnFate {
+  /** The living enemy a stolen card goes back to. */
+  owner?: string | null;
+  /** The enemy that has swallowed it. */
+  inside?: string | null;
+}
+
+const LAYER_LOSS: Record<WorldLayer, string[]> = {
+  twilight: ["Bầu trời mất màu, cảnh vật ngả về mực và giấy."],
+  reflection: ["Mặt hồ thôi phản chiếu.", "Tâm không còn tự lành sau mỗi vết thương."],
+  lantern: ["Đèn đá quanh sân tắt, hoa đăng trên hồ tắt theo từng ngọn.", "Vệt báo đòn dưới đất hiện muộn và mờ."],
 };
 
-/** The exact price of burning one card, computed from the same rules that will apply it. */
-export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSystem): BurnPreview {
+/** What a second, third or fourth theft of the same move would still bring. This burn is counted. */
+const AGAIN = ["", "Đoạt lại lần nữa cũng chỉ còn mảnh phai.", "Đoạt lại lần nữa cũng chỉ còn mảnh vỡ.", "Đốt lần này là hết: không đoạt lại được nữa."];
+
+/**
+ * The exact price of burning one card, computed from the same rules that will apply it.
+ */
+export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSystem, fate: BurnFate = {}): BurnPreview {
   const body: string[] = [];
   if (card.skill) {
     const slot = memory.state.active.findIndex((c) => c?.id === card.id);
     const skill = SKILLS[card.skill];
     body.push(`Mất kỹ năng ${skill.name}${slot >= 0 ? ` (phím ${slot + 1})` : ""}: ${skill.vfx}.`);
   }
-  if (card.blade) body.push(`${BLADES[card.blade].name} tan khỏi tay.`);
+  const again = AGAIN[Math.min(3, memory.burns(card.id) + 1)]!;
+  if (fate.owner) body.push(`${fate.owner} lấy lại đòn này.`, again);
+  if (fate.inside) body.push(`Nó cháy trong bụng ${fate.inside}.`);
+  const twin = memory.state.active.some((c) => c && c.id !== card.id && c.blade === card.blade && c.decay !== "Voided");
+  if (card.blade && !twin) body.push(`${BLADES[card.blade].name} tan khỏi tay.`);
   if (card.domain === "Combat") body.push("Vệt chém thường mỏng và nhạt đi.");
-  if (card.layer) body.push(LAYER_LOSS[card.layer]);
+  if (card.bond === "oath" && npc.state.allegiance === "Ally" && memory.bondStrength("name") > 0) {
+    body.push("Gọi Tên Người không còn được đáp lời.");
+  }
+  if (card.layer) body.push(...LAYER_LOSS[card.layer]);
   if (card.bond === "oath") body.push("Áo choàng tông môn cháy thành tro.");
   if (card.bond === "name") body.push("Khung thoại không còn hiện tên người.");
+  // An anchor melts in the next fire, whatever burns in it.
+  const anchored = memory.cards().find((c) => c.pinned && c.id !== card.id);
+  if (anchored) body.push(`Neo trên “${anchored.name}” tan theo.`);
   return {
     card,
+    fate: [
+      ...(fate.owner ? [`${fate.owner} lấy lại đòn này.`, again] : []),
+      ...(card.skill === "goi_ten" && npc.state.allegiance !== "Ally" ? ["Gọi cũng không ai thưa."] : []),
+      ...(fate.inside ? [`Không ra đòn: nó cháy trong bụng ${fate.inside}.`] : []),
+    ],
     body,
-    mentor: npc.preview(card.domain),
-    weakened: memory.weakenedBy(card.id).map((c) => c.name),
+    mentor: npc.preview(card),
+    weakened: memory.weakenedBy(card.id).map(({ id, name, decay }) => ({ id, name, to: decay === "Intact" ? "Faded" : "Fractured" })),
   };
 }

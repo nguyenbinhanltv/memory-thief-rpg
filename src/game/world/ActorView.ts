@@ -1,17 +1,20 @@
 import { Color, MathUtils, PointLight, Vector3 } from "three";
-import type { Object3D } from "three";
-import { HELD, MOVE_CLIPS, PLAYER_CLIPS, SKILL_CLIPS } from "../anim/clips";
+import type { Mesh, Object3D } from "three";
+import { HELD, MENTOR_STANCE, MOVE_CLIPS, PLAYER_CLIPS, SKILL_CLIPS } from "../anim/clips";
 import type { BaseId, Clip, Pose } from "../anim/clips";
 import { Cloth } from "../anim/Cloth";
 import { Puppet } from "../anim/Puppet";
 import type { EnemyAI } from "../combat/EnemyAI";
+import { angleDelta } from "../combat/moves";
 import type { EnemyKind } from "../combat/moves";
 import type { Player } from "../combat/Player";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
-import type { InkMaterials } from "../vfx/inkMaterial";
+import type { InkMaterial, InkMaterials } from "../vfx/inkMaterial";
 import type { Allegiance, BladeId, Vec2 } from "../types";
 import { createDress, dress } from "./Assets";
 import type { AssetName, Assets, Dress } from "./Assets";
+import { deathTime, dissolve } from "./dissolve";
+import { holds } from "./LastPicture";
 
 const SPECIES: Record<EnemyKind | "ronin", { asset: AssetName; base: BaseId; glow: [string, number]; blade: BladeId | null }> = {
   ronin: { asset: "ronin", base: "ronin", glow: ["#ffffff", 1], blade: null },
@@ -28,8 +31,15 @@ class Actor {
   protected readonly registry: DisposalRegistry;
   private readonly glowColor: Color;
   private flash = 0;
+  private flashRate = 7;
+  private readonly chest: Object3D;
+  private readonly chestY: number;
+  /** Every surface the hole goes through. */
+  protected readonly torn: InkMaterial[];
+  private readonly sleeves: InkMaterial[];
+  private tornNow = 0;
 
-  constructor(kind: EnemyKind | "ronin", assets: Assets, materials: InkMaterials, registry: DisposalRegistry) {
+  constructor(kind: EnemyKind | "ronin", assets: Assets, materials: InkMaterials, registry: DisposalRegistry, phase = 0) {
     const { asset, base, glow, blade } = SPECIES[kind];
     this.registry = registry;
     this.root = assets.clone(asset);
@@ -37,7 +47,20 @@ class Actor {
     this.glowColor = this.dress.glow.color.clone();
     if (blade) this.socket("weapon_grip").add(assets.clone("blades", `blade_${blade}`));
     dress(this.root, this.dress);
-    this.puppet = new Puppet(this.root, base);
+    // The hole goes through the trunk only.
+    const { ink, steel } = this.dress;
+    this.sleeves = [materials.surface("ink", ink.ink), materials.surface("steel", steel.ink)];
+    for (const arm of ["arm_upper_L", "arm_upper_R"]) {
+      this.root.getObjectByName(arm)?.traverse((node) => {
+        const mesh = node as Mesh;
+        if (mesh.material === ink) mesh.material = this.sleeves[0]!;
+        else if (mesh.material === steel) mesh.material = this.sleeves[1]!;
+      });
+    }
+    this.puppet = new Puppet(this.root, base, phase);
+    this.chest = this.socket("torso");
+    this.chestY = kind === "boss" ? 0.52 : 0.27;
+    this.torn = [this.dress.ink, this.dress.steel];
   }
 
   socket(name: string): Object3D {
@@ -51,14 +74,17 @@ class Actor {
     return this.socket(name).getWorldPosition(out);
   }
 
-  hitFlash(color: string, amount = 1): void {
+  /** `rate` is how fast it dies: a parry lingers through the hit-stop. */
+  hitFlash(color: string, amount = 1, rate = 7): void {
     this.flash = amount;
+    this.flashRate = rate;
     for (const m of [this.dress.ink, this.dress.steel]) m.ink.uFlashColor.value.set(color).multiplyScalar(1.6);
   }
 
-  setErode(value: number): void {
+  /** `glow` defaults to dying before the body does. */
+  setErode(value: number, glow = Math.max(0, 1 - value * 1.4)): void {
     for (const m of [this.dress.ink, this.dress.steel]) m.ink.uErode.value = value;
-    this.dress.glow.color.copy(this.glowColor).multiplyScalar(Math.max(0, 1 - value * 1.4));
+    this.dress.glow.color.copy(this.glowColor).multiplyScalar(glow);
   }
 
   setGlow(color: string, power: number): void {
@@ -66,20 +92,45 @@ class Actor {
     this.glowColor.copy(this.dress.glow.color);
   }
 
-  protected place(prev: Vec2, pos: Vec2, yaw: number, alpha: number): void {
+  /** Open or close the hole in the chest. Call it after the pose of this frame is set. */
+  protected tear(radius: number, realDt: number): void {
+    const next = this.tornNow + (radius - this.tornNow) * (1 - Math.exp(-realDt * 5));
+    this.tornNow = Math.abs(next - radius) < 0.002 ? radius : next;
+    if (this.tornNow > 0) this.chest.updateWorldMatrix(true, false);
+    for (const { ink } of this.torn) {
+      ink.uTorn.value = this.tornNow;
+      if (!this.tornNow) continue;
+      this.chest.localToWorld(ink.uTornAt.value.set(0, this.chestY, 0));
+      ink.uTornDir.value.set(0, 0, 1).transformDirection(this.chest.matrixWorld);
+    }
+  }
+
+  get footfall(): Vector3 | null {
+    return this.puppet.footfall;
+  }
+
+  get footYaw(): number {
+    return this.puppet.footYaw;
+  }
+
+  protected place(prev: Vec2, pos: Vec2, prevYaw: number, yaw: number, alpha: number): void {
     this.root.position.set(MathUtils.lerp(prev.x, pos.x, alpha), 0, MathUtils.lerp(prev.z, pos.z, alpha));
-    this.root.rotation.y = yaw;
+    this.root.rotation.y = prevYaw + angleDelta(prevYaw, yaw) * alpha;
   }
 
   /** Real time: the flash must fade during hit-stop. */
   protected fade(realDt: number): void {
-    this.flash = Math.max(0, this.flash - realDt * 7);
-    for (const m of [this.dress.ink, this.dress.steel]) m.ink.uFlash.value = this.flash * 0.5;
+    this.flash = Math.max(0, this.flash - realDt * this.flashRate);
+    for (const m of [this.dress.ink, this.dress.steel]) m.ink.uFlash.value = this.flash * 0.95;
   }
 
   dispose(): void {
     this.root.removeFromParent();
-    for (const m of [this.dress.ink, this.dress.steel, this.dress.glow]) this.registry.release(m);
+    for (const m of [this.dress.ink, this.dress.steel, ...this.sleeves]) {
+      if (m.shadow) this.registry.release(m.shadow);
+      this.registry.release(m);
+    }
+    this.registry.release(this.dress.glow);
   }
 }
 
@@ -92,6 +143,8 @@ export class RoninView extends Actor {
   private cloakGone = 0;
   private cloakTarget = 0;
   private readonly blades = new Map<BladeId, Object3D>();
+  private readonly scarf: InkMaterial;
+  private gone = 0;
 
   constructor(scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry) {
     super("ronin", assets, materials, registry);
@@ -103,22 +156,24 @@ export class RoninView extends Actor {
       grip.add(blade);
       this.blades.set(id, blade);
     }
-    const scarf = materials.surface("ink");
+    const scarf = materials.surface("cloth");
+    this.scarf = scarf;
     const socket = this.socket("scarf_socket");
     for (const side of [-1, 1]) {
       this.cloths.push(
         new Cloth(socket, scarf, {
           columns: 2, rows: 10, width: 0.085, widthEnd: 0.15, length: side > 0 ? 0.98 : 0.74, color: "#b23c2d", colorEnd: "#5f1d18",
-          drape: new Vector3(side * 0.16, -0.55, -0.5), wind: 3.4,
+          drape: new Vector3(side * 0.16, -0.55, -0.5), wind: 3.4, layer: 0.075,
         }, registry),
       );
     }
-    this.cloakMaterial = materials.surface("ink");
+    this.cloakMaterial = materials.surface("cloth");
     this.cloak = new Cloth(this.socket("cape_socket"), this.cloakMaterial, {
       columns: 7, rows: 9, width: 0.44, widthEnd: 0.82, length: 0.98, color: "#a3a9bd", colorEnd: "#3b4157",
       drape: new Vector3(0, -0.94, -0.26), wind: 1.1,
     }, registry);
     this.cloths.push(this.cloak);
+    this.torn.push(this.cloakMaterial);
     scene.add(this.root, ...this.cloths.map((c) => c.mesh));
   }
 
@@ -128,21 +183,39 @@ export class RoninView extends Actor {
     if (immediate) this.cloakGone = this.cloakTarget;
   }
 
+  /** The last page of Vô Ngã: nobody is left to stand there. 0 = whole, 1 = nothing. */
+  leave(gone: number): void {
+    if (gone === this.gone) return;
+    this.gone = gone;
+    this.setErode(gone);
+    this.scarf.ink.uErode.value = gone;
+    this.root.visible = gone < 1;
+    for (const cloth of this.cloths) cloth.mesh.visible = gone < 1;
+  }
+
   snap(player: Player): void {
-    this.place(player.pos, player.pos, player.yaw, 1);
+    this.leave(0);
+    this.hitFlash("#ffffff", 0);
+    this.place(player.pos, player.pos, player.yaw, player.yaw, 1);
     this.puppet.settle(this.pose(player));
     for (const cloth of this.cloths) cloth.reset();
   }
 
-  update(player: Player, simDt: number, realDt: number, alpha: number): void {
-    this.place(player.prev, player.pos, player.yaw, alpha);
+  /** `held` memories of his are in somebody else's belly. */
+  update(player: Player, simDt: number, realDt: number, alpha: number, held: number): void {
+    this.place(player.prev, player.pos, player.prevYaw, player.yaw, alpha);
     this.puppet.update(simDt, this.pose(player));
-    for (const [id, blade] of this.blades) blade.visible = id === player.blade.id;
+    for (const [id, blade] of this.blades) blade.visible = id === player.blade.id && holds(this.gone);
     this.root.updateMatrixWorld(true);
-    for (const cloth of this.cloths) cloth.update(simDt, this.root.position, player.yaw);
+    for (const cloth of this.cloths) {
+      // A cloak that is not there needs no solver, and must not come back mid-swing.
+      if (cloth === this.cloak && this.cloakGone >= 0.99) cloth.reset();
+      else cloth.update(simDt, this.root.position, this.root.rotation.y);
+    }
+    this.tear(held ? 0.055 + 0.035 * held : 0, realDt);
     this.cloakGone += (this.cloakTarget - this.cloakGone) * (1 - Math.exp(-realDt * 1.8));
     this.cloakMaterial.ink.uErode.value = this.cloakGone;
-    this.cloak.mesh.visible = this.cloakGone < 0.97;
+    this.cloak.mesh.visible = this.cloakGone < 0.99 && this.gone < 1;
     this.fade(realDt);
   }
 
@@ -171,28 +244,30 @@ export class EnemyView extends Actor {
   readonly enemy: EnemyAI;
   private readonly halo: Object3D | undefined;
 
-  constructor(enemy: EnemyAI, scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry) {
-    super(enemy.def.kind, assets, materials, registry);
+  constructor(enemy: EnemyAI, scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry, phase: number) {
+    super(enemy.def.kind, assets, materials, registry, phase);
     this.enemy = enemy;
     this.halo = this.root.getObjectByName("halo") ?? undefined;
     scene.add(this.root);
     this.setErode(1);
-    this.place(enemy.pos, enemy.pos, enemy.yaw, 1);
+    this.place(enemy.pos, enemy.pos, enemy.yaw, enemy.yaw, 1);
     this.puppet.settle(this.pose());
   }
 
   get deathTime(): number {
-    return this.enemy.def.kind === "boss" ? 3.4 : 1.6;
+    return deathTime(this.enemy);
   }
 
   update(simDt: number, realDt: number, alpha: number): void {
     const { enemy } = this;
-    this.place(enemy.prev, enemy.pos, enemy.yaw, alpha);
+    this.place(enemy.prev, enemy.pos, enemy.prevYaw, enemy.yaw, alpha);
     this.puppet.update(simDt, this.pose());
-    if (this.halo) this.halo.rotation.z += simDt * (enemy.attacking ? 1.5 : 0.35);
-    // Written in on arrival, erased on death.
-    if (enemy.state === "spawn") this.setErode(MathUtils.clamp(1 - enemy.time / 1.25, 0, 1));
-    else if (enemy.state === "dead") this.setErode(MathUtils.clamp((enemy.time - 0.15) / (this.deathTime - 0.3), 0, 1));
+    const robbed = enemy.stolen.size;
+    this.tear(!robbed ? 0 : enemy.def.kind === "boss" ? 0.09 + 0.06 * robbed : 0.105, realDt);
+    if (this.halo) this.halo.rotation.z += simDt * (enemy.state === "spawn" || enemy.state === "fading" || enemy.state === "recite" ? 3.4 : enemy.attacking ? 1.5 : 0.35);
+    // Written in on arrival, scarred at half, erased on death.
+    const gone = dissolve(enemy);
+    if (gone) this.setErode(gone.body, gone.glow);
     else if (this.dress.ink.ink.uErode.value > 0) this.setErode(0);
     this.fade(realDt);
   }
@@ -202,6 +277,7 @@ export class EnemyView extends Actor {
     let held: Pose | null = null;
     if (enemy.state === "stagger") held = HELD.stagger;
     else if (enemy.state === "hurt") held = HELD.hurt;
+    else if (enemy.state === "recite") held = HELD.read;
     else if (enemy.state === "dead") held = enemy.def.kind === "boss" ? HELD.stagger : HELD.kneel;
     // Circling enemies move sideways, closing ones forward.
     return {
@@ -223,25 +299,48 @@ const LAMP: Record<Allegiance, { color: string; power: number; light: number }> 
 
 /** The Mentor while he is not fighting. His lantern shows whose side he is on. */
 export class MentorView extends Actor {
-  readonly lamp = new PointLight("#ffb45e", 9, 7, 1.7);
+  /**
+   * His light. It lives in the scene, not on a body, because he changes bodies when he fights and
+   * hiding a light would also force every lit material to recompile.
+   */
+  readonly lamp = new PointLight("#ffb45e", 0, 7, 1.7);
+  private reach = 0;
+  private flicker = 0;
   private yaw = 0;
   private speed = 0;
+  private stance: Pose = MENTOR_STANCE.Ally;
+  /** What he knew of the ronin was taken out of him. */
+  private robbed = false;
 
   constructor(scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry) {
     super("mentor", assets, materials, registry);
-    this.socket("lantern_socket").add(this.lamp);
-    scene.add(this.root);
+    scene.add(this.root, this.lamp);
   }
 
-  setAllegiance(allegiance: Allegiance): void {
+  setAllegiance(allegiance: Allegiance, hollow = false): void {
+    this.stance = MENTOR_STANCE[hollow ? "hollow" : allegiance];
+    this.robbed = hollow;
     const { color, power, light } = LAMP[allegiance];
     this.setGlow(color, power);
     this.lamp.color.set(color);
-    this.lamp.intensity = light;
+    this.reach = light;
+  }
+
+  /** The lamp follows whoever holds the staff now; `null` when he has fallen. `boost` announces a flare. */
+  carry(holder: Actor | Vector3 | null, realDt: number, boost = 0): void {
+    if (holder instanceof Vector3) {
+      // The staff lies on the stone, and nobody has put the light out.
+      this.lamp.position.copy(holder);
+      this.lamp.color.set(LAMP.Ally.color);
+      this.reach = 2.4;
+    } else if (holder) holder.world("lantern_socket", this.lamp.position);
+    this.flicker += realDt;
+    const want = holder ? this.reach * (0.92 + 0.08 * Math.sin(this.flicker * 8.3)) * (1 + boost) : 0;
+    this.lamp.intensity += (want - this.lamp.intensity) * (1 - Math.exp(-realDt * 6));
   }
 
   /** `at` is moved toward `goal` here: a walk with no gameplay meaning. */
-  update(at: Vec2, goal: Vec2, look: Vec2, simDt: number, realDt: number): void {
+  update(at: Vec2, goal: Vec2, look: Vec2, simDt: number, realDt: number, talking: boolean): void {
     const dx = goal.x - at.x;
     const dz = goal.z - at.z;
     const distance = Math.hypot(dx, dz);
@@ -253,14 +352,24 @@ export class MentorView extends Actor {
     const want = this.speed > 0.4 ? Math.atan2(dx, dz) : Math.atan2(look.x - at.x, look.z - at.z);
     const d = Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw));
     this.yaw += d * (1 - Math.exp(-simDt * 4));
-    this.place(at, at, this.yaw, 1);
-    this.puppet.update(simDt, { speed: this.speed, forward: 1, left: 0, clip: null, phase: 0, held: null });
+    this.place(at, at, this.yaw, this.yaw, 1);
+    const { stance } = this;
+    const [x, y, z] = stance.head ?? [0, 0, 0];
+    const nod = talking ? Math.sin(this.flicker * 2.3) * 3 : 0;
+    // Half a second to turn away, so losing him is seen and not only read.
+    this.puppet.update(simDt, {
+      speed: this.speed, forward: 1, left: 0, clip: null, phase: 0, held: null, stance: { ...stance, head: [x + nod, y, z] }, snap: 5,
+    });
+    this.tear(this.robbed ? 0.105 : 0, realDt);
     this.fade(realDt);
   }
 
   snap(at: Vec2, look: Vec2): void {
+    this.flicker = 0;
+    this.lamp.intensity = this.reach;
+    this.hitFlash("#ffffff", 0);
     this.yaw = Math.atan2(look.x - at.x, look.z - at.z);
-    this.place(at, at, this.yaw, 1);
-    this.puppet.settle({ speed: 0, forward: 1, left: 0, clip: null, phase: 0, held: null });
+    this.place(at, at, this.yaw, this.yaw, 1);
+    this.puppet.settle({ speed: 0, forward: 1, left: 0, clip: null, phase: 0, held: null, stance: this.stance });
   }
 }

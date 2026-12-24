@@ -1,4 +1,4 @@
-import { Euler, MathUtils, Quaternion } from "three";
+import { Euler, MathUtils, Quaternion, Vector3 } from "three";
 import type { Object3D } from "three";
 import { BASE, JOINTS } from "./clips";
 import type { BaseId, Clip, Joint, Pose } from "./clips";
@@ -17,6 +17,8 @@ export interface PuppetInput {
   phase: number;
   /** A held pose (parry, dodge, hurt...) wins over the clip. */
   held: Pose | null;
+  /** Replaces parts of the resting pose. Breathing and walking still play on top. */
+  stance?: Pose;
   /** How fast joints chase the pose. Strikes need high values. */
   snap?: number;
 }
@@ -25,6 +27,13 @@ const DEG = Math.PI / 180;
 const euler = new Euler();
 const quat = new Quaternion();
 const angles: [number, number, number] = [0, 0, 0];
+const sole = new Vector3();
+
+/** Toe and heel under each shin's pivot, from scripts/blender/build_assets.py. */
+const SOLES: Partial<Record<BaseId, readonly (readonly [number, number, number])[]>> = {
+  ronin: [[0, -0.52, 0.19], [0, -0.52, -0.08]],
+  grunt: [[0, -0.5, 0.18], [0, -0.5, -0.075]],
+};
 
 const ease = {
   out: (t: number) => 1 - (1 - t) ** 3,
@@ -44,10 +53,21 @@ export class Puppet {
   private readonly restY: number;
   private readonly hips: Object3D;
   private lift = 0;
+  /** Correction that keeps the lowest sole on the stone. */
+  private ground = 0;
   private cycle = 0;
-  private clock = Math.random() * 10;
+  /** Where a foot came down in this update, or null. */
+  footfall: Vector3 | null = null;
+  /** The way that foot points. Somebody who circles does not walk where he looks. */
+  footYaw = 0;
+  private readonly fell = new Vector3();
+  private strides = 0;
+  private clock: number;
+  private readonly phase: number;
 
-  constructor(root: Object3D, base: BaseId) {
+  /** `phase` desynchronises the breathing of several characters without real randomness. */
+  constructor(root: Object3D, base: BaseId, phase: number) {
+    this.clock = this.phase = phase;
     this.root = root;
     this.baseId = base;
     this.base = BASE[base];
@@ -77,15 +97,62 @@ export class Puppet {
     }
     this.lift += ((pose.lift ?? 0) - this.lift) * k;
     this.hips.position.y = this.restY + this.lift;
+    this.plant(dt, input.speed);
+    this.listen(input);
+  }
+
+  /** Height of the lowest sole above the floor, or 0 for bodies without feet. */
+  lowestSole(): number {
+    const soles = SOLES[this.baseId];
+    if (!soles) return 0;
+    this.root.updateMatrixWorld(true);
+    let low = Infinity;
+    for (const joint of ["leg_lower_L", "leg_lower_R"] as const) {
+      const shin = this.bones.get(joint)?.node;
+      if (!shin) continue;
+      for (const [x, y, z] of soles) low = Math.min(low, shin.localToWorld(sole.set(x, y, z)).y);
+    }
+    return low - this.root.position.y;
+  }
+
+  /**
+   * Poses are written by hand and their lifts are only guesses. Standing, the lowest foot goes onto
+   * the floor from either side; running, it is only kept from sinking.
+   */
+  private plant(dt: number, speed: number): void {
+    if (!SOLES[this.baseId]) return;
+    const low = this.lowestSole();
+    const want = low < 0 || speed < 0.3 ? -low : 0;
+    // Ease, but never below the floor: a fast strike outruns any easing.
+    this.ground = Math.max(this.ground + (want - this.ground) * (1 - Math.exp(-28 * dt)), -low);
+    this.hips.position.y += this.ground;
+  }
+
+  /** A foot lands when its leg is furthest forward. */
+  private listen(input: PuppetInput): void {
+    this.footfall = null;
+    const strides = Math.floor(this.cycle / Math.PI + 0.5);
+    if (strides === this.strides) return;
+    this.strides = strides;
+    const shin = this.bones.get(strides % 2 ? "leg_lower_L" : "leg_lower_R")?.node;
+    const soles = SOLES[this.baseId];
+    if (!shin || !soles || input.speed < 0.6) return;
+    this.footfall = shin.localToWorld(this.fell.set(0, soles[0]![1], 0.05));
+    sole.set(0, 0, 1).transformDirection(shin.matrixWorld);
+    this.footYaw = Math.atan2(sole.x, sole.z);
   }
 
   /** Put every joint on its pose at once: spawns, resets and screenshots. */
   settle(input: PuppetInput): void {
+    this.clock = this.phase;
+    this.cycle = 0;
+    this.lift = 0;
+    this.ground = 0;
     this.update(1, { ...input, snap: 1e3 });
   }
 
   private locomotion(dt: number, input: PuppetInput): Pose {
-    const pose: Pose = { ...this.base };
+    const pose: Pose = { ...this.base, ...input.stance };
     const breathe = Math.sin(this.clock * 1.7);
     const add = (joint: Joint, x: number, y = 0, z = 0) => {
       const a = pose[joint] ?? [0, 0, 0];

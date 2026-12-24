@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
+import { BLAZE, INNER_FIRE } from "../src/game/combat/CombatSystem";
 import { EXTRACT_WINDOW } from "../src/game/combat/EnemyAI";
-import { inShape } from "../src/game/combat/moves";
+import { inShape, PARRY_LEAD, RECITE, STOLEN_CARDS } from "../src/game/combat/moves";
+import { CameraRig } from "../src/game/engine/CameraRig";
+import { EULOGY } from "../src/game/engine/Encounter";
 import { FIXED_STEP, GameLoop } from "../src/game/engine/GameLoop";
+import { previewBurn } from "../src/game/narrative/consequences";
+import { lastWords } from "../src/game/narrative/lastWords";
+import { deathTime, dissolve } from "../src/game/world/dissolve";
 import { createRun, play } from "./helpers";
 
 const still = { x: 0, z: 0 };
@@ -73,6 +79,33 @@ describe("Parry-Extract", () => {
     expect(combat.player.blade.id).toBe("spirit");
   });
 
+  it("gives the same warning when Tà Dương slows the enemy", () => {
+    for (const slowed of [0, 5]) {
+      const run = duel("grunt");
+      const { combat, enemy } = run;
+      combat.slowed = slowed;
+      enemy.force("g_chop");
+      until(run, () => (enemy.strikeIn ?? 1) < 0.2);
+      combat.player.press("parry");
+      until(run, () => enemy.state !== "windup" && enemy.state !== "active");
+      expect(enemy.state).toBe("stagger");
+      expect(combat.composure).toBe(100);
+    }
+  });
+
+  it("keeps the window open when the player throws the enemy around", () => {
+    const { combat, enemy, memory } = duel("boss");
+    memory.steal(STOLEN_CARDS.thon_danh!);
+    enemy.force("b_slam");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    expect(combat.useSlot(4)).toBe(true);
+    for (let t = 0; t < 0.35; t += FIXED_STEP) combat.update(FIXED_STEP, still);
+    expect(enemy.state).toBe("stagger");
+    expect(combat.tryExtract()).toBe(true);
+    expect(enemy.availableMoves()).not.toContain("b_slam");
+  });
+
   it("misses when the parry is early", () => {
     const run = duel("grunt");
     const { combat, enemy } = run;
@@ -80,6 +113,853 @@ describe("Parry-Extract", () => {
     combat.player.press("parry");
     until(run, () => enemy.state === "recover");
     expect(combat.composure).toBeLessThan(100);
+  });
+});
+
+describe("Stealing yourself back", () => {
+  function hostileMentor() {
+    const run = duel("mentor");
+    run.memory.purge("ten-su-phu");
+    run.npc.update(99);
+    expect(run.npc.state.allegiance).toBe("Hostile");
+    const open = () => {
+      run.enemy.force("m_staff");
+      run.enemy.parried();
+      run.combat.extractState = { enemy: run.enemy, left: 1 };
+      return run.combat.tryExtract();
+    };
+    return { ...run, open };
+  }
+
+  it("is closed while the Mentor is strong", () => {
+    const { open, memory, npc } = hostileMentor();
+    expect(open()).toBe(false);
+    expect(memory.bondStrength("name")).toBe(0);
+    expect(npc.state.hollow).toBe(false);
+  });
+
+  it("returns the Bond cracked, ends his fight and empties him for good", () => {
+    const { open, memory, npc, combat, enemy } = hostileMentor();
+    enemy.hp = enemy.def.hp * 0.4;
+    expect(open()).toBe(true);
+    expect(memory.find("ten-su-phu")).toMatchObject({ decay: "Fractured", origin: "stolen" });
+    expect(memory.state.log.at(-1)).toMatchObject({ kind: "stolen", cardId: "ten-su-phu" });
+    expect(enemy.alive).toBe(false);
+    expect(combat.target).toBeNull();
+    expect(npc.state).toMatchObject({ allegiance: "Stranger", hollow: true, engaged: false, turning: null, buff: null });
+    // Nothing is left in him to turn hostile.
+    memory.purge("loi-the");
+    npc.update(99);
+    expect(npc.state.allegiance).toBe("Stranger");
+  });
+
+  it("never lets a stolen fragment overwrite the reclaimed Bond", () => {
+    const { open, memory, enemy } = hostileMentor();
+    enemy.hp = 1;
+    open();
+    memory.steal(STOLEN_CARDS.thich_hon!);
+    expect(memory.steal(STOLEN_CARDS.van_danh!)?.replaced?.id).toBe("manh-thich-hon");
+    expect(memory.find("ten-su-phu")).not.toBeNull();
+  });
+});
+
+describe("Burning what was stolen", () => {
+  it("gives the move back to its living owner, and says so first", () => {
+    const { combat, enemy, memory, npc } = duel("boss");
+    enemy.force("b_slam");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    combat.tryExtract();
+    const card = memory.find("manh-van-danh")!;
+    expect(enemy.availableMoves()).not.toContain("b_slam");
+    expect(combat.ownerOf(card)).toBe(enemy);
+    const price = previewBurn(card, memory, npc, { owner: enemy.def.name });
+    expect(price.body).toContain("Kẻ Nuốt Tên lấy lại đòn này.");
+    const recalled = vi.fn();
+    combat.events.on("recalled", recalled);
+    memory.purge(card.id);
+    expect(recalled).toHaveBeenCalledOnce();
+    expect(enemy.availableMoves()).toContain("b_slam");
+    // It was never the master's lesson: he keeps helping.
+    expect(npc.state.hints).toBe(true);
+    memory.purge("nhat-thiem");
+    expect(npc.state.hints).toBe(false);
+  });
+
+  it("gives nothing back when the ronin threw it into the fire himself", () => {
+    const { combat, enemy, memory } = duel("boss");
+    enemy.force("b_slam");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    expect(combat.tryExtract()).toBe(true);
+    const slot = memory.state.active.findIndex((c) => c?.id === "manh-van-danh");
+    combat.player.stand(1);
+    expect(combat.sacrifice(slot)).toBe(true);
+    for (let t = 0; t < 2; t += FIXED_STEP) combat.update(FIXED_STEP, still);
+    expect(memory.find("manh-van-danh")?.decay).toBe("Voided");
+    expect(enemy.availableMoves()).not.toContain("b_slam");
+  });
+
+  it("does not promise that a blade goes while another memory still holds it", () => {
+    const { memory, npc } = duel("boss");
+    memory.purge("nhat-thiem");
+    memory.steal(STOLEN_CARDS.van_danh!);
+    expect(previewBurn(memory.find("manh-van-danh")!, memory, npc).body).toContain("Linh Kiếm Nuốt Tên tan khỏi tay.");
+    memory.steal(STOLEN_CARDS.thon_danh!);
+    expect(previewBurn(memory.find("manh-van-danh")!, memory, npc).body.join()).not.toContain("Linh Kiếm");
+  });
+
+  it("returns nothing to the dead", () => {
+    const { combat, enemy, memory } = duel("grunt");
+    enemy.force("g_lunge");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    combat.tryExtract();
+    enemy.hit(1e6, 0, 0);
+    expect(combat.ownerOf(memory.find("manh-thich-hon")!)).toBeNull();
+  });
+});
+
+describe("The boss's second half", () => {
+  /** A boss below half its name that has just landed a hit. */
+  function eaten(hits = 1) {
+    const run = duel("boss");
+    const { combat, enemy } = run;
+    const halved = vi.fn();
+    combat.events.on("halved", halved);
+    enemy.hp = enemy.def.hp * 0.5 + 5;
+    combat.player.press("attack");
+    until(run, () => halved.mock.calls.length > 0);
+    for (let i = 0; i < hits; i++) {
+      combat.composure = 100;
+      combat.player.safe = 0;
+      const { pos } = combat.player;
+      enemy.pos.x = pos.x;
+      enemy.pos.z = pos.z - 1.6;
+      enemy.yaw = 0;
+      const before = combat.swallowed.length;
+      enemy.force("b_sweep");
+      until(run, () => combat.swallowed.length > before || enemy.state === "recover");
+    }
+    return { ...run, halved };
+  }
+
+  it("swallows a skill with every hit, two at most, and never before half", () => {
+    const early = duel("boss");
+    early.enemy.force("b_sweep");
+    until(early, () => early.combat.composure < 100);
+    expect(early.combat.swallowed).toEqual([]);
+
+    const { combat, memory, halved } = eaten();
+    expect(halved).toHaveBeenCalledOnce();
+    expect(combat.swallowed).toHaveLength(1);
+    const id = combat.swallowed[0]!;
+    expect(memory.find(id)?.domain).toBe("Combat");
+    const slot = memory.state.active.findIndex((c) => c?.id === id);
+    expect(combat.useSlot(slot)).toBe(false);
+    expect(eaten(4).combat.swallowed).toHaveLength(2);
+  });
+
+  it("gives the memory back to a parry, before anything of its own", () => {
+    const { combat, enemy, memory } = eaten();
+    const id = combat.swallowed[0]!;
+    enemy.force("b_slam");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    expect(combat.tryExtract()).toBe(true);
+    expect(combat.swallowed).toEqual([]);
+    expect(enemy.availableMoves()).toContain("b_slam");
+    combat.player.stand(1);
+    expect(combat.useSlot(memory.state.active.findIndex((c) => c?.id === id))).toBe(true);
+  });
+
+  /** The boss holding exactly these cards. */
+  function holding(...ids: string[]) {
+    const run = eaten();
+    const { combat, enemy, memory } = run;
+    // Put the pick beyond chance: everything else is burned or already inside.
+    for (const id of [...combat.swallowed]) {
+      enemy.force("b_slam");
+      enemy.parried();
+      combat.extractState = { enemy, left: 1 };
+      combat.tryExtract();
+      expect(combat.swallowed).not.toContain(id);
+    }
+    const pin = memory.state.active.find((c) => c?.id === "nguyet-luan" && !ids.includes(c.id));
+    if (pin) memory.togglePin(pin.id);
+    for (let i = 0; i < ids.length; i++) {
+      combat.composure = 100;
+      combat.player.stand(0);
+      combat.player.safe = 0;
+      enemy.pos.x = combat.player.pos.x;
+      enemy.pos.z = combat.player.pos.z - 1.6;
+      enemy.yaw = 0;
+      enemy.force("b_sweep");
+      until(run, () => combat.swallowed.length > i);
+    }
+    expect([...combat.swallowed].sort()).toEqual([...ids].sort());
+    return run;
+  }
+
+  it("strikes with what he swallowed, and only while he holds it", () => {
+    const { combat, enemy, memory } = holding("nhat-thiem", "nguyet-luan");
+    expect(enemy.availableMoves()).toEqual(expect.arrayContaining(["s_thiem", "s_nguyet"]));
+    // Your own strokes are not his to be robbed of.
+    expect(enemy.fragments().map((m) => m.id)).toEqual(["b_slam", "b_devour"]);
+    // Parry a stroke, get exactly that memory back, whatever he ate last.
+    for (const [move, id] of [["s_thiem", "nhat-thiem"], ["s_nguyet", "nguyet-luan"]] as const) {
+      enemy.force(move);
+      enemy.parried();
+      combat.extractState = { enemy, left: 1 };
+      expect(combat.inBelly?.id).toBe(id);
+      expect(combat.tryExtract()).toBe(true);
+      expect(combat.swallowed).not.toContain(id);
+      expect(enemy.availableMoves()).not.toContain(move);
+    }
+    expect(memory.find("nhat-thiem")?.decay).toBe("Intact");
+  });
+
+  it("drops the stroke when the memory burns in the middle of it", () => {
+    const { combat, enemy, memory } = holding("nhat-thiem");
+    const said = vi.fn();
+    combat.events.on("innerFire", said);
+    enemy.force("s_thiem");
+    combat.update(FIXED_STEP, still);
+    memory.purge("nhat-thiem", true);
+    expect(said).toHaveBeenCalledOnce();
+    expect(enemy.state).toBe("stagger");
+    expect(enemy.move).toBeNull();
+    expect(combat.extractState).toBeNull();
+    expect(combat.tryExtract()).toBe(false);
+  });
+
+  it("names the blade that killed you when it was your own", () => {
+    const { combat, enemy } = holding("nhat-thiem");
+    const lethal = vi.fn();
+    combat.events.on("lethal", lethal);
+    combat.composure = 1;
+    combat.player.stand(0);
+    combat.player.safe = 0;
+    enemy.pos.x = combat.player.pos.x;
+    enemy.pos.z = combat.player.pos.z - 2.4;
+    enemy.yaw = 0;
+    enemy.force("s_thiem");
+    for (let i = 0; i < 90 && !lethal.mock.calls.length; i++) combat.update(FIXED_STEP, still);
+    expect(lethal.mock.calls[0]![0].cause).toBe("Nhất Thiểm của chính ngươi, trong tay Kẻ Nuốt Tên");
+  });
+
+  it("burns from the inside when that memory is purged, and lets go of the rest when it dies", () => {
+    const { combat, enemy, memory, npc } = eaten(2);
+    const [first, second] = [...combat.swallowed];
+    const price = previewBurn(memory.find(first!)!, memory, npc, { inside: "Kẻ Nuốt Tên" });
+    expect(price.body).toContain("Nó cháy trong bụng Kẻ Nuốt Tên.");
+    const hp = enemy.hp;
+    memory.purge(first!);
+    expect(hp - enemy.hp).toBeGreaterThanOrEqual(INNER_FIRE);
+    expect(combat.swallowed).toEqual([second]);
+    const back = vi.fn();
+    combat.events.on("regurgitate", back);
+    enemy.hp = 1;
+    combat.player.stand(1);
+    combat.player.press("attack");
+    until({ combat, enemy, memory, npc } as ReturnType<typeof duel>, () => !enemy.alive);
+    expect(back.mock.calls[0]![0].torn).toBe(false);
+    expect(combat.swallowed).toEqual([]);
+  });
+});
+
+describe("Calling the master beside his first pupil", () => {
+  const NAME = 3;
+
+  it("stops the boss once, with nothing to extract", () => {
+    const { combat, enemy } = duel("boss");
+    const startled = vi.fn();
+    combat.events.on("startled", startled);
+    enemy.force("b_slam");
+    expect(combat.useSlot(NAME)).toBe(true);
+    for (let i = 0; i < 20; i++) combat.update(FIXED_STEP, still);
+    expect(enemy.state).toBe("stagger");
+    expect(combat.extractState).toBeNull();
+    combat.cooldowns.clear();
+    enemy.state = "approach";
+    combat.player.stand(0);
+    expect(combat.useSlot(NAME)).toBe(true);
+    for (let i = 0; i < 20; i++) combat.update(FIXED_STEP, still);
+    expect(startled).toHaveBeenCalledOnce();
+    combat.reset({ x: 0, z: 4 }, 0);
+    expect(combat.heardName).toBe(false);
+  });
+
+  it("makes him hungry for that name, unless it is anchored", () => {
+    for (const anchored of [false, true]) {
+      for (let seed = 1; seed <= 12; seed++) {
+        const run = createRun(seed);
+        const { combat, memory } = run;
+        const enemy = combat.spawn("boss", { x: 0, z: combat.player.pos.z - 1.6 });
+        enemy.state = "approach";
+        enemy.hp = enemy.def.hp * 0.4;
+        if (anchored) memory.togglePin("ten-su-phu");
+        combat.heardName = true;
+        enemy.force("b_sweep");
+        until({ ...run, enemy }, () => combat.swallowed.length > 0);
+        expect(combat.swallowed[0] === "ten-su-phu").toBe(!anchored);
+      }
+    }
+  });
+});
+
+describe("What the quiet memories hold up", () => {
+  it("lets wounds close only while the pond is remembered", () => {
+    const healed = (...burned: string[]) => {
+      const { combat, memory } = createRun();
+      for (const id of burned) memory.purge(id);
+      combat.composure = 40;
+      for (let t = 0; t < 10; t += FIXED_STEP) combat.update(FIXED_STEP, still);
+      return combat.composure - 40;
+    };
+    expect(healed()).toBeGreaterThan(30);
+    expect(healed("hoang-hon")).toBeLessThan(healed());
+    expect(healed("hoang-hon")).toBeGreaterThan(15);
+    expect(healed("ho-soi-trang")).toBe(0);
+  });
+
+  it("makes a stolen blade as strong as the memory that carries it", () => {
+    const { combat, enemy, memory } = duel("grunt");
+    enemy.force("g_lunge");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    combat.tryExtract();
+    const whole = combat.bladePower;
+    expect(whole).toBeCloseTo(1.5);
+    memory.purge("nhat-thiem");
+    expect(combat.bladePower).toBeCloseTo(1.33);
+    memory.purge("nguyet-luan");
+    expect(combat.bladePower).toBeCloseTo(1.165);
+    combat.cycleBlade();
+    expect(combat.bladePower).toBe(1);
+  });
+
+  it("names the rule as well as the picture", () => {
+    const { memory, npc } = createRun();
+    const price = (id: string) => previewBurn(memory.find(id)!, memory, npc).body.join(" ");
+    expect(price("ho-soi-trang")).toContain("tự lành");
+    expect(price("den-long")).toContain("muộn và mờ");
+  });
+});
+
+describe("Burning by choice", () => {
+  const strike = (burn: boolean) => {
+    const run = duel("boss");
+    const { combat, enemy } = run;
+    const before = enemy.hp;
+    if (burn) combat.sacrifice(0);
+    else combat.useSlot(0);
+    until(run, () => enemy.hp < before);
+    return { ...run, dealt: before - enemy.hp };
+  };
+
+  it("casts once at three times the strength, and then the memory is gone", () => {
+    const plain = strike(false);
+    const blaze = strike(true);
+    expect(blaze.dealt / plain.dealt).toBeCloseTo(BLAZE);
+    expect(blaze.memory.find("nhat-thiem")?.decay).toBe("Intact");
+    until(blaze, () => blaze.memory.find("nhat-thiem")?.decay === "Voided");
+    expect(blaze.memory.state.log[0]?.note).toContain("tự tay");
+    expect(blaze.combat.useSlot(0)).toBe(false);
+  });
+
+  it("names the anchor that melts with it", () => {
+    const { memory, npc } = duel("boss");
+    memory.togglePin("loi-the");
+    expect(previewBurn(memory.find("nhat-thiem")!, memory, npc).body).toContain("Neo trên “Lời Thề Tông Môn” tan theo.");
+    memory.togglePin("loi-the");
+    expect(previewBurn(memory.find("nhat-thiem")!, memory, npc).body.join()).not.toContain("Neo trên");
+  });
+
+  it("holds the dusk three times as long when it burns", () => {
+    const slow = (burn: boolean) => {
+      const { combat } = duel("grunt");
+      if (burn) combat.sacrifice(2);
+      else combat.useSlot(2);
+      let most = 0;
+      for (let i = 0; i < 60; i++) {
+        combat.update(FIXED_STEP, still);
+        most = Math.max(most, combat.slowed);
+      }
+      return most;
+    };
+    expect(slow(true) / slow(false)).toBeCloseTo(BLAZE, 1);
+  });
+
+  it("keeps the memory when a hit stops the cut, and refuses an anchored one", () => {
+    const { combat, memory } = createRun();
+    combat.sacrifice(0);
+    combat.update(FIXED_STEP, still);
+    combat.player.hurt(0, 0);
+    for (let i = 0; i < 120; i++) combat.update(FIXED_STEP, still);
+    expect(memory.find("nhat-thiem")?.decay).toBe("Intact");
+
+    memory.togglePin("nguyet-luan");
+    const denied = vi.fn();
+    combat.events.on("denied", denied);
+    expect(combat.sacrifice(1)).toBe(false);
+    expect(denied.mock.calls[0]![0].reason).toBe("anchored");
+  });
+
+  it("burns a swallowed memory inside the boss at once", () => {
+    const { combat, enemy, memory } = duel("boss");
+    combat.swallowed.push("nguyet-luan");
+    const before = enemy.hp;
+    expect(combat.sacrifice(1)).toBe(true);
+    expect(before - enemy.hp).toBeGreaterThanOrEqual(INNER_FIRE);
+    expect(memory.find("nguyet-luan")?.decay).toBe("Voided");
+  });
+
+  it("lets the master answer his name before he forgets it", () => {
+    const run = duel("boss");
+    const { combat, memory, npc } = run;
+    const heard: boolean[] = [];
+    combat.events.on("skill", ({ answered }) => heard.push(answered));
+    combat.sacrifice(3);
+    until(run, () => heard.length > 0);
+    expect(heard).toEqual([true]);
+    expect(npc.state.allegiance).toBe("Ally");
+    until(run, () => memory.find("ten-su-phu")?.decay === "Voided");
+    expect(npc.state.allegiance).toBe("Stranger");
+  });
+
+  it("leaves time to hear that answer", () => {
+    const { combat, npc } = duel("grunt");
+    const said: { id: string; at: number }[] = [];
+    let tick = 0;
+    npc.events.on("line", (line) => said.push({ id: line.id, at: tick }));
+    combat.events.on("skill", ({ skill }) => skill.id === "goi_ten" && npc.bark("called"));
+    combat.sacrifice(3);
+    for (; tick < 120; tick++) combat.update(FIXED_STEP, still);
+    expect(said.map((line) => line.id)).toEqual(["called-ally", "turn-stranger-name"]);
+    expect((said[1]!.at - said[0]!.at) * FIXED_STEP).toBeGreaterThan(0.6);
+  });
+});
+
+describe("One memory pays once", () => {
+  const wait = (combat: ReturnType<typeof createRun>["combat"], seconds: number, each?: () => void) => {
+    for (let t = 0; t < seconds; t += FIXED_STEP) {
+      each?.();
+      combat.update(FIXED_STEP, still);
+    }
+  };
+
+  it("casts once, however fast the key is hit, and whatever is anchored afterwards", () => {
+    const { combat, memory } = duel("boss");
+    const casts = vi.fn();
+    combat.events.on("skill", casts);
+    combat.sacrifice(0);
+    let pinned = false;
+    wait(combat, 1.6, () => {
+      combat.sacrifice(0);
+      combat.useSlot(0);
+      if (!pinned && combat.burning && casts.mock.calls.length) {
+        memory.togglePin("nhat-thiem");
+        pinned = true;
+      }
+    });
+    expect(casts).toHaveBeenCalledOnce();
+    expect(memory.find("nhat-thiem")?.decay).toBe("Voided");
+    // The anchor was not spent on a fire that had already happened.
+    expect(memory.state.anchors).toBe(1);
+    expect(combat.burning).toBe(false);
+  });
+
+  it("casts once without any anchor in the way", () => {
+    const { combat } = duel("boss");
+    const casts = vi.fn();
+    combat.events.on("skill", casts);
+    wait(combat, 1.6, () => {
+      combat.composure = 100;
+      combat.sacrifice(0);
+    });
+    expect(casts).toHaveBeenCalledOnce();
+  });
+
+  it("turns to ash before a theft can take its place", () => {
+    const { combat, enemy, memory } = duel("boss");
+    // A full deck, and the glowing card is the oldest fragment: the next theft wants exactly its slot.
+    memory.steal(STOLEN_CARDS.van_danh!);
+    combat.sacrifice(4);
+    wait(combat, 0.6);
+    expect(combat.burning).toBe(true);
+    enemy.force("b_devour");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    expect(combat.tryExtract()).toBe(true);
+    expect(memory.state.purges).toBe(1);
+    expect(memory.find("nhat-thiem")?.decay).toBe("Faded");
+    expect(memory.find("manh-thon-danh")?.decay).toBe("Intact");
+    wait(combat, 1.2);
+    expect(memory.find("manh-thon-danh")?.decay).toBe("Intact");
+    expect(memory.state.purges).toBe(1);
+  });
+
+  it("costs one memory and not two when a theft follows in its glow", () => {
+    const { combat, enemy, memory } = duel("boss");
+    memory.steal(STOLEN_CARDS.thich_hon!);
+    combat.sacrifice(1);
+    wait(combat, 0.6);
+    expect(combat.burning).toBe(true);
+    enemy.force("b_slam");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    expect(combat.tryExtract()).toBe(true);
+    wait(combat, 1.2);
+    // The new move took the burned card's place, whole, and nobody else had to go.
+    expect(memory.find("nguyet-luan")).toBeNull();
+    expect(memory.find("manh-van-danh")?.decay).toBe("Intact");
+    expect(memory.find("manh-thich-hon")).not.toBeNull();
+  });
+
+  it("does not offer the burning card again when the next blow is fatal", () => {
+    const run = duel("grunt");
+    const { combat, enemy, memory } = run;
+    enemy.hp = 1e6;
+    const lethal = vi.fn();
+    combat.events.on("lethal", lethal);
+    combat.sacrifice(1);
+    until(run, () => combat.burning && combat.player.state !== "skill", 2);
+    combat.composure = 1;
+    combat.player.stand(0);
+    combat.player.safe = 0;
+    enemy.pos.x = combat.player.pos.x;
+    enemy.pos.z = combat.player.pos.z - 1.4;
+    enemy.yaw = 0;
+    (enemy as unknown as { enter(s: string): void }).enter("approach");
+    enemy.force("g_chop");
+    // Straight to the blow: the glow lasts 0.9 s and the swing takes almost as long.
+    enemy.time = enemy.windupTime - 0.02;
+    until(run, () => lethal.mock.calls.length > 0, 0.3);
+    expect(memory.burnable().map((c) => c.id)).not.toContain("nguyet-luan");
+    expect(memory.state.purges).toBe(1);
+    combat.recover();
+    wait(combat, 1.2);
+    expect(memory.state.purges).toBe(1);
+  });
+
+  it("is not answered by a master who has fallen or turned away", () => {
+    for (const ruin of ["defeated", "hostile"] as const) {
+      const { combat, memory, npc } = duel("boss");
+      memory.purge("loi-the");
+      npc.update(99);
+      if (ruin === "defeated") npc.defeat();
+      combat.composure = 40;
+      const heard = vi.fn();
+      combat.events.on("skill", ({ answered }) => heard(answered));
+      combat.sacrifice(3);
+      wait(combat, 0.8);
+      expect(heard).toHaveBeenCalledWith(false);
+      expect(combat.composure).toBeLessThan(45);
+    }
+  });
+});
+
+describe("Closing in", () => {
+  it("does not let a robbed grunt circle out of reach for ever", () => {
+    const { combat, enemy } = duel("grunt");
+    enemy.stolen.add("g_lunge");
+    enemy.pos.z = combat.player.pos.z - 4;
+    let waited = 0;
+    while (enemy.state !== "windup" && waited < 6) {
+      combat.update(FIXED_STEP, still);
+      waited += FIXED_STEP;
+    }
+    expect(waited).toBeLessThan(3);
+  });
+});
+
+describe("Last pictures", () => {
+  it("never makes a dying boss whole again", () => {
+    const { enemy } = duel("boss");
+    enemy.hp = 1;
+    let last = dissolve(enemy)!.body;
+    expect(last).toBeGreaterThan(0);
+    enemy.hit(10, 0, 0);
+    for (let t = 0; t < deathTime(enemy); t += FIXED_STEP) {
+      enemy.time = t;
+      const { body } = dissolve(enemy)!;
+      expect(body).toBeGreaterThanOrEqual(last - 1e-9);
+      last = body;
+    }
+    expect(last).toBe(1);
+  });
+
+  it("frames the ronin on the right third, wherever the run ended", () => {
+    for (const [x, z] of [[0, 0], [6, 4], [-7, -3]] as const) {
+      const rig = new CameraRig();
+      rig.resize(16 / 9);
+      rig.mode = "ending";
+      rig.update(0, 0, { player: { x, z }, playerYaw: 0, focus: null, focusHeight: 0, threat: null, mentor: { x: 0, z: 0 }, reveal: 0 }, true);
+      const seen = rig.look3d(x, 0.95, z);
+      expect(seen.x).toBeGreaterThan(0.38);
+      expect(seen.x).toBeLessThan(0.56);
+    }
+  });
+});
+
+describe("The parry call", () => {
+  /** Presses K a human reaction after the cue and reports whether it worked. */
+  const react = (lead: number, reaction: number) => {
+    const run = duel("grunt");
+    const { combat, enemy } = run;
+    enemy.force("g_chop");
+    until(run, () => (enemy.strikeIn ?? 9) < lead);
+    for (let t = 0; t < reaction && enemy.state === "windup"; t += FIXED_STEP) combat.update(FIXED_STEP, still);
+    combat.player.press("parry");
+    until(run, () => enemy.state !== "windup" && enemy.state !== "active");
+    return enemy.state === "stagger";
+  };
+
+  it("leaves time to react when the master calls it, and not without him", () => {
+    for (const reaction of [0.18, 0.25, 0.33, 0.38]) expect(react(PARRY_LEAD.called, reaction), `${reaction}`).toBe(true);
+    expect(react(PARRY_LEAD.alone, 0.2)).toBe(true);
+    expect(react(PARRY_LEAD.alone, 0.33)).toBe(false);
+  });
+});
+
+describe("Signals", () => {
+  it("warns once before breaking, and again only after a full breath", () => {
+    const run = duel("boss");
+    const { combat, enemy } = run;
+    const frayed: boolean[] = [];
+    combat.events.on("frayed", ({ on }) => frayed.push(on));
+    const strike = (composure: number) => {
+      combat.composure = composure;
+      combat.player.safe = 0;
+      enemy.pos.x = combat.player.pos.x;
+      enemy.pos.z = combat.player.pos.z - 1.6;
+      enemy.yaw = 0;
+      const seen = combat.composure;
+      enemy.force("b_back");
+      until(run, () => combat.composure < seen || enemy.state === "recover");
+    };
+    strike(100);
+    expect(frayed).toEqual([]);
+    strike(60);
+    strike(40);
+    expect(frayed).toEqual([true]);
+    combat.composure = 80;
+    combat.update(FIXED_STEP, still);
+    expect(frayed).toEqual([true, false]);
+    strike(5);
+    // A lethal blow opens the purge. It needs no warning.
+    expect(frayed).toEqual([true, false]);
+  });
+
+  it("answers a key that cannot work, and stays quiet about one that is only early", () => {
+    const { combat, memory } = createRun();
+    const denied: string[] = [];
+    combat.events.on("denied", ({ reason }) => denied.push(reason));
+    combat.pressSlot(4);
+    memory.purge("nhat-thiem");
+    combat.pressSlot(0);
+    combat.swallowed.push("nguyet-luan");
+    combat.pressSlot(1);
+    expect(denied).toEqual(["empty", "burned", "held"]);
+    combat.swallowed.length = 0;
+
+    combat.player.press("attack");
+    for (let i = 0; i < 4; i++) combat.update(FIXED_STEP, still);
+    combat.pressSlot(1);
+    for (let i = 0; i < 120; i++) combat.update(FIXED_STEP, still);
+    expect(denied).toHaveLength(3);
+    combat.pressSlot(1);
+    for (let i = 0; i < 30; i++) combat.update(FIXED_STEP, still);
+    expect(denied.at(-1)).toBe("cooling");
+  });
+});
+
+describe("Skill keys", () => {
+  it("wait for their moment instead of being lost", () => {
+    const { combat } = createRun();
+    const used: string[] = [];
+    combat.events.on("skill", ({ skill }) => used.push(skill.id));
+    combat.player.press("attack");
+    for (let i = 0; i < 4; i++) combat.update(FIXED_STEP, still);
+    expect(combat.player.state).toBe("attack");
+    combat.pressSlot(0);
+    expect(combat.player.state).toBe("attack");
+    for (let i = 0; i < 40; i++) combat.update(FIXED_STEP, still);
+    expect(used).toEqual(["nhat_thiem"]);
+  });
+
+  it("throw a stolen move straight back, and forget a press that came far too early", () => {
+    const { combat, enemy } = duel("grunt");
+    enemy.force("g_lunge");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    combat.tryExtract();
+    combat.pressSlot(4);
+    for (let i = 0; i < 16; i++) combat.update(FIXED_STEP, still);
+    expect(combat.player.state).toBe("skill");
+    expect(combat.player.skill?.id).toBe("thich_hon");
+
+    const late = createRun().combat;
+    late.player.hurt(0, 0);
+    late.pressSlot(0);
+    for (let i = 0; i < 40; i++) late.update(FIXED_STEP, still);
+    expect(late.player.state).toBe("move");
+    expect(late.cooldowns.size).toBe(0);
+  });
+});
+
+describe("Poise", () => {
+  it("makes a mashed grunt stand its ground and answer", () => {
+    let windups = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const { combat, encounter } = createRun(seed);
+      let answered = false;
+      let braced = false;
+      combat.events.on("windup", () => (answered = true));
+      combat.events.on("brace", () => (braced = true));
+      encounter.begin();
+      const grunt = combat.enemies[0]!;
+      for (let t = 0; t < 40 && grunt.alive; t += FIXED_STEP) {
+        const { pos } = combat.player;
+        const dx = grunt.pos.x - pos.x;
+        const dz = grunt.pos.z - pos.z;
+        const d = Math.hypot(dx, dz);
+        combat.player.press("attack");
+        combat.update(FIXED_STEP, d > 1.6 ? { x: dx / d, z: dz / d } : still);
+      }
+      expect(grunt.alive).toBe(false);
+      expect(braced || answered, `seed ${seed}`).toBe(true);
+      if (answered) windups += 1;
+    }
+    expect(windups).toBe(20);
+  });
+});
+
+describe("Lowering the sword", () => {
+  function duelToRecognition() {
+    const run = duel("mentor");
+    run.memory.steal(STOLEN_CARDS.thich_hon!);
+    run.memory.purge("ten-su-phu");
+    run.npc.update(99);
+    run.combat.cycleBlade();
+    const parry = () => {
+      run.enemy.force("m_staff");
+      run.enemy.parried();
+      run.npc.echo();
+      run.combat.extractState = { enemy: run.enemy, left: 1 };
+    };
+    return { ...run, parry };
+  }
+
+  it("is offered at the third parry, costs every stolen move, and holds for good", () => {
+    const { combat, enemy, memory, npc, parry } = duelToRecognition();
+    expect(combat.player.blade.id).toBe("cleaver");
+    parry();
+    parry();
+    expect(combat.yields(enemy)).toBe(false);
+    parry();
+    expect(combat.yields(enemy)).toBe(true);
+    expect(combat.tryExtract()).toBe(true);
+    expect(npc.state).toMatchObject({ allegiance: "Ally", known: true, engaged: false, buff: null });
+    expect(memory.cards().some((c) => c.origin === "stolen")).toBe(false);
+    expect(memory.state.active[4]).toBeNull();
+    expect(combat.player.blade.id).toBe("katana");
+    expect(enemy.alive).toBe(false);
+    memory.purge("loi-the");
+    npc.update(99);
+    expect(npc.state.allegiance).toBe("Ally");
+  });
+
+  it("does not let the sword put out a fire that has been paid for", () => {
+    const { combat, memory, parry } = duelToRecognition();
+    parry();
+    parry();
+    combat.player.stand(1);
+    combat.sacrifice(4);
+    for (let i = 0; i < 40 && !combat.burning; i++) combat.update(FIXED_STEP, still);
+    for (let i = 0; i < 20; i++) combat.update(FIXED_STEP, still);
+    const before = memory.state.purges;
+    parry();
+    expect(combat.tryExtract()).toBe(true);
+    expect(memory.state.purges).toBe(before + 1);
+  });
+
+  it("hands the anchor back when it was on a move he lays down", () => {
+    const { combat, memory, parry } = duelToRecognition();
+    memory.togglePin("manh-thich-hon");
+    expect(memory.state.anchors).toBe(0);
+    parry();
+    parry();
+    parry();
+    expect(combat.tryExtract()).toBe(true);
+    expect(memory.state.anchors).toBe(1);
+  });
+
+  it("keeps its word when cuts land after the offer", () => {
+    const run = duelToRecognition();
+    const { combat, enemy, npc, parry } = run;
+    parry();
+    parry();
+    // A real parry: the offer is made when the blades meet.
+    combat.events.on("parry", () => npc.echo());
+    enemy.hp = enemy.def.hp * 0.55;
+    combat.player.stand(0);
+    combat.player.safe = 0;
+    enemy.pos.x = combat.player.pos.x;
+    enemy.pos.z = combat.player.pos.z - 1.6;
+    enemy.yaw = 0;
+    enemy.force("m_staff");
+    until(run, () => (enemy.strikeIn ?? 1) < 0.12);
+    combat.player.press("parry");
+    until(run, () => enemy.state === "stagger");
+    expect(combat.yields(enemy)).toBe(true);
+    enemy.hit(enemy.def.hp * 0.2, 0, 0);
+    expect(combat.yields(enemy)).toBe(true);
+    expect(combat.tryExtract()).toBe(true);
+    expect(npc.state).toMatchObject({ known: true, hollow: false });
+  });
+
+  it("is still a theft once he has been cut below half", () => {
+    const { combat, enemy, npc, parry } = duelToRecognition();
+    parry();
+    parry();
+    parry();
+    enemy.hp = enemy.def.hp * 0.4;
+    expect(combat.yields(enemy)).toBe(false);
+    expect(combat.tryExtract()).toBe(true);
+    expect(npc.state).toMatchObject({ hollow: true, known: false });
+  });
+});
+
+describe("Soldiers", () => {
+  it("come one by one or together, from either side, and the story waits for the late one", () => {
+    const seen = new Set<string>();
+    for (const deal of [0, 1, 2, 3]) {
+      const { combat, encounter } = createRun();
+      encounter.reset(deal);
+      encounter.begin();
+      expect(combat.enemies).toHaveLength(1);
+      const first = combat.enemies[0]!;
+      first.hit(1e6, 0, 0);
+      let spawned = 1;
+      let together = 0;
+      combat.events.on("spawn", () => (spawned += 1));
+      for (let i = 0; i < 60 * 8 && spawned < 3; i++) {
+        encounter.update(FIXED_STEP);
+        if (spawned === 2 && !together) together = i;
+      }
+      expect(spawned, `deal ${deal}`).toBe(3);
+      expect(encounter.stage).toBe("wave");
+      seen.add(`${first.pos.x > 0} ${combat.enemies.length} ${together > 0}`);
+    }
+    expect(seen.size).toBe(4);
+  });
+
+  it("have a last word each, unless it was taken from them", () => {
+    expect(new Set([0, 1, 2, 3, 4, 5].map((n) => lastWords(n, false))).size).toBe(6);
+    expect(lastWords(7, false)).toBe(lastWords(1, false));
+    expect(lastWords(1, true)).toBe("...");
   });
 });
 
@@ -99,6 +979,20 @@ describe("Lethal damage", () => {
     expect(combat.composure).toBe(100);
     expect(combat.player.invulnerable).toBe(true);
     expect(enemy.state).toBe("hurt");
+  });
+
+  it("forgets a key that was pressed before the fall", () => {
+    const { combat, memory } = createRun();
+    const used = vi.fn();
+    combat.events.on("skill", used);
+    combat.player.press("attack");
+    for (let i = 0; i < 4; i++) combat.update(FIXED_STEP, still);
+    combat.pressSlot(0);
+    combat.player.kneel();
+    memory.purge("nguyet-luan");
+    combat.recover();
+    for (let i = 0; i < 40; i++) combat.update(FIXED_STEP, still);
+    expect(used).not.toHaveBeenCalled();
   });
 
   it("strips the burned skill and the blade that came with it", () => {
@@ -150,6 +1044,261 @@ describe("GameLoop", () => {
     loop.step(30);
     expect(loop.simTime).toBe(0);
     expect(h.visual).toHaveBeenCalledTimes(30);
+  });
+});
+
+describe("Story timing", () => {
+  const wait = (run: ReturnType<typeof createRun>, seconds: number) => {
+    for (let t = 0; t < seconds; t += FIXED_STEP) run.encounter.update(FIXED_STEP);
+  };
+
+  it("holds the ending while the player talks, then closes shortly after", () => {
+    const run = createRun();
+    run.encounter.startBoss();
+    run.encounter.boss!.hit(1e6, 0, 0);
+    wait(run, EULOGY + 0.1);
+    expect(run.encounter.stage).toBe("aftermath");
+    run.npc.talk();
+    wait(run, 30);
+    expect(run.encounter.stage).toBe("aftermath");
+    run.npc.closeTalk();
+    wait(run, 2);
+    expect(run.encounter.stage).toBe("ended");
+  });
+
+  it("lets the master see his lesson in the wrong hands, once", () => {
+    const { encounter, npc } = createRun();
+    const said: string[] = [];
+    npc.events.on("line", (line) => said.push(line.id));
+    encounter.startBoss();
+    encounter.boss!.state = "approach";
+    encounter.boss!.force("s_thiem");
+    encounter.boss!.force("s_nguyet");
+    expect(said.filter((id) => id === "borrowed-ally")).toHaveLength(1);
+  });
+
+  it("never lets a word with the hostile master end the run before he can fight", () => {
+    for (const wait of [0.3, 1, 1.6, 2.2]) {
+      const { combat, encounter, npc, memory } = createRun();
+      const run = (seconds: number) => {
+        for (let t = 0; t < seconds; t += FIXED_STEP) {
+          combat.composure = 100;
+          combat.update(FIXED_STEP, still);
+          encounter.update(FIXED_STEP);
+        }
+      };
+      encounter.begin();
+      for (const enemy of combat.enemies) enemy.hit(1e6, 0, 0);
+      encounter.startBoss();
+      encounter.boss!.hit(1e6, 0, 0);
+      run(0.2);
+      expect(encounter.stage).toBe("aftermath");
+      memory.purge("ten-su-phu");
+      for (let i = 0; i < 900 && npc.state.allegiance !== "Hostile"; i++) run(FIXED_STEP);
+      run(wait);
+      npc.talk();
+      run(1);
+      npc.closeTalk();
+      run(6);
+      expect(encounter.stage).toBe("aftermath");
+      expect(encounter.mentorFoe).not.toBeNull();
+    }
+  });
+
+  it("lets the dead have the last word", () => {
+    let spoken = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const died: { kind: string; at: number }[] = [];
+      const said: { id: string; at: number }[] = [];
+      const over: string[] = [];
+      const run = play(seed, { parry: 0.6, extract: true }, 600, ({ combat, npc, encounter }) => {
+        combat.events.on("enemyHit", ({ enemy, killed }) => killed && died.push({ kind: enemy.def.kind, at: encounter.time }));
+        npc.events.on("line", (line) => {
+          said.push({ id: line.id, at: encounter.time });
+          // Being recognised, emptied or beaten while the pupil still falls is worth breaking it for.
+          if (encounter.hushed && !/^(known|hollow|defeated)/.test(line.id)) over.push(line.id);
+        });
+        // The natural finisher: the last blow is a memory in flames, and it turns to ash in the silence.
+        combat.events.on("enemyHit", ({ enemy }) => {
+          if (enemy.def.kind === "boss" && enemy.hp < 200 && seed % 2) combat.sacrifice(seed % 5);
+        });
+      });
+      expect(run.summary).not.toBeNull();
+      expect(over, `seed ${seed}`).toEqual([]);
+      const boss = died.find((d) => d.kind === "boss")!;
+      const lastSoldier = died.filter((d) => d.kind === "grunt").at(-1)!;
+      const after = (t: number, within: number) => said.filter((line) => line.at >= t && line.at < t + within).map((line) => line.id);
+      expect(after(boss.at, 3).filter((id) => /^(down|hollow-down|engage)/.test(id)), `seed ${seed}`).toEqual([]);
+      expect(after(lastSoldier.at, 1.5).filter((id) => id.startsWith("wave")), `seed ${seed}`).toEqual([]);
+      spoken += after(boss.at, 6).length > 0 ? 1 : 0;
+    }
+    // Nobody keeps silent for good, either.
+    expect(spoken).toBeGreaterThanOrEqual(19);
+  });
+
+  it("does not lose the master's own last words when both fall in one blow", () => {
+    const run = createRun();
+    run.memory.purge("ten-su-phu");
+    run.encounter.startBoss();
+    const go = (seconds: number) => {
+      for (let t = 0; t < seconds; t += FIXED_STEP) {
+        run.combat.composure = 100;
+        run.encounter.update(FIXED_STEP);
+      }
+    };
+    go(14);
+    const said: string[] = [];
+    run.npc.events.on("line", (line) => said.push(line.id));
+    run.combat.enemies.forEach((e) => e.hit(1e6, 0, 0));
+    go(6);
+    expect(said.some((id) => id.startsWith("defeated"))).toBe(true);
+  });
+
+  it("lets every one of the master's lines be heard before the next", () => {
+    /** Everything he says from now on, with its time. */
+    const listen = ({ npc, encounter }: ReturnType<typeof createRun>) => {
+      const said: { id: string; at: number }[] = [];
+      npc.events.on("line", (line) => said.push({ id: line.id, at: encounter.time }));
+      return said;
+    };
+    const go = (run: ReturnType<typeof createRun>, seconds: number) => {
+      for (let t = 0; t < seconds; t += FIXED_STEP) {
+        run.combat.composure = 100;
+        run.encounter.update(FIXED_STEP);
+      }
+    };
+    const kill = (run: ReturnType<typeof createRun>) => run.combat.enemies.forEach((e) => e.alive && e.hit(1e6, 0, 0));
+
+    // A memory burned to win the wave: his answer comes 0.9 s after the last blow.
+    const wave = createRun();
+    wave.encounter.begin();
+    kill(wave);
+    go(wave, 2);
+    kill(wave);
+    const first = listen(wave);
+    go(wave, 0.9);
+    wave.memory.purge("nhat-thiem", true);
+    go(wave, 9);
+    expect(first.slice(0, 3).map((l) => l.id)).toEqual(["purge-willing", "wave-ally", "boss-ally"]);
+    expect(first[1]!.at - first[0]!.at).toBeGreaterThan(3);
+
+    // He knows him again while the boss is still falling: nothing talks over that.
+    const reunion = createRun();
+    reunion.memory.purge("ten-su-phu");
+    reunion.encounter.startBoss();
+    go(reunion, 14);
+    expect(reunion.encounter.mentorFoe?.alive).toBe(true);
+    reunion.encounter.boss!.hit(1e6, 0, 0);
+    go(reunion, 0.5);
+    const second = listen(reunion);
+    reunion.encounter.mentorFoe!.leave();
+    reunion.npc.recognise();
+    go(reunion, 9);
+    expect(second.map((l) => l.id).slice(0, 2)).toEqual(["known", "down-ally"]);
+    expect(second[1]!.at - second[0]!.at).toBeGreaterThan(4);
+
+    // About to turn when the boss dies: his words over the dead come first, and in full.
+    const turning = createRun();
+    turning.encounter.startBoss();
+    turning.memory.purge("ten-su-phu");
+    go(turning, 11);
+    turning.encounter.boss!.hit(1e6, 0, 0);
+    const third = listen(turning);
+    go(turning, 9);
+    expect(third.map((l) => l.id).slice(0, 2)).toEqual(["down-hostile", "engage-after"]);
+    expect(third[1]!.at - third[0]!.at).toBeGreaterThan(3);
+  });
+
+  it("does not send the next wave into a conversation", () => {
+    const run = createRun();
+    run.encounter.begin();
+    for (const enemy of run.combat.enemies) enemy.hit(1e6, 0, 0);
+    run.npc.talk();
+    wait(run, 10);
+    expect(run.encounter.wave).toBe(1);
+    run.npc.closeTalk();
+    wait(run, 2);
+    expect(run.encounter.wave).toBe(2);
+  });
+
+  it("stops every walk when the run ends", () => {
+    const { combat, enemy } = duel("grunt");
+    for (let t = 0; t < 0.4; t += FIXED_STEP) combat.update(FIXED_STEP, { x: 1, z: 0 });
+    expect(Math.hypot(combat.player.vel.x, combat.player.vel.z)).toBeGreaterThan(1);
+    combat.settle();
+    expect(combat.player.vel).toEqual({ x: 0, z: 0 });
+    expect(combat.player.prev).toEqual(combat.player.pos);
+    expect(enemy.speedNow).toBe(0);
+  });
+});
+
+describe("Reading his own name", () => {
+  /** Forty fights of one habit. */
+  function habit(bot: Parameters<typeof play>[1], burned: string[] = []) {
+    const sum = { gone: 0, broken: 0, devour: 0, remembered: 0, finished: 0, mostHalved: 0 };
+    for (let seed = 1; seed <= 40; seed++) {
+      let halved = 0;
+      const run = play(seed, bot, 600, ({ combat, memory }) => {
+        for (const id of burned) memory.purge(id);
+        combat.events.on("halved", () => (halved += 1));
+        combat.events.on("strike", ({ move }) => move.id === "b_devour" && (sum.devour += 1));
+        combat.events.on("recite", ({ how }) => {
+          if (how === "gone") sum.gone += 1;
+          if (how === "broken") sum.broken += 1;
+        });
+      });
+      sum.mostHalved = Math.max(sum.mostHalved, halved);
+      if (run.summary) sum.finished += 1;
+      if (run.summary?.ending === "remembered") sum.remembered += 1;
+    }
+    return sum;
+  }
+
+  it("cannot be stopped by feet alone, and costs whoever knows only one key everything", () => {
+    const { gone, broken, remembered, finished } = habit({ parry: 0, extract: false, skills: "never" });
+    expect(gone / 40).toBeGreaterThan(3);
+    expect(broken / gone).toBeLessThan(0.1);
+    expect(remembered).toBeLessThanOrEqual(8);
+    expect(finished).toBe(40);
+  });
+
+  it("is cut off by the master's lessons, and mostly not without them", () => {
+    const kept = habit({ parry: 0.5, extract: true, skills: "reading" });
+    const lost = habit({ parry: 0.5, extract: true, skills: "reading" }, ["nhat-thiem", "nguyet-luan"]);
+    expect(kept.broken / kept.gone).toBeGreaterThan(0.7);
+    expect(lost.broken / lost.gone).toBeLessThan(0.5);
+    // Half his name goes only once, however much strength he reads back.
+    expect(Math.max(kept.mostHalved, lost.mostHalved)).toBe(1);
+  });
+
+  it("brings the stroke he needs room for", () => {
+    expect(habit({ parry: 0, extract: true }).devour / 40).toBeGreaterThan(0.6);
+  });
+
+  it("goes on through a mercy, but not through a fire in his belly", () => {
+    const run = duel("boss");
+    const { combat, enemy, memory } = run;
+    enemy.digest();
+    enemy.hit(1, 0, 0);
+    expect(enemy.state).toBe("fading");
+    combat.recover();
+    enemy.falter();
+    enemy.interrupt(0, 5);
+    expect(enemy.state).toBe("fading");
+    expect(combat.target).toBeNull();
+    const hp = enemy.hp;
+    enemy.hit(200, 0, 0);
+    expect(enemy.hp).toBe(hp);
+    combat.swallowed.push("nhat-thiem");
+    memory.purge("nhat-thiem", true);
+    expect(enemy.hp).toBeLessThanOrEqual(hp - INNER_FIRE);
+    // He comes back far away, inside the ring, and one cut is enough to open him.
+    until(run, () => enemy.state === "recite", 1);
+    expect(Math.hypot(enemy.pos.x, enemy.pos.z)).toBeLessThanOrEqual(RECITE.edge + 0.01);
+    expect(Math.hypot(enemy.pos.x - combat.player.pos.x, enemy.pos.z - combat.player.pos.z)).toBeGreaterThan(6);
+    enemy.hit(1, 0, 0);
+    expect(enemy.state).toBe("stagger");
+    expect(combat.extractState).toBeNull();
   });
 });
 

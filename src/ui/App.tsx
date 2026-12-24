@@ -3,8 +3,8 @@ import { Game } from "../game/Game";
 import { createDebugApi } from "../game/snapshot";
 import type { UiState } from "../game/UiBridge";
 import { DialogueBox } from "./DialogueBox";
-import { EndingScreen, LoadingScreen, PauseMenu, TitleScreen } from "./Screens";
-import { ExtractPrompt, FoeName, ParryCue, StatusPanel, Toast, TopBar } from "./Hud";
+import { EndingScreen, FailureScreen, LoadingScreen, PauseMenu, TitleScreen } from "./Screens";
+import { BurnPrices, ExtractPrompt, FoeName, ParryCue, StatusPanel, Toast, TopBar } from "./Hud";
 import { MemoryDeck } from "./MemoryDeck";
 import { MemoryLog } from "./MemoryLog";
 import { PerfOverlay } from "./PerfOverlay";
@@ -13,9 +13,17 @@ import { PurgeModal } from "./PurgeModal";
 export function App() {
   const host = useRef<HTMLDivElement>(null);
   const [game, setGame] = useState<Game | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
 
   useEffect(() => {
-    const created = new Game(host.current!);
+    let created: Game;
+    try {
+      created = new Game(host.current!);
+    } catch (error) {
+      console.error(error);
+      setFailure("Trình duyệt này không mở được WebGL 2. Hãy bật tăng tốc phần cứng hoặc thử trình duyệt khác.");
+      return;
+    }
     const api = createDebugApi(created);
     window.__MEMORY_THIEF__ = api;
     setGame(created);
@@ -30,6 +38,7 @@ export function App() {
     <main className="app">
       <div className="viewport" ref={host} />
       {game && <Overlay game={game} />}
+      {failure && <FailureScreen message={failure} />}
     </main>
   );
 }
@@ -39,11 +48,14 @@ function Overlay({ game }: { game: Game }) {
   const playing = state.phase === "playing" || state.phase === "paused";
   return (
     <>
-      {(state.phase === "loading" || state.phase === "error") && <LoadingScreen state={state} />}
+      {state.phase === "loading" && <LoadingScreen progress={state.progress} />}
+      {state.phase === "error" && <FailureScreen message={state.error ?? "Lỗi không rõ"} />}
       {state.phase === "title" && <TitleScreen game={game} />}
-      {(playing || state.phase === "purge") && <PlayHud game={game} state={state} hidden={state.phase === "purge"} />}
-      {state.phase === "paused" && !state.logOpen && <PauseMenu game={game} />}
-      {state.phase === "purge" && state.purge && <PurgeModal game={game} purge={state.purge} purges={state.memory.purges} />}
+      {(playing || state.phase === "purge") && <PlayHud game={game} state={state} hidden={state.phase === "purge" || (state.phase === "paused" && !state.logOpen)} covered={state.phase === "paused"} />}
+      {state.phase === "paused" && !state.logOpen && <PauseMenu game={game} state={state} />}
+      {/* Outside the HUD: a word about a lost picture has to be seen while the HUD is dimmed, and above the menu. */}
+      {(playing || state.phase === "purge") && state.toast && <Toast key={state.toast.key} text={state.toast.text} below={state.voice !== null} />}
+      {state.phase === "purge" && state.purge && <PurgeModal game={game} purge={state.purge} memory={state.memory} swallowed={state.swallowed} />}
       {state.phase === "ended" && state.summary && <EndingScreen game={game} state={state} summary={state.summary} />}
       {state.logOpen && <MemoryLog game={game} memory={state.memory} />}
       {state.perfOpen && <PerfOverlay game={game} />}
@@ -51,23 +63,33 @@ function Overlay({ game }: { game: Game }) {
   );
 }
 
-function PlayHud({ game, state, hidden }: { game: Game; state: UiState; hidden: boolean }) {
+interface PlayHudProps {
+  game: Game;
+  state: UiState;
+  /** Faded out behind the purge dialog and the pause menu. */
+  hidden: boolean;
+  /** Out of reach, but still visible beside the log. */
+  covered: boolean;
+}
+
+function PlayHud({ game, state, hidden, covered }: PlayHudProps) {
   return (
-    <div className="hud" inert={hidden} data-dim={hidden || undefined}>
+    <div className="hud" inert={hidden || covered} data-dim={hidden || undefined}>
       <StatusPanel state={state} />
       <FoeName foe={state.foe} />
-      <TopBar game={game} />
-      {state.parryCue !== null && !state.extract && <ParryCue key={state.parryCue} />}
+      <TopBar game={game} muted={state.sound.muted} />
+      {state.parryCue !== null && !state.extract && <ParryCue key={state.parryCue.key} lesson={state.parryCue.lesson} />}
       {state.extract && <ExtractPrompt key={state.extract.key} game={game} extract={state.extract} />}
-      {state.toast && <Toast key={state.toast.key} text={state.toast.text} />}
+      {state.voice && <Toast key={state.voice.key} text={state.voice.text} voice={state.voice.who} />}
       <div className="lower">
-        {state.canTalk && !state.line && (
+        {state.canTalk && state.line?.mode !== "talk" && (
           <p className="talk-prompt">
             <kbd>E</kbd> Nói chuyện với {state.speaker}
           </p>
         )}
-        {state.line && <DialogueBox game={game} line={state.line} />}
-        {state.line?.mode !== "talk" && <MemoryDeck game={game} memory={state.memory} blade={state.blade} />}
+        {state.arming && <BurnPrices options={state.arming} memory={state.memory} />}
+        {state.line && !state.arming && <DialogueBox game={game} line={state.line} covered={covered} />}
+        {state.line?.mode !== "talk" && <MemoryDeck game={game} memory={state.memory} blade={state.blade} swallowed={state.swallowed} allegiance={state.npc.allegiance} />}
       </div>
     </div>
   );

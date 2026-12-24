@@ -7,6 +7,9 @@ import type { NPCState, SpokenLine } from "./narrative/NPCSystem";
 export type Phase = "loading" | "title" | "playing" | "paused" | "purge" | "ended" | "error";
 
 /** Everything React may show. It changes only on discrete events, never per frame. */
+/** Whoever speaks and is not the master. */
+export type Voice = "boss" | "soldier";
+
 export interface UiState {
   phase: Phase;
   progress: number;
@@ -16,22 +19,39 @@ export interface UiState {
   speaker: string;
   line: SpokenLine | null;
   purge: { cause: string; options: BurnPreview[] } | null;
-  extract: { key: number; move: string; available: boolean } | null;
-  parryCue: number | null;
+  extract: { key: number; label: string; available: boolean } | null;
+  /** `lesson` marks the first call ever, which also explains itself. */
+  parryCue: { key: number; lesson: boolean } | null;
+  /** `F` is held: the price of burning each active card, before it is paid. */
+  arming: BurnPreview[] | null;
+  /** One hard blow from breaking. */
+  frayed: boolean;
+  /** Card ids the boss has swallowed. */
+  swallowed: readonly string[];
   canTalk: boolean;
-  foe: { name: string; erased: number; hint: string } | null;
+  /** `reading`: he is reading the letters that are left, one after the other. */
+  foe: { name: string; erased: number; hint: string; reading?: boolean } | null;
   objective: string;
   blade: { id: BladeId; name: string; count: number };
   toast: { key: number; text: string } | null;
+  /** What somebody else in the courtyard says. It has its own place, so no notice can wipe out last words. */
+  voice: { key: number; text: string; who: Voice } | null;
+  sound: { volume: number; muted: boolean };
   logOpen: boolean;
   perfOpen: boolean;
   summary: RunSummary | null;
+  /** The ending on screen had never been reached in this browser. */
+  firstTime: boolean;
 }
 
 /** Continuous values. Components write them to the DOM directly, without a React render. */
 export interface HudFrame {
   /** Remaining cooldown per active slot, 1 -> 0. */
   cooldowns: number[];
+  /** The same in whole seconds. */
+  seconds: number[];
+  /** Slot whose key was just refused, or -1. */
+  denied: number;
   /** Remaining extract window, 1 -> 0. */
   extract: number;
 }

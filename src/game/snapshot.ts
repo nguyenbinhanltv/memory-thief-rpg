@@ -1,9 +1,17 @@
+import { measureSound, measureTone } from "./audio/measure";
+import { STOLEN_CARDS } from "./combat/moves";
 import type { MoveId } from "./combat/moves";
 import { CAMERA_MODES } from "./engine/CameraRig";
 import type { CameraMode } from "./engine/CameraRig";
 import type { Game } from "./Game";
-import type { Domain } from "./types";
+import type { Domain, SkillId } from "./types";
 import { erosionShared } from "./vfx/inkErosionShader";
+
+function framed(game: Game) {
+  const { x, z } = game.roninAt;
+  const at = game.rig.look3d(x, 1, z);
+  return { x: at.x, y: at.y };
+}
 
 /**
  * Deterministic hooks for tests, screenshots and the debug overlay: `window.__MEMORY_THIEF__`.
@@ -24,6 +32,7 @@ export function createDebugApi(game: Game) {
       return {
         phase: ui.phase,
         uiRevision: game.ui.revision,
+        objective: ui.objective,
         stage: encounter?.stage ?? null,
         tick: loop.tick,
         time: encounter?.time ?? 0,
@@ -34,6 +43,10 @@ export function createDebugApi(game: Game) {
           z: combat.player.pos.z,
           blade: combat.player.blade.id,
           composure: combat.composure,
+          view: game.roninAt,
+          facing: game.roninFacing,
+          /** Where he is in the picture, -1..1. */
+          frame: framed(game),
         },
         enemies: (combat?.enemies ?? []).map((e) => ({
           kind: e.def.kind,
@@ -45,20 +58,27 @@ export function createDebugApi(game: Game) {
           z: e.pos.z,
           available: e.availableMoves(),
         })),
-        extract: combat?.extractState ? { left: combat.extractState.left } : null,
+        extract: combat?.extractState ? { left: combat.extractState.left, kind: combat.extractState.enemy.def.kind } : null,
         deck: memory.cards().map(({ id, domain, decay, pinned, origin }) => ({ id, domain, decay, pinned, origin })),
+        swallowed: [...(combat?.swallowed ?? [])],
         anchors: memory.state.anchors,
         purges: memory.state.purges,
         log: memory.state.log.map(({ kind, cardId }) => ({ kind, cardId })),
         npc: { ...npc.state, speaker: npc.speaker, line: ui.line?.id ?? null },
         world: { ...pass.current, reflecting: game.arena?.reflecting ?? false },
         summary: ui.summary,
+        sound: game.soundState,
+        speaking: game.someoneTalks,
+        last: game.lastPage,
+        burn: game.vfx?.burn ?? null,
         render: {
+          frames: game.drawn,
           calls: info.render.calls,
           triangles: info.render.triangles,
           geometries: info.memory.geometries,
           textures: info.memory.textures,
           tracked: registry.size,
+          programs: info.programs?.length ?? 0,
           pixelRatio: renderer.getPixelRatio(),
         },
       };
@@ -78,7 +98,7 @@ export function createDebugApi(game: Game) {
     },
 
     /** Burn the first burnable card of a domain, or a given one, without taking damage. */
-    forcePurge: (domain: Domain, cardId?: string) => game.forcePurge(domain, cardId)?.id ?? null,
+    forcePurge: (domain: Domain, cardId?: string, willing = false) => game.forcePurge(domain, cardId, willing)?.id ?? null,
 
     /** Take a lethal hit: opens the real purge dialog. */
     lethal() {
@@ -103,7 +123,7 @@ export function createDebugApi(game: Game) {
 
     setCamera(mode: CameraMode) {
       game.rig.mode = mode;
-      game.rig.update(0, 0, { ...subjectOf(game) }, true);
+      game.rig.update(0, 0, game.cameraSubject(), true);
     },
 
     begin: () => game.encounter.begin(),
@@ -117,17 +137,39 @@ export function createDebugApi(game: Game) {
       const { player } = game.combat;
       player.pos.x = player.prev.x = x;
       player.pos.z = player.prev.z = z;
-      if (yaw !== undefined) player.yaw = yaw;
+      if (yaw !== undefined) player.yaw = player.prevYaw = yaw;
     },
     /** Make the nearest enemy start a move now. */
     force: (move: MoveId) => target()?.force(move),
     hurt: (amount: number) => target()?.hit(amount, 0, 0),
+    /** Stand up whole: keeps scripted scenes from being cut short by a purge. */
+    rest() {
+      game.combat.composure = 100;
+      game.combat.player.stand(0);
+    },
+    /** Put a stolen move into the deck. */
+    give: (skill: SkillId) => game.memory.steal(STOLEN_CARDS[skill]!),
+    /** Walk along a direction of the world for some ticks. */
+    walk(x: number, z: number, ticks: number) {
+      game.lead = { x, z };
+      game.loop.step(ticks);
+      game.lead = null;
+    },
+    /** Wet prints on the page right now. */
+    prints: () => game.vfx.prints,
     parry: () => game.combat.player.press("parry"),
     extract: () => game.combat.tryExtract(),
     attack: () => game.combat.player.press("attack"),
     skill: (slot: number) => game.combat.useSlot(slot),
     confirmPurge: (id: string) => game.confirmPurge(id),
     exportLog: () => game.exportLog(),
+    /** Peak, loudness and length of every sound, rendered offline: nobody hears it. */
+    measureSound,
+    measureTone,
+
+    /** Compiled shader programs: a new one in the middle of a fight is a hitch. */
+    programs: () =>
+      (game.renderer.info.programs ?? []).map((p) => ({ name: p.name, key: p.cacheKey, short: p.cacheKey.split(",").find((part) => part.startsWith("ink-")) ?? "" })),
 
     /** Tear everything down and report what the renderer still holds. */
     teardown() {
@@ -137,17 +179,6 @@ export function createDebugApi(game: Game) {
     },
   };
   return api;
-}
-
-function subjectOf(game: Game) {
-  const { player, target } = game.combat;
-  return {
-    player: player.pos,
-    playerYaw: player.yaw,
-    focus: target ? target.pos : null,
-    focusHeight: target?.def.height ?? 0,
-    mentor: game.encounter.mentorAt,
-  };
 }
 
 export type DebugApi = ReturnType<typeof createDebugApi>;

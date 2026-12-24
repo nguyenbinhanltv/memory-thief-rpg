@@ -25,6 +25,7 @@ pnpm dev            # http://localhost:5290
 | `pnpm typecheck` | TypeScript, strict |
 | `pnpm test` | Unit tests, including whole runs played by a bot without a renderer |
 | `pnpm build` | Production build in `dist/` |
+| `pnpm shots` | Pictures of the four reference states in `artifacts/shots`, in about ten seconds |
 | `pnpm verify` | Plays the build in headless WebGL, writes `artifacts/verify/*.png` and `report.json`, fails on any console or page error |
 | `pnpm check` | typecheck, test, build and verify |
 
@@ -41,7 +42,9 @@ pnpm dev            # http://localhost:5290
 | `E` | Extract after a parry; talk to the master |
 | `Space` / left `Shift` | Dodge |
 | `1` to `5` | Use the memory in an active slot |
+| `F` held, then `1` to `5` | Burn that memory by choice: one last cast at three times its strength |
 | `Q` | Change blade |
+| `M` | Sound on or off (the volume is in the pause menu) |
 | `←` `→`, middle mouse, wheel | Turn and zoom the camera |
 | `L`, `` ` ``, `Esc` | Memory Log, debug panel, pause |
 
@@ -58,18 +61,48 @@ first, computed from the same rules that apply it. With nothing left to burn, th
 
 **World-Anchor.** One token per run. It keeps one card safe through the next purge, then it is gone.
 
+**Reading the blow.** The mark on the ground fills until the strike lands. While the master is your ally and
+his lessons are whole, he calls the parry early enough to react to.
+
 **Parry-Extract.** A timed parry opens a 1.2 s window. `E` takes a move from the enemy: it goes into
-your deck, and that enemy cannot use it again. Fragments fill the empty slot first, then burned ones.
+your deck, and that enemy cannot use it again. Fragments fill the empty slot first, then burned Combat and
+World cards, then the oldest stolen move. A burned Bond goes last: somebody may still remember it.
+Burn a stolen move to stand up again and its living owner has it back; burn it by choice and it is gone for both. Take it again and it comes back faded, then cracked, and
+after the third fire not at all. Whoever was robbed carries a hole through the chest, and so do you while the
+boss holds a memory of yours.
 
 | Burned | In the scene | The master |
 | --- | --- | --- |
-| Combat | The skill, its strokes and any stolen blade disappear; basic cuts get thinner | Disappointed, stops calling out parries |
-| World | Colour, lanterns or the pond's reflection go; the picture turns to ink on parchment | Speaks less, and darker |
+| Combat | The skill, its strokes and any stolen blade disappear; basic cuts get thinner. A stolen move goes back to its living owner, unless you burned it by choice | Disappointed, stops calling out parries, unless the move was stolen |
+| World | The sky's colour, the lanterns or the pond's reflection goes; ink on parchment spreads from where you burned it. Without the pond wounds stop closing; without the lanterns the mark of a blow shows late | Speaks less, and darker |
 | Bond | His name leaves the dialogue box, or the sect cloak burns | Ally → Stranger at once, Hostile 9 s later or on the second Bond; joins the boss fight, or waits until it is over |
 
 **Endings.** *Remembered Self* with both Bond memories kept, *No-Self (Vô Ngã)* with every World and
-Bond memory burned. The rules also allow burning only some of them, so there is a third ending,
-*Fragmented Self*, for everything in between. The run exports as Markdown.
+Bond memory burned, *Memory Thief* when you took a burned Bond back from the master, and *Fragmented
+Self* for everything in between. The run exports as Markdown.
+
+**Swallowed names.** Below half strength the boss swallows a skill with every hit he lands, two at most.
+Parry him and extract to take it back, or burn that memory while he holds it and hurt him from the inside.
+He cannot hold a name for long, his own least of all: now and then he melts away and reads it to himself on the far
+side of the courtyard. Feet are too slow to stop him. The master's two lessons are not.
+While he holds one of your moves he fights with it. Parry that stroke and exactly that memory comes back.
+
+**His old name.** He was the master's pupil once. Call the master beside him and he stops to listen, one time
+only. From then on he hungers for that name, so anchor it if you mean to keep it.
+
+**Stealing yourself back.** A hostile master below half strength can be parried and robbed of what he
+remembers of you. The Bond returns, cracked. He puts the staff down and does not know you any more.
+
+**Or lower the sword.** Parry him three times without cutting him below half his strength and he knows whose
+guard it is. `E` then puts the sword down, and with it every move you stole. He is on your side again for good,
+whatever you burn afterwards: *Someone Remembers (Còn Người Nhớ)*.
+
+**Sound.** Everything is synthesised, there are no audio files. The memories hold the music up: twilight the long
+tones, the lantern festival the bells, the pond the echo, and the master's name the last note of every phrase.
+Burn one and its voice falls silent.
+
+**Voices.** Nobody is recorded. Every line is spoken by a synthesised đàn bầu that bends to the written tones. The Name
+Eater has no tones left, until the moment he dies with his own name back.
 
 ## How it is built
 
@@ -78,6 +111,7 @@ scripts/blender/      kit.py (modelling kit, vertex colour, baked occlusion), bu
 scripts/              build-assets.mjs, browser.mjs, verify.mjs
 src/game/engine/      GameLoop, MemoryEngine, Encounter, CameraRig, Input, DisposalRegistry
 src/game/combat/      moves (all numbers), Player, EnemyAI, CombatSystem
+src/game/audio/       score (pure), synth, sounds, Soundscape, offline measurement
 src/game/narrative/   dialogue (data), NPCSystem, consequences, endings
 src/game/vfx/         inkErosionShader, worldMemoryPass, worldLayers, inkMaterial, Vfx
 src/game/anim/        Puppet, clips, Cloth
@@ -85,6 +119,7 @@ src/game/world/       Assets, Arena, ActorView
 src/game/Game.ts      wires the simulation to the picture and the UI
 src/game/snapshot.ts  window.__MEMORY_THIEF__
 src/ui/               React overlay
+docs/                 memory-log.md (what each polish round changed), polish-backlog.md
 ```
 
 - Combat, memory, narrative and the encounter run without Three.js, at a fixed 60 Hz on their own

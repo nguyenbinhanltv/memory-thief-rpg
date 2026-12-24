@@ -22,14 +22,14 @@ const state = () => run(() => window.__MEMORY_THIEF__.snapshot());
 const step = (ticks) => run((n) => window.__MEMORY_THIEF__.step(n), ticks);
 
 /** Screenshot plus the mean HSV saturation of the 3D canvas, HUD excluded. */
-async function shot(name) {
+async function shot(name, area = { x: 0, y: 0, width: 1, height: 1 }) {
   // Let CSS transitions finish: they run on real time, the held simulation does not.
   await page.waitForTimeout(1400);
   await page.screenshot({ path: join(out, `${name}.png`) });
-  await page.addStyleTag({ content: ".hud{visibility:hidden}" }).then((tag) => tag.evaluate((n) => (n.id = "no-hud")));
+  await page.addStyleTag({ content: ".hud,.toast{visibility:hidden}" }).then((tag) => tag.evaluate((n) => (n.id = "no-hud")));
   const png = (await page.screenshot()).toString("base64");
   await run(() => document.getElementById("no-hud").remove());
-  return run(async (data) => {
+  return run(async ([data, box]) => {
     const image = new Image();
     image.src = `data:image/png;base64,${data}`;
     await image.decode();
@@ -37,20 +37,62 @@ async function shot(name) {
     canvas.width = 160;
     canvas.height = 90;
     const c = canvas.getContext("2d");
-    c.drawImage(image, 0, 0, 160, 90);
+    c.drawImage(image, box.x * image.width, box.y * image.height, box.width * image.width, box.height * image.height, 0, 0, 160, 90);
     const { data: px } = c.getImageData(0, 0, 160, 90);
     let saturation = 0;
     let light = 0;
+    let red = 0;
     for (let i = 0; i < px.length; i += 4) {
       const hi = Math.max(px[i], px[i + 1], px[i + 2]);
       const lo = Math.min(px[i], px[i + 1], px[i + 2]);
       saturation += hi ? (hi - lo) / hi : 0;
       light += (px[i] + px[i + 1] + px[i + 2]) / 765;
+      if (px[i] - Math.max(px[i + 1], px[i + 2]) > 60) red += 1;
     }
     const n = px.length / 4;
-    return { saturation: saturation / n, light: light / n };
-  }, png);
+    let square = 0;
+    for (let i = 0; i < px.length; i += 4) square += ((px[i] + px[i + 1] + px[i + 2]) / 765 - light / n) ** 2;
+    // Hard steps between neighbours, at full size: what the eye reads as stairs along a line.
+    canvas.width = Math.round(box.width * image.width);
+    canvas.height = Math.round(box.height * image.height);
+    c.drawImage(image, -Math.round(box.x * image.width), -Math.round(box.y * image.height));
+    const { data: full } = c.getImageData(0, 0, canvas.width, canvas.height);
+    const luma = (i) => full[i] * 0.299 + full[i + 1] * 0.587 + full[i + 2] * 0.114;
+    let steps = 0;
+    for (let y = 0; y < canvas.height; y++)
+      for (let x = 1; x < canvas.width; x++) {
+        const i = (y * canvas.width + x) * 4;
+        if (Math.abs(luma(i) - luma(i - 4)) > 110) steps += 1;
+      }
+    return { saturation: saturation / n, light: light / n, red: red / n, spread: Math.sqrt(square / n), steps };
+  }, [png, area]);
 }
+
+/** Share of pixels that differ visibly between two PNG screenshots. */
+const difference = (a, b) =>
+  run(
+    async (pair) => {
+      const [x, y] = await Promise.all(
+        pair.map(async (data) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${data}`;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width;
+          canvas.height = image.height;
+          const c = canvas.getContext("2d");
+          c.drawImage(image, 0, 0);
+          return c.getImageData(0, 0, image.width, image.height).data;
+        }),
+      );
+      let changed = 0;
+      for (let i = 0; i < x.length; i += 4) {
+        if (Math.max(Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2])) > 6) changed += 1;
+      }
+      return changed / (x.length / 4);
+    },
+    [a.toString("base64"), b.toString("base64")],
+  );
 
 /** Moves the held clock tick by tick until a predicate over the snapshot holds. -1: it never did. */
 async function until(test, limit = 600) {
@@ -71,7 +113,8 @@ async function playToEnding(prefer) {
         if (s.phase !== "playing") return s.phase;
         const windup = s.enemies.find((e) => e.state === "windup");
         if (windup && windup.strikeIn < 0.12 && windup.strikeIn > 0.05 && s.tick % 7 < 4) m.parry();
-        else if (s.extract) m.extract();
+        // The bot never robs the master: that is another ending, checked on its own above.
+        else if (s.extract && s.extract.kind !== "mentor") m.extract();
         else {
           const foe = s.enemies.find((e) => e.state !== "dead");
           if (foe && Math.hypot(foe.x - s.player.x, foe.z - s.player.z) > 2.6 && s.player.state === "move") {
@@ -97,10 +140,39 @@ async function playToEnding(prefer) {
 }
 
 try {
+  // Everything a fight needs is compiled before the title screen shows.
+  const compiled = (await state()).render.programs;
+
+  // Listen to the running game, not to a table: an analyser on whatever reaches the loudspeaker.
+  const listen = () =>
+    run(() => {
+      const connect = AudioNode.prototype.connect;
+      AudioNode.prototype.connect = function (to, ...rest) {
+        if (to instanceof AudioDestinationNode && this.context instanceof AudioContext) connect.call(this, (window.__ear = new AnalyserNode(this.context, { fftSize: 32768 })));
+        return connect.call(this, to, ...rest);
+      };
+      window.__starts = 0;
+      for (const kind of [OscillatorNode, AudioBufferSourceNode]) {
+        const { start } = kind.prototype;
+        kind.prototype.start = function (...args) {
+          window.__starts += 1;
+          return start.apply(this, args);
+        };
+      }
+    });
+  const loud = () =>
+    run(() => {
+      const data = new Float32Array(window.__ear.fftSize);
+      window.__ear.getFloatTimeDomainData(data);
+      return Math.sqrt(data.reduce((sum, v) => sum + v * v, 0) / data.length);
+    });
+  await listen();
+
   // ---------------------------------------------------------------- real time and real keys
   await page.getByRole("button", { name: "Bước vào sân" }).click();
   await page.waitForTimeout(500);
   const live0 = await state();
+  check("sound starts with the first click", live0.sound === "running", live0.sound);
   await page.keyboard.down("KeyW");
   await page.waitForTimeout(350);
   await page.keyboard.up("KeyW");
@@ -110,12 +182,123 @@ try {
   check("requestAnimationFrame drives the simulation", elapsed > 45, `${elapsed} ticks`);
   check("W walks towards the gate", live1.player.z < live0.player.z - 0.6, `z ${live0.player.z.toFixed(2)} -> ${live1.player.z.toFixed(2)}`);
   check("React hears about events, not frames", live1.uiRevision - live0.uiRevision <= 5, `${live1.uiRevision - live0.uiRevision} updates in ${elapsed} ticks`);
-  check("pixel ratio is capped at 2", live1.render.pixelRatio <= 2, live1.render.pixelRatio);
+
+  await page.waitForTimeout(900);
+  const playing = await loud();
+  await page.keyboard.press("KeyM");
+  await page.waitForTimeout(1300);
+  const mute = await loud();
+  await page.keyboard.press("KeyM");
+  await page.waitForTimeout(2500);
+  const again = await loud();
+  check("music plays, M silences it and brings it back", playing > 0.012 && mute < 1e-4 && again > 0.012, [playing, mute, again].map((v) => v.toFixed(4)).join(" "));
+
+  // Wind and water alone stay below that: only music passes.
+  await run(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForTimeout(150);
+  const away = (await state()).sound;
+  await run(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForTimeout(150);
+  // The game has paused itself, and the pause menu is silent too.
+  const seen = await state();
+  if (seen.phase === "paused") await page.keyboard.press("Escape");
+  await page.waitForTimeout(250);
+  check("a hidden tab is silent, and stays so until the game goes on", away === "suspended" && seen.sound === "suspended" && (await state()).sound === "running", `${away}, ${seen.phase} ${seen.sound}`);
+
+  // The master speaks for as long as his box is open.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.place(-2.2, 2.4);
+  });
+  await page.waitForTimeout(300);
+  await page.keyboard.press("KeyE");
+  await page.waitForTimeout(400);
+  const talks = await state();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(80);
+  const quiet0 = await state();
+  check("the master's voice stops when his box closes", talks.npc.line === "ally-greet" && talks.speaking && !quiet0.speaking, `${talks.npc.line} ${talks.speaking} -> ${quiet0.speaking}`);
+
+  // ---------------------------------------------------------------- pause, resize
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(250);
+  const quiet = await state();
+  check("sound stops behind the pause menu", quiet.sound === "suspended", quiet.sound);
+  const held0 = quiet.render.frames;
+  await page.waitForTimeout(1000);
+  const held1 = (await state()).render.frames;
+  check("the scene rests behind the pause menu", held1 - held0 <= 15, `${held1 - held0} pictures in a second`);
+  await page.locator(".volume input").focus();
+  await page.keyboard.press("Home");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+  const slid = await state();
+  await page.keyboard.press("KeyM");
+  const back = await run(() => localStorage.getItem("memory-thief:volume"));
+  check("the slider lets go of Esc, and M finds a volume to come back to", slid.phase === "playing" && Number(back) > 0.5, `${slid.phase}, ${back}`);
+  await run(() => {
+    // Order of events in each frame: the message arrives after layout, observers and painting.
+    const log = (window.__order = []);
+    const canvas = document.querySelector("canvas.stage");
+    const width = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, "width");
+    Object.defineProperty(canvas, "width", { configurable: true, get: () => width.get.call(canvas), set: (v) => (log.push("size"), width.set.call(canvas, v)) });
+    const gl = canvas.getContext("webgl2");
+    for (const name of ["drawArrays", "drawElements"]) {
+      const real = gl[name];
+      gl[name] = (...args) => (log.at(-1) !== "draw" && log.push("draw"), real.apply(gl, args));
+    }
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => log.push("end");
+    const frame = () => (port2.postMessage(0), (window.__orderFrame = requestAnimationFrame(frame)));
+    frame();
+  });
+  for (let i = 1; i <= 5; i++) {
+    await page.setViewportSize({ width: 1440 - 40 * i, height: 810 - 20 * i });
+    await page.waitForTimeout(120);
+  }
+  await page.setViewportSize({ width: 1440, height: 810 });
+  await page.waitForTimeout(200);
+  const order = await run(() => {
+    cancelAnimationFrame(window.__orderFrame);
+    delete document.querySelector("canvas.stage").width;
+    return window.__order;
+  });
+  const black = order.filter((event, i) => event === "end" && order[i - 1] === "size").length;
+  const sizes = order.filter((event) => event === "size").length;
+  check("resizing never shows an empty frame", sizes >= 5 && black === 0, `${sizes} resizes, ${black} empty frames`);
+
+  // ---------------------------------------------------------------- the same script gives the same picture
+  await run(() => window.__MEMORY_THIEF__.hold());
+  const twin = [];
+  for (const extra of [7, 131]) {
+    await run((n) => {
+      const m = window.__MEMORY_THIEF__;
+      m.step(n);
+      m.restart();
+      m.place(0, 0, Math.PI);
+      m.begin();
+      m.step(110);
+      m.force("g_chop");
+      m.attack();
+      m.step(30);
+    }, extra);
+    const style = await page.addStyleTag({ content: ".hud,.toast{visibility:hidden}" });
+    twin.push(await page.screenshot());
+    await style.evaluate((n) => n.remove());
+  }
+  const drift = await difference(...twin);
+  check("restart resets the picture, not only the rules", drift < 0.0005, `${(drift * 100).toFixed(3)}% of pixels differ`);
 
   // ---------------------------------------------------------------- 1. intact world, Ally Mentor
   await run(() => {
     const m = window.__MEMORY_THIEF__;
-    m.hold();
     m.restart();
     m.step(70);
   });
@@ -132,6 +315,13 @@ try {
     m.step(12);
   });
   await page.keyboard.press("KeyE");
+  await page.waitForTimeout(80);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  check("arrows and Enter pick a choice", (await state()).npc.line === "ally-enemy", (await state()).npc.line);
+  await page.keyboard.press("Escape");
+  await step(2);
+  await page.keyboard.press("KeyE");
   await step(100);
   const talk = await state();
   await shot("dialogue");
@@ -139,6 +329,28 @@ try {
   await page.keyboard.press("Digit1");
   check("number keys pick a choice", (await state()).npc.line === "ally-parry");
   await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("KeyL");
+  await page.keyboard.press("KeyL");
+  check("closing the log returns to the pause menu", (await state()).phase === "paused" && (await page.locator(".pause").isVisible()));
+  await shot("pause");
+  await page.locator(".carried li", { hasText: "Tên Sư Phụ" }).getByRole("button").click();
+  const anchored = (await state()).deck.find((c) => c.id === "ten-su-phu").pinned;
+  check("the pause menu lists seven memories and anchors one", anchored && (await page.locator(".carried li").count()) === 7 && (await page.locator('.card[data-card="ten-su-phu"][data-pinned]').count()) === 1);
+  await page.locator(".carried li", { hasText: "Tên Sư Phụ" }).getByRole("button").click();
+  for (let i = 0; i < 12; i++) await page.keyboard.press("Tab");
+  check("Tab cannot reach the HUD behind the pause menu", await run(() => !document.activeElement.closest(".hud")));
+  await page.keyboard.press("Escape");
+
+  await page.keyboard.down("KeyW");
+  await step(2);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  const from = (await state()).player.z;
+  await step(20);
+  const walked = from - (await state()).player.z;
+  await page.keyboard.up("KeyW");
+  check("a key held through a pause still walks", walked > 0.4, `${walked.toFixed(2)} m`);
 
   // ---------------------------------------------------------------- 2. Parry-Extract
   await run(() => {
@@ -174,6 +386,21 @@ try {
   });
   await shot("erosion-scrub");
   check("uProgress can be scrubbed", (await run(() => window.__MEMORY_THIEF__.scrubbed)) === 0.55);
+  // The number is easy to read back. What counts is that strokes are there, and then are not.
+  const strokes = [];
+  for (const value of [1, 0.35, 0.92]) {
+    await run((v) => {
+      const m = window.__MEMORY_THIEF__;
+      m.scrub(v);
+      m.step(0);
+    }, value);
+    const style = await page.addStyleTag({ content: ".hud,.toast{visibility:hidden}" });
+    strokes.push(await page.screenshot());
+    await style.evaluate((n) => n.remove());
+  }
+  const laid = await difference(strokes[0], strokes[1]);
+  const worn = await difference(strokes[0], strokes[2]);
+  check("erosion paints a stroke and then eats it", laid > 0.015 && worn < laid * 0.4, `${(laid * 100).toFixed(1)}% -> ${(worn * 100).toFixed(1)}% of the picture`);
   await run(() => window.__MEMORY_THIEF__.scrub(null));
 
   // ---------------------------------------------------------------- 3. World memory purged
@@ -188,7 +415,12 @@ try {
   const ticksBefore = (await state()).tick;
   await step(30);
   check("the purge dialog pauses the simulation", (await state()).tick === ticksBefore);
+  for (let i = 0; i < 4; i++) await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+  check("Escape cannot close the purge dialog", await run(() => document.querySelector("dialog.purge")?.open === true));
   await page.locator('dialog.purge input[value="hoang-hon"]').check({ force: true });
+  const fading = await page.locator("dialog.purge label[data-fading] .card-name").allInnerTexts();
+  check("the cards that would fade are marked on the row", fading.join(", ") === "Hồ Soi Trăng, Đêm Hội Đèn Lồng", fading.join(", "));
   await shot("purge-choice");
   const price = await page.locator("dialog.purge .price").innerText();
   check("the dialog names the price", price.includes("Tà Dương") && price.includes("mất màu") && price.includes("nói ít đi") && price.includes("Hồ Soi Trăng"));
@@ -196,6 +428,21 @@ try {
   await step(40);
   await shot("memory-burning");
   await step(260);
+  const burning = () => run(() => document.getAnimations().filter((a) => a.animationName === "burn" && a.playState === "running").length);
+  await run(() => {
+    window.__MEMORY_THIEF__.talk();
+  });
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(60);
+  check("a burned card does not burn again after a talk", (await burning()) === 0);
+  await run(() => {
+    // Bring the purge line back for the picture.
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(60);
+    m.forcePurge("World", "hoang-hon");
+    m.step(300);
+  });
   const world = await state();
   const worldLook = await shot("world-purged");
   check("world: card burned, domain weakened", world.deck.find((c) => c.id === "hoang-hon").decay === "Voided" && world.deck.find((c) => c.id === "ho-soi-trang").decay === "Faded");
@@ -217,6 +464,106 @@ try {
   check("ink: parchment, not darkness", inkLook.light > intactLook.light && inkLook.saturation < 0.16, `light ${inkLook.light.toFixed(2)}, saturation ${inkLook.saturation.toFixed(3)}`);
   check("ink: skipping the mirror saves draw calls", ink.render.calls < intact.render.calls, `${intact.render.calls} -> ${ink.render.calls}`);
 
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.place(0, 0, Math.PI);
+    m.begin();
+    m.setCamera("duel");
+    m.step(100);
+  });
+  const calm = await shot("ink-calm");
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.force("g_lunge");
+    m.step(38);
+  });
+  const danger = await shot("ink-danger");
+  // The bamboo and the master. The lower limit fails when the box loses its outlines.
+  const lines = await shot("ink-danger", { x: 0, y: 0.18, width: 0.31, height: 0.33 });
+  check("ink: outlines are smooth, not stairs", lines.steps > 500 && lines.steps < 3400, `${lines.steps} hard steps, about 5500 without the pass`);
+  // The forgotten water is a drawing now: dark strokes on it, not a blank page.
+  await run(() => {
+    window.__MEMORY_THIEF__.setCamera("overview");
+    window.__MEMORY_THIEF__.step(90);
+  });
+  const pond = await shot("ink-pond", { x: 0.17, y: 0.27, width: 0.1, height: 0.07 });
+  // Open water only: a tree in the box would pass this check without any pond.
+  check("ink: the dry pond is drawn", pond.spread > 0.022, `spread ${pond.spread.toFixed(3)}`);
+  check("ink: a telegraph is still red", danger.red > calm.red + 0.01, `${(calm.red * 100).toFixed(1)}% -> ${(danger.red * 100).toFixed(1)}% of the picture`);
+
+  // ---------------------------------------------------------------- burning by choice
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.place(0.6, -1.2, Math.PI);
+    m.boss();
+    m.step(150);
+    m.setCamera("duel");
+    m.step(40);
+  });
+  await page.keyboard.down("KeyF");
+  await step(2);
+  const prices = await page.locator(".prices li span").allInnerTexts();
+  await shot("burn-prices");
+  const hpBefore = (await state()).enemies[0].hp;
+  await page.keyboard.press("Digit1");
+  await step(20);
+  await shot("burn-by-choice");
+  await page.keyboard.up("KeyF");
+  await step(90);
+  const spent = await state();
+  check("F shows the price of the four living skills", prices.length === 4 && prices[0].includes("mất lời nhắc đỡ đòn") && prices[3].includes("Người lạ"), prices.join(" | "));
+  check("F and a number burn a memory for one great blow", hpBefore - spent.enemies[0].hp > 90 && spent.deck.find((c) => c.id === "nhat-thiem").decay === "Voided", `${(hpBefore - spent.enemies[0].hp).toFixed(0)} damage`);
+  check("the prices leave with the key", (await page.locator(".prices").count()) === 0);
+
+  // F and a conversation: never a talk nobody sees, never a fire without its price.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.step(40);
+    m.place(-2.2, 2.2);
+    m.step(4);
+  });
+  const both = async () => [await page.locator(".dialogue ul").count(), await page.locator(".prices").count()].join();
+  await page.keyboard.down("KeyF");
+  await step(2);
+  await page.keyboard.press("KeyE");
+  await step(2);
+  const talking = await both();
+  // Without a focus the active element is the body, and its text is the whole page.
+  const focus = () => run(() => document.activeElement?.closest(".dialogue button")?.textContent ?? "");
+  await page.keyboard.press("KeyL");
+  await page.waitForTimeout(100);
+  await page.keyboard.press("KeyL");
+  await page.waitForTimeout(100);
+  const focused = await focus();
+  await page.keyboard.press("KeyE");
+  await step(2);
+  const closed = await both();
+  await page.keyboard.up("KeyF");
+  check("talk: with F held the answers are shown, and the prices come back after it", talking === "1,0" && closed === "0,1", `${talking} then ${closed}`);
+  check("talk: the first answer has the focus again after the log", focused.includes("Dạy con đỡ đòn"), focused);
+
+  // ---------------------------------------------------------------- the key of a burned skill
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.step(30);
+    m.forcePurge("Combat", "nhat-thiem");
+    m.step(140);
+    m.setCamera("duel");
+    m.step(60);
+  });
+  await page.keyboard.press("Digit1");
+  await step(14);
+  const reached = await state();
+  check("a burned key is answered by deck and master", (await page.locator('.card[data-denied][data-card="nhat-thiem"]').count()) === 1 && reached.npc.line === "reach-ally", reached.npc.line);
+  await shot("reach");
+
   // ---------------------------------------------------------------- 4. Bond memory purged
   await run(() => {
     const m = window.__MEMORY_THIEF__;
@@ -230,17 +577,19 @@ try {
   check("bond: Ally -> Stranger at once, buff and hints revoked", stranger.npc.allegiance === "Stranger" && !stranger.npc.buff && !stranger.npc.hints);
   check("bond: his name is gone", stranger.npc.speaker === "Người cầm đèn" && (await page.locator(".dialogue h2").textContent()) === "Người cầm đèn");
   await until((s) => s.npc.allegiance === "Hostile", 700);
+  await step(1);
   check("bond: Stranger -> Hostile", (await state()).npc.allegiance === "Hostile");
   await run(() => {
     const m = window.__MEMORY_THIEF__;
     m.boss();
     m.place(-4.2, 1.6);
     m.setCamera("duel");
-    m.step(70);
+    m.step(150);
   });
   const hostile = await state();
   await shot("bond-purged");
   check("bond: the Mentor joins the boss fight", hostile.npc.engaged && hostile.enemies.some((e) => e.kind === "mentor") && hostile.enemies.some((e) => e.kind === "boss"));
+  check("bond: his fight compiles no new shader", hostile.render.programs === compiled, `${compiled} at the title, ${hostile.render.programs} in the fight`);
   check("bond: dialogue shows the Hostile badge", (await page.locator(".dialogue .badge").textContent()) === "Thù địch", hostile.npc.line);
 
   // ---------------------------------------------------------------- log
@@ -251,6 +600,396 @@ try {
   check("the log exports as Markdown", markdown.startsWith("# Kẻ Đánh Cắp Ký Ức") && markdown.includes("**Đốt** Tên Sư Phụ"));
   await page.keyboard.press("KeyL");
 
+  // ---------------------------------------------------------------- stealing yourself back
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.step(40);
+    m.setCamera("follow");
+    // Only the Mentor matters here: put the boss out of the way.
+    while (m.snapshot().enemies.some((e) => e.kind === "boss" && e.hp > 0)) m.hurt(5000);
+    // The Mentor keeps swinging while the boss burns away.
+    for (let i = 0; i < 400 && m.snapshot().enemies.some((e) => e.kind !== "mentor"); i++) {
+      m.rest();
+      m.advance(1);
+    }
+    m.step(1);
+  });
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.hurt(330);
+    m.step(30);
+    const { x, z } = m.snapshot().enemies[0];
+    const d = Math.hypot(x, z) || 1;
+    m.place(x - (x / d) * 1.9, z - (z / d) * 1.9);
+    m.rest();
+    m.step(2);
+    m.force("m_staff");
+  });
+  await until((s) => s.enemies[0].strikeIn !== null && s.enemies[0].strikeIn < 0.13, 200);
+  await page.keyboard.press("KeyK");
+  await until((s) => s.extract !== null, 30);
+  await step(6);
+  await page.waitForTimeout(80);
+  check("reclaim: the prompt offers the lost Bond", (await page.locator(".extract p").textContent()) === "Đoạt lại “Tên Sư Phụ”");
+  await page.keyboard.press("KeyE");
+  await step(75);
+  const hollow = await state();
+  await shot("bond-reclaimed");
+  check("reclaim: the Bond is back, cracked and stolen", hollow.deck.some((c) => c.id === "ten-su-phu" && c.decay === "Fractured" && c.origin === "stolen"));
+  check("reclaim: the Mentor stops fighting and knows nobody", hollow.npc.hollow && !hollow.npc.engaged && hollow.enemies.every((e) => e.kind !== "mentor"), hollow.npc.line);
+  await until((s) => s.phase === "ended", 700);
+  // The camera glides to the last picture and the master walks into it.
+  await step(240);
+  await shot("ending-thief");
+  check("reclaim: the run ends as the Memory Thief", (await state()).summary?.ending === "thief");
+
+  // ---------------------------------------------------------------- the third way
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(30);
+    m.forcePurge("Bond", "ten-su-phu");
+    for (let i = 0; i < 700 && m.snapshot().npc.allegiance !== "Hostile"; i++) m.advance(1);
+    m.boss();
+    for (let i = 0; i < 600 && m.snapshot().enemies.some((e) => e.kind !== "mentor"); i++) {
+      m.rest();
+      if (m.snapshot().enemies.some((e) => e.kind === "boss" && e.hp > 0)) m.hurt(5000);
+      m.advance(1);
+    }
+    for (let n = 0; n < 3; n++) {
+      m.rest();
+      m.step(80);
+      const { x, z } = m.snapshot().enemies[0];
+      const d = Math.hypot(x, z) || 1;
+      m.place(x - (x / d) * 1.9, z - (z / d) * 1.9);
+      m.rest();
+      m.step(2);
+      m.force("m_staff");
+      for (let i = 0; i < 60 && (m.snapshot().enemies[0].strikeIn ?? 1) > 0.13; i++) m.advance(1);
+      m.parry();
+      for (let i = 0; i < 20 && !m.snapshot().extract; i++) m.advance(1);
+      if (n < 2) m.step(80);
+    }
+    m.step(4);
+  });
+  await page.waitForTimeout(80);
+  check("mercy: the third parry offers to lower the sword", (await page.locator(".extract p").textContent()) === "Buông kiếm xuống");
+  await page.keyboard.press("KeyE");
+  await step(80);
+  const mercy = await state();
+  await shot("bond-known");
+  check("mercy: he knows you, and nobody fights", mercy.npc.known && mercy.npc.allegiance === "Ally" && mercy.npc.line === "known" && mercy.enemies.length === 0, mercy.npc.line);
+  await until((s) => s.phase === "ended", 900);
+  await step(240);
+  await shot("ending-known");
+  check("mercy: the run ends with somebody who remembers", (await state()).summary?.ending === "known");
+
+  // ---------------------------------------------------------------- the boss's second half
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.place(0.6, -1.2, Math.PI);
+    m.boss();
+    m.step(150);
+    m.hurt(740);
+    m.setCamera("duel");
+    for (let i = 0; i < 200 && m.snapshot().enemies[0].hp > 750; i++) {
+      m.attack();
+      m.advance(1);
+    }
+  });
+  const halved = await state();
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.force("b_sweep");
+    for (let i = 0; i < 200 && !m.snapshot().swallowed.length; i++) m.advance(1);
+    m.step(16);
+  });
+  const eaten = await state();
+  await shot("boss-half");
+  check("half: his hit swallows a skill and the deck shows it", eaten.swallowed.length === 1 && (await page.locator(".card[data-held]").count()) === 1, eaten.swallowed[0]);
+  const taste = await page.locator('.toast[data-voice="boss"]').textContent();
+  check("half: he says what it tastes like", taste.includes({ "nhat-thiem": "Một sáng tuyết", "nguyet-luan": "Nửa vầng trăng" }[eaten.swallowed[0]]), taste);
+  check("half: somebody says so", halved.npc.line === "half-ally", halved.npc.line);
+  // His backswing may land too, so count what he holds just before the parry.
+  await until((s) => s.enemies[0].state === "approach", 300);
+  const holding = (await state()).swallowed;
+  await run(() => window.__MEMORY_THIEF__.force("b_slam"));
+  await until((s) => s.enemies[0].strikeIn !== null && s.enemies[0].strikeIn < 0.13, 200);
+  await page.keyboard.press("KeyK");
+  const torn = await until((s) => s.extract !== null, 30);
+  await page.keyboard.press("KeyE");
+  await step(2);
+  const freed = await state();
+  check(
+    "half: a parry and E tear one back out",
+    torn >= 0 && freed.swallowed.length === holding.length - 1 && (await page.locator(".card[data-held]").count()) === freed.swallowed.length,
+    `${holding.join(", ")} -> ${freed.swallowed.join(", ") || "nothing"}; phase ${freed.phase}, composure ${freed.player.composure.toFixed(0)}`,
+  );
+
+  // ---------------------------------------------------------------- he has to look up who he is
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.place(0.6, 1.2, Math.PI);
+    m.boss();
+    m.step(110);
+    m.rest();
+    m.hurt(420);
+    for (let i = 0; i < 400 && m.snapshot().enemies[0].state !== "recite"; i++) {
+      m.rest();
+      if (m.snapshot().enemies[0].state !== "fading") m.hurt(1);
+      m.advance(1);
+    }
+    m.step(30);
+  });
+  const reads = await state();
+  const lit = await page.locator(".foe[data-reading]").count();
+  const aloud = await page.locator('.toast[data-voice="boss"]').textContent();
+  await run(() => {
+    window.__MEMORY_THIEF__.hurt(1);
+    window.__MEMORY_THIEF__.step(2);
+  });
+  const stopped = await state();
+  check(
+    "reading: he says his name aloud, the bar follows, and one cut stops him",
+    reads.enemies[0].state === "recite" && lit === 1 && aloud.includes("Là ta") && reads.npc.line === "recite-ally" && stopped.enemies[0].state === "stagger" && stopped.extract === null && (await page.locator(".foe[data-reading]").count()) === 0,
+    `${reads.enemies[0].state}, ${aloud}, ${reads.npc.line}, ${stopped.enemies[0].state}`,
+  );
+
+  // ---------------------------------------------------------------- the card is a window
+  await run(() => window.__MEMORY_THIEF__.restart());
+  await step(5);
+  const base = (await state()).render;
+  const view = { x: 880, y: 110, width: 315, height: 280 };
+  const shown = {};
+  for (const [id, domain] of [["ten-su-phu", "Bond"], ["den-long", "World"], ["manh-van-danh", "Combat"]]) {
+    await run(([card, kind]) => {
+      const m = window.__MEMORY_THIEF__;
+      m.setCamera("follow");
+      m.restart();
+      m.step(40);
+      if (card === "manh-van-danh") m.give("van_danh");
+      m.forcePurge(kind, card);
+      m.step(22);
+    }, [id, domain]);
+    shown[id] = (await page.screenshot({ clip: view })).toString("base64");
+  }
+  const [name, night, taken] = [shown["ten-su-phu"], shown["den-long"], shown["manh-van-danh"]];
+  const apart = [await difference(name, night), await difference(name, taken)];
+  check("the burning card shows the memory itself, a different one each time", apart.every((d) => d > 0.08), apart.map((d) => `${(d * 100).toFixed(0)}%`).join(" "));
+  // How much of the picture has gone 0.6 s later, in a fall and in the middle of a fight.
+  const gone = async (willing) => {
+    await run((byHand) => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.step(40);
+      m.forcePurge("Bond", "ten-su-phu", byHand);
+    }, willing);
+    await step(22);
+    const early = (await page.screenshot({ clip: view })).toString("base64");
+    await step(36);
+    return difference(early, (await page.screenshot({ clip: view })).toString("base64"));
+  };
+  const [fall, fight] = [await gone(false), await gone(true)];
+  check("a fall leaves time to look at it, a fight much less", fall < 0.25 && fight > fall * 1.8, `${(fall * 100).toFixed(0)}% against ${(fight * 100).toFixed(0)}% changed`);
+  await step(200);
+  await run(() => window.__MEMORY_THIEF__.restart());
+  await step(5);
+  const cost = (await state()).render;
+  check("and costs no shader and leaves nothing behind", cost.programs === base.programs && cost.tracked === base.tracked, `${base.programs}/${base.tracked} -> ${cost.programs}/${cost.tracked}`);
+
+  // ---------------------------------------------------------------- the name he used to have
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.place(0.6, -1.2, Math.PI);
+    m.boss();
+    m.step(100);
+    m.place(0.6, 3.4, Math.PI);
+    m.rest();
+    m.skill(3);
+    m.step(30);
+  });
+  const called = await state();
+  check("called: the boss stops for the master's name, and the master answers both", called.enemies[0].state === "stagger" && called.npc.line === "both-ally" && called.extract === null, `${called.enemies[0].state}, ${called.npc.line}`);
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.hurt(1499);
+    for (let i = 0; i < 300 && m.snapshot().enemies[0].hp > 0; i++) {
+      m.rest();
+      m.attack();
+      m.advance(1);
+    }
+    m.step(50);
+  });
+  const named = await page.locator(".foe").getAttribute("aria-label");
+  const last = await page.locator('.toast[data-voice="boss"]').textContent();
+  check("called: he dies under his real name", named?.startsWith("Tuyết Hành") === true && last?.includes("cả hai đứa") === true, `${named}; ${last}`);
+  await shot("boss-named");
+  await step(200);
+  check("called: and then the bar goes", (await page.locator(".foe").count()) === 0);
+
+  // ---------------------------------------------------------------- paused means paused
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.step(30);
+    m.lethal();
+  });
+  await until((s) => s.phase === "purge", 120);
+  await run(() => window.__MEMORY_THIEF__.confirmPurge("hoang-hon"));
+  await step(20);
+  await page.keyboard.press("Escape");
+  const frozen0 = await state();
+  await step(120);
+  const frozen1 = await state();
+  await page.keyboard.press("Escape");
+  await step(30);
+  const thawed = await state();
+  check(
+    "a burning card waits behind the pause menu",
+    frozen0.phase === "paused" && frozen0.burn > 0 && frozen1.burn === frozen0.burn && frozen1.world.ink === frozen0.world.ink && (thawed.burn === null || thawed.burn > frozen0.burn),
+    `${frozen0.burn?.toFixed(2)} -> ${frozen1.burn?.toFixed(2)} -> ${thawed.burn?.toFixed(2) ?? "burned"}`,
+  );
+
+  // ---------------------------------------------------------------- the festival on the water
+  const lights = async () => {
+    // Open water on the left: the burning card covers the other side.
+    const png = (await page.screenshot({ clip: { x: 60, y: 290, width: 275, height: 95 } })).toString("base64");
+    return run(async (data) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const c = canvas.getContext("2d");
+      c.drawImage(image, 0, 0);
+      const { data: px } = c.getImageData(0, 0, canvas.width, canvas.height);
+      let lit = 0;
+      let top = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i] <= 190 || px[i] - px[i + 2] <= 45) continue;
+        lit += 1;
+        top = Math.max(top, px[i]);
+      }
+      return { lit, top };
+    }, png);
+  };
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.step(70);
+  });
+  const festival = [await lights()];
+  await run(() => window.__MEMORY_THIEF__.forcePurge("World", "den-long"));
+  for (let i = 0; i < 11; i++) {
+    await step(30);
+    festival.push(await lights());
+  }
+  await step(60);
+  festival.push(await lights());
+  // Few lights left, and those as bright as ever. Lamps that only dim together never look like that.
+  const [whole, ...going] = festival;
+  const few = going.filter(({ lit, top }) => lit > 0 && lit < whole.lit * 0.35 && top > whole.top * 0.95).length;
+  check("the lanterns on the water go out one by one", whole.lit > 100 && going.at(-1).lit < 8 && few >= 2, festival.map(({ lit, top }) => `${lit}/${top}`).join(" "));
+
+  // ---------------------------------------------------------------- between two ticks
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.setCamera("follow");
+    m.step(30);
+    m.place(0, 3, Math.PI);
+  });
+  await page.keyboard.down("KeyD");
+  await step(3);
+  await run(() => window.__MEMORY_THIEF__.lethal());
+  await until((s) => s.phase === "purge", 120);
+  await run(() => window.__MEMORY_THIEF__.confirmPurge("ho-soi-trang"));
+  const turning = [];
+  for (let i = 0; i < 40; i++) {
+    await step(1);
+    turning.push((await state()).player.facing);
+  }
+  await page.keyboard.up("KeyD");
+  // Slow motion runs five ticks a second here. The turn has to be drawn in every frame anyway.
+  const drawn = new Set(turning.map((yaw) => yaw.toFixed(4))).size;
+  check("a turn in slow motion is drawn in every frame", drawn >= 24, `${drawn} different facings in 40 frames`);
+
+  // ---------------------------------------------------------------- what the ear gets, measured offline
+  const { sounds, score } = await run(() => window.__MEMORY_THIEF__.measureSound());
+  const heard = Object.entries(sounds);
+  const starts = await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.advance(1);
+    const before = window.__starts;
+    m.attack();
+    m.advance(12);
+    return window.__starts - before;
+  });
+  check("a cut in the game makes a sound", starts > 0, `${starts} sources`);
+  const wrong = heard.filter(([, s]) => !(s.peak > 0.03 && s.peak < 0.95 && s.rms > 0.004)).map(([name, s]) => `${name} ${s.peak.toFixed(3)}`);
+  check("every sound is there and none clips", heard.length >= 29 && wrong.length === 0, wrong.join(", ") || `${heard.length} sounds`);
+  const tones = await run(async () => {
+    const { measureTone } = window.__MEMORY_THIEF__;
+    return { ta: await measureTone("ta", "master"), hanh: await measureTone("hành", "master"), tuyet: await measureTone("tuyết", "master"), eater: await measureTone("tuyết", "boss") };
+  });
+  check(
+    "the master speaks in tones, and the Name Eater has none",
+    Math.abs(tones.ta - 1) < 0.02 && tones.hanh < 0.92 && tones.tuyet > 1.15 && Math.abs(tones.eater - 1) < 0.02,
+    Object.entries(tones).map(([word, ratio]) => `${word} ${ratio.toFixed(3)}`).join("  "),
+  );
+  check("a parry is louder than a cut in the air, and rings", sounds.parry.rms > sounds.swing.rms * 2 && sounds.parry.bright > sounds.hit.bright * 3);
+  check("a world without memories is a quieter piece, and a fight a louder one", score.empty.rms < score.whole.rms * 0.8 && score.fight.rms > score.whole.rms * 1.2, `${score.empty.rms.toFixed(3)} < ${score.whole.rms.toFixed(3)} < ${score.fight.rms.toFixed(3)}`);
+  await page.keyboard.press("KeyM");
+  const off = await run(() => localStorage.getItem("memory-thief:muted"));
+  const label = await page.locator(".topbar button", { hasText: "tiếng" }).innerText();
+  await page.keyboard.press("KeyM");
+  check("M mutes, says so and remembers it", off === "1" && label.includes("Bật tiếng") && (await run(() => localStorage.getItem("memory-thief:muted"))) === "0", label);
+
+  // ---------------------------------------------------------------- the last picture
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.setCamera("follow");
+    m.boss();
+    m.step(120);
+    // The lens needs time to come round behind him and look south.
+    for (let i = 0; i < 300; i++) {
+      m.rest();
+      m.place(0.3, -7.6);
+      m.advance(1);
+    }
+    m.hurt(5000);
+    m.step(300);
+  });
+  await page.keyboard.down("KeyA");
+  await until((s) => s.phase === "ended", 1200);
+  await step(1);
+  // The fight faced south and the last picture faces north: it has to be there at once.
+  const cut = (await state()).player.frame;
+  check("the last picture is a cut, with the ronin on the right third", cut.x > 0.1 && cut.x < 0.6 && Math.abs(cut.y) < 0.8, `${cut.x.toFixed(2)}, ${cut.y.toFixed(2)}`);
+  await step(30);
+  const later = (await state()).player.frame;
+  check("the last picture does not glide into place", Math.hypot(cut.x - later.x, cut.y - later.y) < 0.01, `${later.x.toFixed(2)}, ${later.y.toFixed(2)}`);
+  await step(170);
+  const clip = { x: 860, y: 280, width: 330, height: 460 };
+  const twice = [];
+  for (let i = 0; i < 2; i++) {
+    twice.push((await page.screenshot({ clip })).toString("base64"));
+    await step(9);
+  }
+  const moved = await difference(...twice);
+  await page.keyboard.up("KeyA");
+  check("nobody runs on the spot in the last picture", moved < 0.15, `${(moved * 100).toFixed(1)}% of the pixels changed`);
+
   // ---------------------------------------------------------------- whole runs, both named endings
   await run(() => {
     const m = window.__MEMORY_THIEF__;
@@ -259,8 +998,14 @@ try {
     m.begin();
   });
   const won = await playToEnding(["nhat-thiem", "nguyet-luan", "manh-thich-hon", "manh-van-danh", "manh-thon-danh", "ho-soi-trang", "den-long", "hoang-hon"]);
-  await step(1);
+  await step(240);
   await shot("ending-remembered");
+  const stood = (await state()).player.view;
+  await page.keyboard.press("Space");
+  await page.keyboard.press("Space");
+  await step(30);
+  const after = await state();
+  check("the ending waits: Space does not skip it", after.phase === "ended" && after.player.view.x === stood.x && after.player.view.z === stood.z);
   check("a run ends in Remembered Self when the Bonds are kept", won.summary.ending === "remembered" && won.summary.survived, `${won.summary.time.toFixed(0)} s, ${won.purges} purges`);
 
   await page.getByRole("button", { name: "Chơi lại" }).click();
@@ -274,6 +1019,101 @@ try {
   await step(200);
   await shot("ending-no-self");
   check("burning every World and Bond memory ends in No-Self", empty.summary.ending === "no-self", `mentor ${empty.summary.mentor}, defeated ${empty.summary.mentorDefeated}`);
+
+  // ---------------------------------------------------------------- the last page tells the truth
+  /** Ends a run in which the named cards burned. The master joins and falls when a Bond went. */
+  const endWith = async (burned, survive = true) => {
+    await run(
+      ([cards, wins]) => {
+        const m = window.__MEMORY_THIEF__;
+        m.setCamera("follow");
+        m.restart();
+        m.step(20);
+        m.boss();
+        m.step(120);
+        for (const [domain, id] of cards) m.forcePurge(domain, id);
+        m.step(200);
+        if (wins) m.hurt(5000);
+        for (let i = 0; i < 4000 && m.snapshot().phase !== "ended"; i++) {
+          const master = m.snapshot().enemies.find((e) => e.kind === "mentor" && e.hp > 0);
+          if (wins && master) m.hurt(5000);
+          if (wins) m.rest();
+          else if (m.snapshot().phase === "playing" && i % 60 === 0) m.lethal();
+          m.advance(1);
+        }
+      },
+      [burned, survive],
+    );
+    await step(60);
+    return state();
+  };
+  const EVERYTHING = [["World", "hoang-hon"], ["World", "ho-soi-trang"], ["World", "den-long"], ["Bond", "ten-su-phu"], ["Bond", "loi-the"], ["Combat", "nhat-thiem"], ["Combat", "nguyet-luan"]];
+  const nobody0 = await endWith(EVERYTHING);
+  await step(440);
+  const nobody1 = await state();
+  await shot("ending-sword");
+  check(
+    "in No-Self only a sword is left",
+    nobody0.summary.ending === "no-self" && nobody0.last.ronin && nobody0.last.sword === null && !nobody1.last.ronin && nobody1.last.sword === "katana" && nobody1.last.lamp === null,
+    `${JSON.stringify(nobody0.last)} -> ${JSON.stringify(nobody1.last)}`,
+  );
+  const fell = await endWith(EVERYTHING, false);
+  await step(440);
+  check("whoever fell still stands there with a sword he does not know", fell.summary.ending === "no-self" && !fell.summary.survived && (await state()).last.ronin && (await state()).last.sword === null, JSON.stringify((await state()).last));
+  const widow = await endWith([["Bond", "loi-the"]]);
+  await step(120);
+  await shot("ending-lamp");
+  const lamp = (await state()).last.lamp;
+  check("a lamp still burns where the master fell", widow.summary.mentorDefeated && lamp !== null && Math.abs(lamp.x) < 0.95 && Math.abs(lamp.y) < 0.95, JSON.stringify(lamp));
+  await run(() => window.__MEMORY_THIEF__.restart());
+  await step(5);
+  const fresh = (await state()).last;
+  check("and a new run knows nothing of it", fresh.ronin && fresh.sword === null && fresh.lamp === null);
+  // The title of the next check belongs to somebody who burned everything.
+  await endWith(EVERYTHING);
+
+  await page.reload();
+  await page.locator(".seen").waitFor();
+  check("the title remembers the endings already seen", (await page.locator(".seen li[data-seen]").count()) === 5, await page.locator(".seen h2").innerText());
+
+  const blank = await shot("title-blank", { x: 0.55, y: 0, width: 0.4, height: 0.35 });
+  check("after No-Self the title is a blank page", blank.saturation < 0.12, `saturation ${blank.saturation.toFixed(2)}`);
+
+  // ---------------------------------------------------------------- the GPU goes away
+  await page.getByRole("button", { name: "Bước vào sân" }).click();
+  await page.waitForFunction(() => window.__MEMORY_THIEF__.snapshot().world.ink < 0.01, null, { timeout: 15000 });
+  const welcome = await state();
+  check("and colour and a word about it come back with the first step", welcome.npc.line === "start-no-self", welcome.npc.line);
+  await page.waitForTimeout(300);
+  await run(() => {
+    const canvas = document.querySelector("canvas.stage");
+    window.__loss = canvas.getContext("webgl2").getExtension("WEBGL_lose_context");
+    window.__loss.loseContext();
+  });
+  await page.waitForTimeout(300);
+  check("a lost GPU pauses the fight", (await state()).phase === "paused");
+  await run(() => window.__loss.restoreContext());
+  await page.waitForTimeout(800);
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(500);
+  const returned = await shot("gpu-returned");
+  check("and the picture comes back", (await state()).phase === "playing" && returned.light > 0.2 && returned.saturation > 0.12, `light ${returned.light.toFixed(2)}`);
+
+  const blind = await page.context().browser().newPage();
+  await blind.addInitScript(() => {
+    const real = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+      return /webgl/.test(kind) ? null : real.call(this, kind, ...rest);
+    };
+  });
+  await blind.goto(page.url());
+  await blind.waitForTimeout(500);
+  check("without WebGL there is an explanation, not a blank page", (await blind.locator("[role=alert]").innerText()).includes("WebGL"));
+  await blind.close();
+  // A fresh page: freeing handles of a context that was lost only makes the browser grumble.
+  await page.reload();
+  await page.getByRole("button", { name: "Bước vào sân" }).click();
+  await run(() => window.__MEMORY_THIEF__.hold());
 
   // ---------------------------------------------------------------- resources
   const counts = [];
@@ -292,6 +1132,73 @@ try {
   check("restarting does not leak geometries, textures or materials", new Set(counts.slice(1)).size === 1, counts.join("  "));
   const left = await run(() => window.__MEMORY_THIEF__.teardown());
   check("teardown frees every tracked resource", left.geometries === 0 && left.textures === 0 && left.tracked === 0, JSON.stringify(left));
+
+  // ---------------------------------------------------------------- 200 % zoom and low windows
+  for (const [width, height] of [[720, 405], [1280, 600], [390, 780]]) {
+    const small = await openGame({ width, height });
+    const on = (fn) => small.page.evaluate(fn);
+    // Tops of headings that scrolling could never reach, and pairs of boxes that lie on each other.
+    const hidden = () => on(() => [...document.querySelectorAll(".screen h1")].filter((h) => h.getBoundingClientRect().top < -1).length);
+    const clash = (...pairs) =>
+      small.page.evaluate((list) => {
+        const box = (q) => document.querySelector(q)?.getBoundingClientRect();
+        return list
+          .filter(([a, b]) => {
+            const [p, q] = [box(a), box(b)];
+            return p && q && p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1;
+          })
+          .map((pair) => pair.join(" on "));
+      }, pairs);
+    const faults = [];
+    if (await hidden()) faults.push("title cut off");
+    await on(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.start();
+      m.hold();
+      m.restart();
+      m.step(30);
+      m.place(0.6, -1.2, Math.PI);
+      m.boss();
+      m.step(150);
+      m.hurt(760);
+      m.force("b_sweep");
+      for (let i = 0; i < 200 && !m.snapshot().swallowed.length; i++) m.advance(1);
+      m.rest();
+      m.step(30);
+      m.force("b_slam");
+      for (let i = 0; i < 200 && (m.snapshot().enemies[0].strikeIn ?? 1) > 0.13; i++) m.advance(1);
+      m.step(1);
+    });
+    await small.page.waitForTimeout(150);
+    faults.push(...(await clash([".parry-cue", ".foe"], [".parry-cue", ".toast"], [".parry-cue", ".deck ol"], [".toast", ".foe-name"], [".toast", ".foe-hint"], [".topbar", ".foe-name .word:last-child"], [".topbar", ".foe-hint"], [".status", ".foe-hint"])));
+    if ((await on(() => [...document.querySelectorAll(".deck .card > kbd")].filter((k) => k.getClientRects().length).length)) < 5) faults.push("skill keys missing");
+    await on(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.parry();
+      for (let i = 0; i < 30 && !m.snapshot().extract; i++) m.advance(1);
+      m.step(1);
+    });
+    await small.page.waitForTimeout(150);
+    faults.push(...(await clash([".extract", ".foe"], [".extract", ".toast"], [".extract", ".deck ol"], [".extract p", ".deck-side"])));
+    await small.page.keyboard.down("KeyF");
+    await on(() => window.__MEMORY_THIEF__.step(2));
+    await small.page.waitForTimeout(80);
+    if (await on(() => { const p = document.querySelector(".prices"); return !p || p.scrollHeight > p.clientHeight + 1 || p.getBoundingClientRect().top < 0; })) faults.push("prices cut off");
+    await small.page.keyboard.up("KeyF");
+    await small.page.keyboard.press("Escape");
+    await small.page.waitForTimeout(150);
+    if (await hidden()) faults.push("pause cut off");
+    problems.push(...small.problems);
+    await small.close();
+    check(`everything has its place at ${width} x ${height}`, faults.length === 0, faults.join(", "));
+  }
+
+  // ---------------------------------------------------------------- a dense screen
+  const dense = await openGame({ width: 640, height: 360, scale: 3 });
+  const pixels = await dense.page.evaluate(() => document.querySelector("canvas.stage").width);
+  problems.push(...dense.problems);
+  await dense.close();
+  check("pixel ratio is capped at 2", pixels === 1280, `${pixels} pixels across 640`);
 } catch (error) {
   check("the script ran to the end", false, error.stack);
 } finally {

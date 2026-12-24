@@ -8,8 +8,10 @@ export interface WorldLayers {
   lantern: number;
   /** Mirror strength of the pond. 0 switches the reflection pass off. */
   reflection: number;
-  /** 0 = twilight, 1 = ink on parchment. */
+  /** The courtyard: 0 = twilight, 1 = ink on parchment. */
   ink: number;
+  /** The same for the sky, the horizon and the mist. Mostly the twilight memory's business. */
+  sky: number;
 }
 
 export function worldLayers(memory: MemoryEngine): WorldLayers {
@@ -19,9 +21,12 @@ export function worldLayers(memory: MemoryEngine): WorldLayers {
     saturation: 0.55 * twilight + 0.45 * world,
     lantern: memory.layerStrength("lantern") * (0.55 + 0.45 * world),
     reflection: memory.layerStrength("reflection"),
-    // One burned memory tints the picture, two leave a wash, three leave paper and ink.
-    ink: 1 - world * (0.8 + 0.2 * twilight),
+    // 0, 0.49, 0.87, 1: half the courtyard, all but a few islands, everything.
+    ink: 1 - world * (1 + 0.15 * (1 - twilight)),
+    sky: 1 - (0.7 * twilight + 0.3 * world),
   };
 }
 
-export const FULL_WORLD: WorldLayers = { saturation: 1, lantern: 1, reflection: 1, ink: 0 };
+/** Everything forgotten. */
+export const BLANK_WORLD: WorldLayers = { saturation: 0, lantern: 0, reflection: 0, ink: 1, sky: 1 };
+export const FULL_WORLD: WorldLayers = { saturation: 1, lantern: 1, reflection: 1, ink: 0, sky: 0 };

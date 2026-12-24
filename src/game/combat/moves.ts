@@ -1,5 +1,5 @@
 import type { CardSeed } from "../engine/MemoryEngine";
-import type { BladeId, SkillId, Vec2 } from "../types";
+import type { Allegiance, BladeId, SkillId, Vec2 } from "../types";
 
 export type Shape =
   | { kind: "arc"; radius: number; angle: number }
@@ -14,6 +14,8 @@ export type MoveId =
   | "b_back"
   | "b_slam"
   | "b_devour"
+  | "s_thiem"
+  | "s_nguyet"
   | "m_staff"
   | "m_thrust"
   | "m_flare";
@@ -68,6 +70,15 @@ export const MOVES: Record<MoveId, MoveDef> = {
     range: [3.4, 14], shape: { kind: "lane", length: 7.4, width: 2.1 }, damage: 55, parryable: true,
     steals: "thon_danh", lunge: 5.8, weight: 3,
   },
+  // The ronin's own lessons, thrown back by the boss while he holds the memory
+  s_thiem: {
+    id: "s_thiem", name: "Nhất Thiểm", windup: 0.8, active: 0.16, recovery: 1.0, cooldown: 5,
+    range: [2, 7], shape: { kind: "lane", length: 6.2, width: 1.9 }, damage: 38, parryable: true, lunge: 5.2, weight: 5,
+  },
+  s_nguyet: {
+    id: "s_nguyet", name: "Nguyệt Luân", windup: 0.95, active: 0.12, recovery: 1.0, cooldown: 5,
+    range: [3, 12], shape: { kind: "lane", length: 11, width: 2 }, damage: 34, parryable: true, lunge: 0, weight: 5,
+  },
   m_staff: {
     id: "m_staff", name: "Trượng Hồi", windup: 0.6, active: 0.12, recovery: 0.6, cooldown: 1.0,
     range: [0, 2.7], shape: { kind: "arc", radius: 2.9, angle: 150 }, damage: 28, parryable: true, lunge: 0.5, weight: 2,
@@ -81,6 +92,15 @@ export const MOVES: Record<MoveId, MoveDef> = {
     id: "m_flare", name: "Đăng Hỏa", windup: 1.05, active: 0.14, recovery: 1.1, cooldown: 6.5,
     range: [0, 6.5], shape: { kind: "circle", radius: 3.4 }, damage: 48, parryable: true, lunge: 0, weight: 2,
   },
+};
+
+/** What the boss can do with a memory while it is in his belly. The others only keep him warm. */
+export const SWALLOWED_MOVE: Partial<Record<SkillId, MoveId>> = {
+  nhat_thiem: "s_thiem",
+  nguyet_luan: "s_nguyet",
+  thich_hon: "g_lunge",
+  van_danh: "b_slam",
+  thon_danh: "b_devour",
 };
 
 export interface EnemyDef {
@@ -111,8 +131,21 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   },
 };
 
+/**
+ * The boss cannot hold a name for long. After this much damage he melts away, comes back far off and reads
+ * himself aloud: `gone` and `time` in seconds, `heal` what a finished reading gives back, `reach` how far he
+ * goes, `edge` how close to the rim, `most` how often in one fight.
+ */
+export const RECITE = { after: 300, gone: 0.45, time: 1.6, heal: 100, reach: 9, edge: 7.4, most: 4 };
+
 /** Damage and guard multipliers the boss gains once half its name is gone. */
 export const BOSS_PHASE_TWO = { at: 0.5, windup: 0.86, cooldown: 0.7 };
+
+/**
+ * Seconds of warning before a blow lands. The master calls it early enough to react to; the blade
+ * alone flashes just as the parry window opens.
+ */
+export const PARRY_LEAD = { called: 0.42, alone: 0.27 } as const;
 
 export interface BladeDef {
   id: BladeId;
@@ -157,7 +190,7 @@ export const SKILLS: Record<SkillId, SkillDef> = {
     damage: 0, shape: { kind: "circle", radius: 14 }, lunge: 0, vfx: "quầng chiều tà làm chậm địch",
   },
   goi_ten: {
-    id: "goi_ten", name: "Gọi Tên Người", hint: "Sư phụ thắp đèn giúp ngươi", cooldown: 16, windup: 0.18, active: 0.1, recovery: 0.2,
+    id: "goi_ten", name: "Gọi Tên Người", hint: "Sư phụ thắp đèn giúp ngươi. Nó cũng nghe thấy", cooldown: 16, windup: 0.18, active: 0.1, recovery: 0.2,
     damage: 38, shape: { kind: "circle", radius: 14 }, lunge: 0, vfx: "lửa đèn của Sư phụ",
   },
   thich_hon: {
@@ -166,13 +199,19 @@ export const SKILLS: Record<SkillId, SkillDef> = {
   },
   van_danh: {
     id: "van_danh", name: "Vạn Danh Trảm", hint: "Bổ xuống, chấn động quanh thân", cooldown: 8, windup: 0.34, active: 0.12, recovery: 0.4,
-    damage: 62, shape: { kind: "circle", radius: 4.4, forward: 1.2 }, lunge: 1.0, vfx: "Linh Kiếm và vòng chấn vạn tên",
+    damage: 62, shape: { kind: "circle", radius: 4.4, forward: 1.2 }, lunge: 1.0, vfx: "vòng chấn vạn tên",
   },
   thon_danh: {
     id: "thon_danh", name: "Thôn Danh Ảnh", hint: "Hút địch vào rồi xé", cooldown: 9, windup: 0.26, active: 0.2, recovery: 0.34,
-    damage: 54, shape: { kind: "circle", radius: 5.4 }, lunge: 0, vfx: "Linh Kiếm và xoáy nuốt tên",
+    damage: 54, shape: { kind: "circle", radius: 5.4 }, lunge: 0, vfx: "xoáy nuốt tên",
   },
 };
+
+/** What a skill does for the ronin now. Only an ally answers his name with fire. */
+export function skillHint(id: SkillId, allegiance: Allegiance): string {
+  if (id === "goi_ten" && allegiance !== "Ally") return "Không còn ngọn đèn nào đáp lại. Nó thì vẫn nghe thấy";
+  return SKILLS[id].hint;
+}
 
 /** Memory cards created by Parry-Extract. */
 export const STOLEN_CARDS: Partial<Record<SkillId, CardSeed>> = {

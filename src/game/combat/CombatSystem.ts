@@ -1,31 +1,59 @@
 import { Emitter } from "../engine/Emitter";
-import type { MemoryEngine } from "../engine/MemoryEngine";
+import type { MemoryCard, MemoryEngine } from "../engine/MemoryEngine";
 import type { NPCSystem } from "../narrative/NPCSystem";
 import type { SkillId, Vec2 } from "../types";
 import { EnemyAI, EXTRACT_WINDOW } from "./EnemyAI";
-import { BLADES, inShape, SKILLS, STOLEN_CARDS } from "./moves";
+import type { Reading } from "./EnemyAI";
+import { BLADES, inShape, MOVES, SKILLS, STOLEN_CARDS, SWALLOWED_MOVE } from "./moves";
 import type { AttackDef, EnemyKind, MoveDef, SkillDef } from "./moves";
 import { Player } from "./Player";
 import type { MoveIntent } from "./Player";
 
 export interface CombatEvents {
   swing: { combo: number; yaw: number };
-  skill: { skill: SkillDef; yaw: number; strength: number; answered: boolean };
+  /** `blaze`: the memory itself is burning in this cast. `startled`: the boss heard the name too. */
+  skill: { skill: SkillDef; yaw: number; strength: number; answered: boolean; blaze: boolean; startled: boolean };
   windup: { enemy: EnemyAI; move: MoveDef };
   strike: { enemy: EnemyAI; move: MoveDef };
   enemyHit: { enemy: EnemyAI; damage: number; killed: boolean; heavy: boolean };
   playerHit: { enemy: EnemyAI; damage: number };
   dodged: { enemy: EnemyAI };
   parry: { enemy: EnemyAI; move: MoveDef };
-  extract: { enemy: EnemyAI; move: MoveDef; skill: SkillId };
+  /** `kept` is false when the enemy lost the move but the deck had no room for it. */
+  extract: { enemy: EnemyAI; move: MoveDef; skill: SkillId; kept: boolean; /** Another memory burned to its end in the same moment. */ ash: boolean };
   extractFailed: { enemy: EnemyAI };
+  /** The ronin is one hard blow from breaking, or has caught his breath again. */
+  frayed: { on: boolean };
+  /** The master knew him, and he lowered the sword. */
+  lowered: { enemy: EnemyAI };
+  /** A skill key was pressed and nothing can come of it. */
+  denied: { index: number; reason: DenyReason; card: MemoryCard | null };
+  /** A stolen move was burned and went back to its living owner. */
+  recalled: { enemy: EnemyAI; move: MoveDef };
+  /** A Bond was stolen back from the Mentor. */
+  reclaim: { enemy: EnemyAI; card: MemoryCard };
+  brace: { enemy: EnemyAI };
+  /** The boss has withdrawn to read his own name, has finished, or was cut off. */
+  recite: { enemy: EnemyAI; how: Reading };
+  /** Half the boss's name is gone. From here on its hits swallow memories. */
+  halved: { enemy: EnemyAI };
+  swallow: { enemy: EnemyAI; card: MemoryCard };
+  /** A memory caught fire in his belly. Sent before the damage, so his last words can win. */
+  innerFire: { enemy: EnemyAI; card: MemoryCard };
+  /** Somebody called the master's name, and an old pupil stopped to listen. */
+  startled: { enemy: EnemyAI };
+  /** A swallowed memory came back: torn out by an extract, or freed by the boss's death. */
+  regurgitate: { enemy: EnemyAI; cards: MemoryCard[]; torn: boolean };
   spawn: { enemy: EnemyAI };
   lethal: { cause: string };
   projectile: Projectile;
 }
 
+export type DenyReason = "empty" | "burned" | "held" | "cooling" | "anchored";
+
 export interface Projectile {
   readonly pos: Vec2;
+  readonly prev: Vec2;
   readonly yaw: number;
   readonly speed: number;
   life: number;
@@ -36,10 +64,25 @@ export interface Projectile {
 export interface ExtractState {
   enemy: EnemyAI;
   left: number;
+  /** He offered to end it when his blow was parried. Cuts that land after that do not take it back. */
+  mercy?: boolean;
 }
 
 /** Walkable radius: just inside the ring of stone lanterns. */
 const LIMIT = 8.3;
+const SKILL_BUFFER = 0.28;
+/** Composure at which the ronin is about to break, and at which he is out of danger again. */
+/** What a skill is worth when its memory is thrown into the fire with it. */
+export const BLAZE = 3;
+const AFTERGLOW = 0.9;
+const FRAY = 45;
+const WHOLE = 75;
+/** The Mentor guards what he remembers until half his strength is gone. */
+export const RECLAIM_BELOW = 0.5;
+/** The boss can hold this many of the ronin's memories at once. */
+export const BELLY = 2;
+/** What a memory does when the ronin burns it inside the boss. */
+export const INNER_FIRE = 150;
 const REGEN_DELAY = 6;
 const REGEN = 4;
 const ATTACK_GAP = 0.25;
@@ -57,10 +100,20 @@ export class CombatSystem {
   composure = 100;
   extractState: ExtractState | null = null;
   slowed = 0;
+  /** Card ids the boss has swallowed, oldest first. They exist, but cannot be used. */
+  readonly swallowed: string[] = [];
   private readonly memory: MemoryEngine;
   private readonly npc: NPCSystem;
   private readonly random: () => number;
   private readonly later: { left: number; run: () => void }[] = [];
+  frayed = false;
+  /** The boss has heard the master's name. From now on it is what he hungers for. */
+  heardName = false;
+  private waiting: { index: number; left: number; burn: boolean } | null = null;
+  /** Card being burned by the cast in progress. */
+  private blaze: string | null = null;
+  /** Cards already thrown into the fire. Their glow is still in the air, but they cannot pay twice. */
+  private readonly spent = new Set<string>();
   private sinceHit = 99;
   private sinceAttack = 99;
 
@@ -72,13 +125,43 @@ export class CombatSystem {
       strike: (attack, combo) => this.playerStrike(attack, combo),
       skill: (skill) => this.playerSkill(skill),
     });
+    memory.events.on("steal", ({ replaced }) => replaced && this.forgetSwallowed(replaced.id));
+    memory.events.on("purge", ({ card, willing }) => {
+      this.burnInside(card);
+      // A move thrown into the fire by choice is gone for both of them. Only a fall hands it back.
+      const owner = willing ? null : this.ownerOf(card);
+      const move = card.skill && owner?.recall(card.skill);
+      if (owner && move) this.events.emit("recalled", { enemy: owner, move });
+    });
+  }
+
+  private forgetSwallowed(id: string): void {
+    const at = this.swallowed.indexOf(id);
+    if (at < 0) return;
+    this.swallowed.splice(at, 1);
+    this.arm();
+  }
+
+  /** The boss fights with exactly what is in his belly now. */
+  private arm(): void {
+    const boss = this.enemies.find((e) => e.def.kind === "boss");
+    if (!boss) return;
+    boss.borrowed.clear();
+    for (const id of this.swallowed) {
+      const move = this.moveIn(this.memory.find(id));
+      if (move) boss.borrowed.add(move);
+    }
+  }
+
+  private moveIn(card: MemoryCard | null) {
+    return card?.skill ? SWALLOWED_MOVE[card.skill] : undefined;
   }
 
   get target(): EnemyAI | null {
     let best: EnemyAI | null = null;
     let score = 10.5;
     for (const enemy of this.enemies) {
-      if (!enemy.alive || enemy.state === "spawn") continue;
+      if (!enemy.alive || enemy.state === "spawn" || enemy.state === "fading") continue;
       const dx = enemy.pos.x - this.player.pos.x;
       const dz = enemy.pos.z - this.player.pos.z;
       // Someone about to strike, or open to an extract, deserves the focus.
@@ -98,6 +181,8 @@ export class CombatSystem {
     const enemy = new EnemyAI(kind, at, {
       windup: (e, move) => this.events.emit("windup", { enemy: e, move }),
       strike: (e, move) => this.enemyStrike(e, move),
+      brace: (e) => this.events.emit("brace", { enemy: e }),
+      recite: (e, how) => this.events.emit("recite", { enemy: e, how }),
     });
     this.enemies.push(enemy);
     this.events.emit("spawn", { enemy });
@@ -112,12 +197,32 @@ export class CombatSystem {
       if (left - dt > 0) this.cooldowns.set(id, left - dt);
       else this.cooldowns.delete(id);
     }
-    if (this.sinceHit > REGEN_DELAY) this.composure = Math.min(100, this.composure + REGEN * dt);
+    if (this.sinceHit > REGEN_DELAY) {
+      // Calm comes from the pond. Without that memory no wound closes by itself.
+      this.composure = Math.min(100, this.composure + REGEN * this.memory.layerStrength("reflection") * dt);
+    }
+
+    if (this.waiting) {
+      this.waiting.left -= dt;
+      const { index, left, burn } = this.waiting;
+      if (burn ? this.player.canAct && this.sacrifice(index) : this.useSlot(index)) this.waiting = null;
+      else if (left <= 0) {
+        this.waiting = null;
+        const card = this.memory.state.active[index] ?? null;
+        // In the middle of a cut the key is simply too early. Only a cooldown deserves an answer.
+        if (!burn && card?.skill && this.cooldowns.has(card.skill)) this.events.emit("denied", { index, reason: "cooling", card });
+      }
+    }
+
+    if (this.frayed && this.composure >= WHOLE) this.setFrayed(false);
 
     const target = this.target;
     const aim = target ? this.yawTo(target.pos) : null;
     const gap = target ? this.distanceTo(target) - target.def.radius : Infinity;
     this.player.update(dt, intent, aim, gap);
+
+    // Hit before the cut landed: the memory was not spent.
+    if (this.blaze && this.player.state !== "skill") this.blaze = null;
 
     if (this.extractState) {
       this.extractState.left -= dt;
@@ -147,33 +252,152 @@ export class CombatSystem {
     }
   }
 
+  /** A skill key was pressed. Too early in a cut, it waits for its moment like the other keys do. */
+  pressSlot(index: number): void {
+    if (this.useSlot(index)) return;
+    const card = this.memory.state.active[index] ?? null;
+    const reason: DenyReason | null = !card?.skill
+      ? "empty"
+      : card.decay === "Voided"
+        ? "burned"
+        : this.swallowed.includes(card.id)
+          ? "held"
+          : null;
+    if (reason) this.events.emit("denied", { index, reason, card });
+    else this.waiting = { index, left: SKILL_BUFFER, burn: false };
+  }
+
+  /**
+   * Burn a memory by choice: one last cast at three times its strength, and then it is gone. A
+   * swallowed memory burns where it is. Nothing is healed: this is not how you survive, it is how you win.
+   */
+  sacrifice(index: number): boolean {
+    const card = this.memory.state.active[index] ?? null;
+    if (!card?.skill || card.decay === "Voided" || card.pinned) {
+      this.events.emit("denied", { index, reason: !card?.skill ? "empty" : card.pinned ? "anchored" : "burned", card });
+      return false;
+    }
+    if (this.spent.has(card.id)) return false;
+    if (this.swallowed.includes(card.id)) return this.memory.purge(card.id, true) !== null;
+    const target = this.target;
+    if (!this.player.useSkill(card.skill, target ? this.yawTo(target.pos) : null)) {
+      this.waiting = { index, left: SKILL_BUFFER, burn: true };
+      return false;
+    }
+    this.blaze = card.id;
+    return true;
+  }
+
+  /** A memory is on fire right now. The story waits for what its loss does. */
+  get burning(): boolean {
+    return this.blaze !== null || this.spent.size > 0;
+  }
+
+  /** The glow has faded: the memory goes, whatever was done to save it in the meantime. */
+  private consume(id: string): void {
+    if (!this.spent.delete(id)) return;
+    if (this.memory.find(id)?.pinned) this.memory.togglePin(id);
+    this.memory.purge(id, true);
+  }
+
+  /** Whatever still glows is already spent: it turns to ash before the deck changes. Only a called name keeps its glow, so that he has time to answer. */
+  private burnOut(): boolean {
+    const before = this.memory.state.purges;
+    for (const id of [...this.spent]) if (this.memory.find(id)?.skill !== "goi_ten") this.consume(id);
+    return this.memory.state.purges > before;
+  }
+
   /** Use the memory in an active slot (0-4). */
   useSlot(index: number): boolean {
     const card = this.memory.state.active[index];
-    if (!card?.skill || card.decay === "Voided" || this.cooldowns.has(card.skill)) return false;
+    if (!card?.skill || card.decay === "Voided" || this.cooldowns.has(card.skill) || this.swallowed.includes(card.id) || this.spent.has(card.id)) return false;
     const target = this.target;
     if (!this.player.useSkill(card.skill, target ? this.yawTo(target.pos) : null)) return false;
     this.cooldowns.set(card.skill, SKILLS[card.skill].cooldown);
     return true;
   }
 
+  /** What a parry on this enemy would give back, if it has swallowed something. */
+  get inBelly(): MemoryCard | null {
+    // Parry your own stroke and exactly that memory comes back. Otherwise the last one he took.
+    const parried = this.extractState?.enemy.move?.id;
+    const cards = this.swallowed.map((id) => this.memory.find(id));
+    return cards.find((card) => parried && this.moveIn(card) === parried) ?? cards.at(-1) ?? null;
+  }
+
+  /** The living enemy a stolen card was taken from. */
+  ownerOf(card: MemoryCard): EnemyAI | null {
+    if (card.origin !== "stolen" || !card.skill) return null;
+    return this.enemies.find((e) => e.alive && [...e.stolen].some((id) => MOVES[id].steals === card.skill)) ?? null;
+  }
+
+  /** The burned Bond that a parry on this enemy would open, if any. */
+  reclaimable(enemy: EnemyAI): MemoryCard | null {
+    if (enemy.def.kind !== "mentor" || enemy.hp > enemy.def.hp * RECLAIM_BELOW) return null;
+    return this.memory.lostBond();
+  }
+
+  /** Three parries, and nobody cut him down: he knows whose guard it is, and the sword can be lowered. */
+  yields(enemy: EnemyAI): boolean {
+    if (this.extractState?.enemy === enemy && this.extractState.mercy) return true;
+    return enemy.def.kind === "mentor" && this.npc.recognised && !this.reclaimable(enemy);
+  }
+
+  /** The sword goes down, and with it every move taken from somebody else. */
+  private lower(enemy: EnemyAI): void {
+    this.burnOut();
+    for (const card of this.memory.letGo()) {
+      this.forgetSwallowed(card.id);
+      const owner = this.ownerOf(card);
+      const move = card.skill && owner?.recall(card.skill);
+      if (owner && move) this.events.emit("recalled", { enemy: owner, move });
+    }
+    this.player.blade = BLADES.katana;
+    enemy.leave();
+    this.npc.recognise();
+    this.events.emit("lowered", { enemy });
+  }
+
   /** [E] inside the window: take the move. Returns false when there is nothing to take. */
   tryExtract(): boolean {
     const open = this.extractState;
     if (!open) return false;
+    const mine = this.inBelly;
+    const mercy = this.yields(open.enemy);
     this.extractState = null;
-    const taken = open.enemy.extract();
     this.player.extract(this.yawTo(open.enemy.pos));
+    const bond = mercy ? null : this.reclaimable(open.enemy);
+    const card = bond && this.memory.reclaim(bond.id);
+    if (card) {
+      open.enemy.leave();
+      this.npc.hollowOut();
+      this.events.emit("reclaim", { enemy: open.enemy, card });
+      return true;
+    }
+    if (mercy) {
+      this.lower(open.enemy);
+      return true;
+    }
+    if (open.enemy.def.kind === "boss" && mine) {
+      // Your own memory comes first, before anything of his.
+      this.forgetSwallowed(mine.id);
+      if (mine.skill) this.cooldowns.delete(mine.skill);
+      this.events.emit("regurgitate", { enemy: open.enemy, cards: [mine], torn: true });
+      return true;
+    }
+    const taken = open.enemy.extract();
     if (!taken) {
       this.events.emit("extractFailed", { enemy: open.enemy });
       return false;
     }
+    const ash = this.burnOut();
     const seed = STOLEN_CARDS[taken.skill];
-    if (seed && this.memory.steal(seed)) {
+    const kept = seed !== undefined && this.memory.steal(seed) !== null;
+    if (kept) {
       this.cooldowns.delete(taken.skill);
       if (seed.blade) this.player.blade = BLADES[seed.blade];
     }
-    this.events.emit("extract", { enemy: open.enemy, ...taken });
+    this.events.emit("extract", { enemy: open.enemy, ...taken, kept, ash });
     return true;
   }
 
@@ -186,13 +410,42 @@ export class CombatSystem {
     return list;
   }
 
+  /** A stolen blade is only as strong as the memory that holds it. */
+  get bladePower(): number {
+    const { id, damage } = this.player.blade;
+    if (id === "katana") return damage;
+    const carriers = this.memory.state.active.filter((card) => card?.blade === id);
+    return 1 + (damage - 1) * Math.max(0, ...carriers.map((card) => this.memory.strength(card)));
+  }
+
   cycleBlade(): void {
     const list = this.blades();
     this.player.blade = BLADES[list[(list.indexOf(this.player.blade.id) + 1) % list.length]!];
   }
 
+  /** Once in a run: the boss was called by that voice too, and he has not forgotten how to stop for it. */
+  private startle(): boolean {
+    if (this.heardName) return false;
+    const boss = this.enemies.find((e) => e.def.kind === "boss" && e.alive && e.state !== "spawn" && e.state !== "stagger" && e.state !== "fading");
+    if (!boss) return false;
+    this.heardName = true;
+    boss.falter();
+    this.events.emit("startled", { enemy: boss });
+    return true;
+  }
+
+  private setFrayed(on: boolean): void {
+    if (on === this.frayed) return;
+    this.frayed = on;
+    this.events.emit("frayed", { on });
+  }
+
   /** After a memory burned: whole again, with room to breathe. */
   recover(): void {
+    this.setFrayed(false);
+    // A key pressed before the fall must not fire by itself after it.
+    this.waiting = null;
+    this.blaze = null;
     this.composure = 100;
     this.sinceHit = 0;
     this.extractState = null;
@@ -206,13 +459,31 @@ export class CombatSystem {
     }
   }
 
+  /** Everyone stands still: the ending screen shows a picture, not a walk cycle. */
+  settle(): void {
+    this.player.vel.x = this.player.vel.z = 0;
+    Object.assign(this.player.prev, this.player.pos);
+    this.player.prevYaw = this.player.yaw;
+    for (const enemy of this.enemies) {
+      Object.assign(enemy.prev, enemy.pos);
+      enemy.prevYaw = enemy.yaw;
+      enemy.speedNow = 0;
+    }
+  }
+
   reset(at: Vec2, yaw: number): void {
     this.enemies.length = 0;
     this.projectiles.length = 0;
     this.later.length = 0;
+    this.swallowed.length = 0;
     this.cooldowns.clear();
     this.composure = 100;
+    this.setFrayed(false);
     this.extractState = null;
+    this.waiting = null;
+    this.blaze = null;
+    this.heardName = false;
+    this.spent.clear();
     this.slowed = 0;
     this.sinceHit = this.sinceAttack = 99;
     this.player.reset(at, yaw);
@@ -226,13 +497,50 @@ export class CombatSystem {
     return Math.hypot(enemy.pos.x - this.player.pos.x, enemy.pos.z - this.player.pos.z);
   }
 
-  private damageEnemy(enemy: EnemyAI, amount: number, knock: number, heavy: boolean): void {
-    if (!enemy.alive || enemy.state === "spawn") return;
+  /** `inner`: it burns inside him, wherever he is. */
+  private damageEnemy(enemy: EnemyAI, amount: number, knock: number, heavy: boolean, inner = false): void {
+    if (!enemy.alive || enemy.state === "spawn" || (enemy.state === "fading" && !inner)) return;
     const support = this.npc.state.buff?.damage ?? 1;
     const open = enemy.state === "stagger" ? 1.35 : 1;
     const damage = amount * support * open;
-    const killed = enemy.hit(damage, this.yawTo(enemy.pos), knock);
+    const whole = !enemy.enraged;
+    const killed = enemy.hit(damage, this.yawTo(enemy.pos), knock, inner);
     this.events.emit("enemyHit", { enemy, damage, killed, heavy });
+    if (killed && enemy.def.kind === "boss") {
+      const cards = this.swallowed.splice(0).map((id) => this.memory.find(id)).filter((card) => card !== null);
+      this.arm();
+      if (cards.length) this.events.emit("regurgitate", { enemy, cards, torn: false });
+    } else if (whole && enemy.enraged) this.events.emit("halved", { enemy });
+  }
+
+  /** A hit from the halved boss swallows one living skill, the ronin's own lessons first. */
+  private swallow(enemy: EnemyAI): void {
+    if (!enemy.enraged || this.swallowed.length >= BELLY) return;
+    const food = this.memory.state.active.filter(
+      (card) => card?.skill && card.decay !== "Voided" && !card.pinned && !this.swallowed.includes(card.id) && !this.spent.has(card.id),
+    ) as MemoryCard[];
+    if (!food.length) return;
+    const own = food.filter((card) => card.domain === "Combat");
+    const name = this.heardName ? food.filter((card) => card.skill === "goi_ten") : [];
+    const pick = name.length ? name : own.length ? own : food;
+    const card = pick[Math.floor(this.random() * pick.length)]!;
+    this.swallowed.push(card.id);
+    this.arm();
+    enemy.digest();
+    this.events.emit("swallow", { enemy, card });
+  }
+
+  /** Burning a memory the boss has swallowed burns him too. */
+  private burnInside(card: MemoryCard): void {
+    if (!this.swallowed.includes(card.id)) return;
+    this.forgetSwallowed(card.id);
+    const boss = this.enemies.find((e) => e.alive && e.def.kind === "boss");
+    if (!boss) return;
+    this.events.emit("innerFire", { enemy: boss, card });
+    this.damageEnemy(boss, INNER_FIRE, 0, true, true);
+    // He was in the middle of using it: the stroke burns out of his hands.
+    const move = this.moveIn(card);
+    if (boss.attacking && boss.move?.id === move && !boss.availableMoves().includes(move!)) boss.falter();
   }
 
   private playerStrike(attack: AttackDef, combo: number): void {
@@ -242,7 +550,7 @@ export class CombatSystem {
     const shape = attack.shape.kind === "arc" ? { ...attack.shape, radius: attack.shape.radius * reach } : attack.shape;
     for (const enemy of [...this.enemies]) {
       if (inShape(player.pos, player.yaw, shape, enemy.pos, enemy.def.radius)) {
-        this.damageEnemy(enemy, attack.damage * player.blade.damage, combo === 2 ? 5 : 2.4, combo === 2);
+        this.damageEnemy(enemy, attack.damage * this.bladePower, combo === 2 ? 5 : 2.4, combo === 2);
       }
     }
   }
@@ -250,12 +558,20 @@ export class CombatSystem {
   private playerSkill(skill: SkillDef): void {
     const { player } = this;
     const card = this.memory.cards().find((c) => c.skill === skill.id);
-    const strength = Math.max(0.33, this.memory.strength(card));
-    const damage = skill.damage * (0.55 + 0.45 * strength);
+    const blaze = card !== undefined && this.blaze === card.id;
+    this.blaze = null;
+    const strength = blaze ? 1 : Math.max(0.33, this.memory.strength(card));
+    const damage = skill.damage * (0.55 + 0.45 * strength) * (blaze ? BLAZE : 1);
+    // It is spent when the cut has landed, so whoever was called still has time to answer.
+    if (blaze) {
+      this.spent.add(card.id);
+      this.later.push({ left: AFTERGLOW, run: () => this.consume(card.id) });
+    }
     const origin = { ...player.pos };
     const yaw = player.yaw;
     const answered = skill.id !== "goi_ten" || this.npc.state.allegiance === "Ally";
-    this.events.emit("skill", { skill, yaw, strength, answered });
+    const startled = skill.id === "goi_ten" && this.startle();
+    this.events.emit("skill", { skill, yaw, strength, answered, blaze, startled });
     const sweep = (knock: number) => {
       for (const enemy of [...this.enemies]) {
         if (inShape(origin, yaw, skill.shape, enemy.pos, enemy.def.radius)) this.damageEnemy(enemy, damage, knock, true);
@@ -263,13 +579,13 @@ export class CombatSystem {
     };
     switch (skill.id) {
       case "nguyet_luan": {
-        const bolt: Projectile = { pos: origin, yaw, speed: 15, life: 0.8, damage, struck: new Set() };
+        const bolt: Projectile = { pos: origin, prev: { ...origin }, yaw, speed: 15, life: 0.8, damage, struck: new Set() };
         this.projectiles.push(bolt);
         this.events.emit("projectile", bolt);
         break;
       }
       case "ta_duong":
-        this.slowed = 2 + 2 * strength;
+        this.slowed = (2 + 2 * strength) * (blaze ? BLAZE : 1);
         break;
       case "goi_ten": {
         if (!answered) break;
@@ -300,8 +616,11 @@ export class CombatSystem {
       player.parryLanded = true;
       player.safe = Math.max(player.safe, 0.35);
       enemy.parried();
-      this.extractState = { enemy, left: EXTRACT_WINDOW };
+      const open: ExtractState = { enemy, left: EXTRACT_WINDOW };
+      this.extractState = open;
+      // The story counts the echo inside this event.
       this.events.emit("parry", { enemy, move });
+      open.mercy = this.yields(enemy);
       return;
     }
     if (player.invulnerable) {
@@ -314,8 +633,14 @@ export class CombatSystem {
     player.hurt(enemy.yaw, 5.5);
     this.events.emit("playerHit", { enemy, damage });
     if (this.composure <= 0) {
+      // A memory that is already burning cannot be offered again as the price of standing up.
+      for (const id of [...this.spent]) this.consume(id);
       player.kneel();
-      this.events.emit("lethal", { cause: `${move.name} của ${enemy.def.name}` });
+      const who = enemy.def.kind === "mentor" ? this.npc.speaker : enemy.def.name;
+      this.events.emit("lethal", { cause: enemy.borrowed.has(move.id) && !move.steals ? `${move.name} của chính ngươi, trong tay ${who}` : `${move.name} của ${who}` });
+    } else {
+      this.swallow(enemy);
+      if (this.composure <= FRAY) this.setFrayed(true);
     }
   }
 
@@ -323,6 +648,7 @@ export class CombatSystem {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const bolt = this.projectiles[i]!;
       bolt.life -= dt;
+      Object.assign(bolt.prev, bolt.pos);
       bolt.pos.x += Math.sin(bolt.yaw) * bolt.speed * dt;
       bolt.pos.z += Math.cos(bolt.yaw) * bolt.speed * dt;
       for (const enemy of [...this.enemies]) {
@@ -350,7 +676,10 @@ export class CombatSystem {
       b.z += dz * k * (1 - share);
     };
     const passing = player.state === "dodge" || (player.state === "skill" && player.skill?.id === "nhat_thiem");
-    const alive = this.enemies.filter((e) => e.alive);
+    const alive = this.enemies.filter((e) => e.alive && e.state !== "fading");
+    // The falling boss stays solid until he has burned away: nobody stands inside his robe.
+    const falling = this.enemies.find((e) => e.state === "dead" && e.def.kind === "boss");
+    if (falling && !passing) push(player.pos, falling.pos, player.radius + falling.def.radius, 1);
     alive.forEach((enemy, i) => {
       if (!passing) push(player.pos, enemy.pos, player.radius + enemy.def.radius, enemy.def.kind === "boss" ? 0.95 : 0.6);
       for (const other of alive.slice(i + 1)) push(enemy.pos, other.pos, enemy.def.radius + other.def.radius + 0.3, 0.5);

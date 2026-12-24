@@ -1,30 +1,35 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Game } from "../game/Game";
 import type { MemoryCard, MemoryState } from "../game/engine/MemoryEngine";
-import { SKILLS } from "../game/combat/moves";
+import { skillHint } from "../game/combat/moves";
 import type { UiState } from "../game/UiBridge";
 import { DECAY_LABEL, DOMAIN_LABEL } from "../game/types";
+import type { Allegiance } from "../game/types";
 import { AnchorIcon, Cracks, Glyph } from "./Glyph";
 
 interface DeckProps {
   game: Game;
   memory: MemoryState;
   blade: UiState["blade"];
+  swallowed: UiState["swallowed"];
+  allegiance: Allegiance;
 }
 
-export function MemoryDeck({ game, memory, blade }: DeckProps) {
+export function MemoryDeck({ game, memory, blade, swallowed, allegiance }: DeckProps) {
   const active = useRef<HTMLOListElement>(null);
 
   // Cooldowns are continuous: write them straight to the DOM.
   useEffect(
     () =>
-      game.ui.onHud(({ cooldowns }) => {
+      game.ui.onHud(({ cooldowns, seconds, denied }) => {
         const slots = active.current?.children;
         if (!slots) return;
         cooldowns.forEach((left, i) => {
           const slot = slots[i] as HTMLElement | undefined;
           slot?.style.setProperty("--cool", left.toFixed(3));
-          slot?.toggleAttribute("data-cooling", left > 0);
+          slot?.toggleAttribute("data-denied", denied === i);
+          if (left > 0) slot?.setAttribute("data-cooling", String(seconds[i]));
+          else slot?.removeAttribute("data-cooling");
         });
       }),
     [game],
@@ -36,7 +41,7 @@ export function MemoryDeck({ game, memory, blade }: DeckProps) {
         <h2>Ký ức nền</h2>
         <ol>
           {memory.passive.map((card, i) => (
-            <Slot key={i} card={card} small canPin={memory.anchors > 0} onPin={(id) => game.togglePin(id)} />
+            <Slot key={i} card={card} small canPin={memory.anchors > 0} allegiance={allegiance} onPin={(id) => game.togglePin(id)} />
           ))}
         </ol>
       </div>
@@ -44,7 +49,7 @@ export function MemoryDeck({ game, memory, blade }: DeckProps) {
         <h2>Ký ức đang mang</h2>
         <ol ref={active}>
           {memory.active.map((card, i) => (
-            <Slot key={i} card={card} hotkey={i + 1} canPin={memory.anchors > 0} onPin={(id) => game.togglePin(id)} />
+            <Slot key={i} card={card} hotkey={i + 1} held={card !== null && swallowed.includes(card.id)} canPin={memory.anchors > 0} allegiance={allegiance} onPin={(id) => game.togglePin(id)} />
           ))}
         </ol>
       </div>
@@ -66,11 +71,14 @@ interface SlotProps {
   card: MemoryCard | null;
   hotkey?: number;
   small?: boolean;
+  /** Swallowed by the boss: still yours, but out of reach. */
+  held?: boolean;
   canPin: boolean;
+  allegiance: Allegiance;
   onPin(id: string): void;
 }
 
-function Slot({ card, hotkey, small, canPin, onPin }: SlotProps) {
+function Slot({ card, hotkey, small, held, canPin, allegiance, onPin }: SlotProps) {
   if (!card) {
     return (
       <li className="card" data-empty data-small={small || undefined}>
@@ -79,26 +87,34 @@ function Slot({ card, hotkey, small, canPin, onPin }: SlotProps) {
       </li>
     );
   }
+  // A new card in the slot must not inherit the old one's burn.
+  return <Filled key={card.id} card={card} hotkey={hotkey} small={small} held={held} canPin={canPin} allegiance={allegiance} onPin={onPin} />;
+}
+
+function Filled({ card, hotkey, small, held, canPin, allegiance, onPin }: SlotProps & { card: MemoryCard }) {
   const burned = card.decay === "Voided";
-  const skill = card.skill ? SKILLS[card.skill] : null;
+  // Only the moment of burning is animated. A deck that comes back after a talk stays cold.
+  const [cold, setCold] = useState(burned);
+  if (cold && !burned) setCold(false);
+  const skill = card.skill ? skillHint(card.skill, allegiance) : null;
   return (
     <li
-      // A new card in the slot must not inherit the old one's burn animation.
-      key={card.id}
       className="card"
+      data-burning={(burned && !cold) || undefined}
       data-domain={card.domain}
       data-decay={card.decay}
       data-pinned={card.pinned || undefined}
       data-stolen={card.origin === "stolen" || undefined}
       data-small={small || undefined}
+      data-held={held || undefined}
       data-card={card.id}
-      title={`${card.text}${skill && !burned ? `\n${skill.hint}` : ""}`}
+      title={burned ? undefined : `${card.text}${skill ? `\n${skill}` : ""}`}
     >
       {hotkey && skill && !burned && <kbd>{hotkey}</kbd>}
       <span className="domain">{DOMAIN_LABEL[card.domain]}</span>
       <Glyph id={card.id} />
       <span className="card-name">{card.name}</span>
-      <span className="decay">{burned || card.decay !== "Intact" ? DECAY_LABEL[card.decay] : ""}</span>
+      <span className="decay">{held ? "Bị nuốt" : burned || card.decay !== "Intact" ? DECAY_LABEL[card.decay] : ""}</span>
       {card.decay === "Fractured" && <Cracks />}
       {!burned && (canPin || card.pinned) && (
         <button

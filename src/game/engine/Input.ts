@@ -7,6 +7,7 @@ export type Command =
   | "log"
   | "perf"
   | "pause"
+  | "mute"
   | "slot0"
   | "slot1"
   | "slot2"
@@ -24,6 +25,7 @@ const KEYS: Record<string, Command> = {
   Backquote: "perf",
   F3: "perf",
   Escape: "pause",
+  KeyM: "mute",
   Digit1: "slot0",
   Digit2: "slot1",
   Digit3: "slot2",
@@ -42,10 +44,14 @@ export interface InputHooks {
   command(command: Command): void;
   orbit(radians: number): void;
   zoom(factor: number): void;
+  /** False in menus, on the title and in a talk: arrows and Space then belong to the page. */
+  playing(): boolean;
+  /** `F` went down or up: the hand that burns. */
+  burning(on: boolean): void;
 }
 
 const typing = (event: Event) =>
-  event.target instanceof HTMLElement && event.target.closest("input, textarea, select, [contenteditable]") !== null;
+  event.target instanceof HTMLElement && event.target.closest("input:not([type=range]), textarea, select, [contenteditable]") !== null;
 
 /** Keyboard and mouse on the canvas. Returns raw axes; the game turns them to camera space. */
 export class Input {
@@ -59,18 +65,37 @@ export class Input {
       "keydown",
       (event) => {
         if (typing(event) || event.ctrlKey || event.metaKey || event.altKey) return;
+        // A slider wants its arrows and nothing else: Esc, M and L still belong to the game.
+        if (event.target instanceof HTMLInputElement && event.code.startsWith("Arrow")) return;
         const command = KEYS[event.code];
         // Focused buttons keep Space for themselves.
         if (event.code === "Space" && event.target instanceof HTMLButtonElement) return;
+        if (!hooks.playing() && (event.code === "Space" || event.code.startsWith("Arrow"))) return;
         if (command || AXES[event.code] || event.code.startsWith("Arrow")) event.preventDefault();
-        if (event.repeat) return;
+        // A key held through a pause keeps repeating: it still counts as held afterwards.
+        if (event.repeat && !AXES[event.code]) return;
         this.held.add(event.code);
+        if (event.code === "KeyF") hooks.burning(true);
         if (command) hooks.command(command);
       },
       { signal },
     );
-    window.addEventListener("keyup", (event) => this.held.delete(event.code), { signal });
-    window.addEventListener("blur", () => this.held.clear(), { signal });
+    window.addEventListener(
+      "keyup",
+      (event) => {
+        this.held.delete(event.code);
+        if (event.code === "KeyF") hooks.burning(false);
+      },
+      { signal },
+    );
+    window.addEventListener(
+      "blur",
+      () => {
+        this.held.clear();
+        hooks.burning(false);
+      },
+      { signal },
+    );
     canvas.addEventListener(
       "pointerdown",
       (event) => {
@@ -111,13 +136,13 @@ export class Input {
     return length > 1 ? { x: x / length, y: y / length } : { x, y };
   }
 
+  get burning(): boolean {
+    return this.held.has("KeyF");
+  }
+
   /** Arrow keys turn the camera while held: -1..1. */
   get turning(): number {
     return (this.held.has("ArrowLeft") ? 1 : 0) - (this.held.has("ArrowRight") ? 1 : 0);
-  }
-
-  clear(): void {
-    this.held.clear();
   }
 
   dispose(): void {

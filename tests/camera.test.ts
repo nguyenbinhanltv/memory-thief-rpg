@@ -1,0 +1,100 @@
+import { Vector3 } from "three";
+import { describe, expect, it } from "vitest";
+import { CameraRig } from "../src/game/engine/CameraRig";
+import type { CameraMode, CameraSubject } from "../src/game/engine/CameraRig";
+import { createRandom } from "../src/game/engine/random";
+
+const subject = (patch: Partial<CameraSubject>): CameraSubject => ({
+  player: { x: 0, z: 0 }, playerYaw: 0, focus: null, focusHeight: 0, threat: null, mentor: { x: -8, z: 3 }, reveal: 0, ...patch,
+});
+
+function layouts(count: number) {
+  const random = createRandom(5);
+  const spot = (r: number) => {
+    const a = random() * Math.PI * 2;
+    const d = Math.sqrt(random()) * r;
+    return { x: Math.sin(a) * d, z: Math.cos(a) * d };
+  };
+  return Array.from({ length: count }, () => ({ player: spot(6), focus: spot(7), threat: spot(7) }));
+}
+
+function share(mode: CameraMode, limit: number) {
+  let good = 0;
+  const all = layouts(200);
+  for (const { player, focus, threat } of all) {
+    const rig = new CameraRig();
+    rig.resize(16 / 9);
+    rig.mode = mode;
+    const s = subject({ player, focus, threat, focusHeight: 1.9 });
+    for (let i = 0; i < 240; i++) rig.update(1 / 60, 1 / 60, s);
+    const seen = [player, focus, threat].map((p) => rig.look3d(p.x, 1, p.z));
+    if (seen.every((p) => Math.abs(p.x) < limit && p.z < 1)) good += 1;
+  }
+  return good / all.length;
+}
+
+describe("Two enemies", () => {
+  it("are both in the picture in a fight", () => {
+    expect(share("follow", 0.92)).toBeGreaterThan(0.98);
+  });
+
+  it("are both in the picture from the side", () => {
+    expect(share("duel", 0.92)).toBeGreaterThan(0.98);
+  });
+
+  it("do not make the view swing when the target changes", () => {
+    const a = { x: -3, z: -4 };
+    const b = { x: 3, z: -4 };
+    const rig = new CameraRig();
+    rig.resize(16 / 9);
+    for (let i = 0; i < 300; i++) rig.update(1 / 60, 1 / 60, subject({ focus: a, threat: b, focusHeight: 1.9 }));
+    const before = rig.yaw;
+    for (let i = 0; i < 120; i++) rig.update(1 / 60, 1 / 60, subject({ focus: b, threat: a, focusHeight: 1.9 }));
+    expect(Math.abs(rig.yaw - before)).toBeLessThan(0.05);
+  });
+});
+
+describe("One enemy", () => {
+  it("is framed as before, whatever happened to the other", () => {
+    const run = (threatFirst: boolean) => {
+      const rig = new CameraRig();
+      rig.resize(16 / 9);
+      const focus = { x: 1, z: -4 };
+      for (let i = 0; i < 200; i++) rig.update(1 / 60, 1 / 60, subject({ focus, threat: threatFirst ? { x: -4, z: -2 } : null, focusHeight: 1.9 }));
+      for (let i = 0; i < 900; i++) rig.update(1 / 60, 1 / 60, subject({ focus, focusHeight: 1.9 }));
+      return rig.camera.position.clone();
+    };
+    expect(run(true).distanceTo(run(false))).toBeLessThan(0.05);
+  });
+});
+
+describe("Cuts", () => {
+  const heading = (rig: CameraRig) => rig.camera.getWorldDirection(new Vector3());
+
+  it("never turns the picture over on the way to a staged view", () => {
+    for (let i = 0; i < 24; i++) {
+      const angle = (i / 24) * Math.PI * 2;
+      const rig = new CameraRig();
+      rig.resize(16 / 9);
+      const player = { x: Math.sin(i) * 4, z: Math.cos(i * 2) * 4 };
+      const near = { x: player.x + Math.sin(angle) * 3, z: player.z + Math.cos(angle) * 3 };
+      for (let t = 0; t < 240; t++) rig.update(1 / 60, 1 / 60, subject({ player, focus: near, focusHeight: 1.9 }));
+      const boss = { x: 0, z: -6.2 };
+      const last = heading(rig);
+      const now = new Vector3();
+      let whip = 0;
+      for (let t = 0; t < 150; t++) {
+        const time = t / 60;
+        const reveal = time < 1.4 ? Math.min(1, time / 0.3, (1.4 - time) / 0.45) : 0;
+        rig.update(1 / 60, 1 / 60, subject({ player, focus: boss, focusHeight: 3.1, reveal }));
+        now.copy(heading(rig));
+        const turned = now.angleTo(last);
+        // One clean cut is fine. Several fast frames in a row are a whip pan.
+        whip = turned > 0.21 ? whip + 1 : 0;
+        expect(whip, `start ${i}, frame ${t}`).toBeLessThan(3);
+        expect(now.y, `start ${i}, frame ${t}`).toBeGreaterThan(-0.75);
+        last.copy(now);
+      }
+    }
+  });
+});

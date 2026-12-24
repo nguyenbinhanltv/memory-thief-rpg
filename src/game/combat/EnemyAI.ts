@@ -1,5 +1,5 @@
 import type { SkillId, Vec2 } from "../types";
-import { angleDelta, BOSS_PHASE_TWO, ENEMIES, MOVES } from "./moves";
+import { angleDelta, BOSS_PHASE_TWO, ENEMIES, MOVES, RECITE } from "./moves";
 import type { EnemyDef, EnemyKind, MoveDef, MoveId } from "./moves";
 
 export type EnemyState =
@@ -10,7 +10,11 @@ export type EnemyState =
   | "recover"
   | "stagger"
   | "hurt"
-  | "dead";
+  /** The boss lets go of his shape, and then reads his own name far away. */
+  | "fading"
+  | "recite"
+  | "dead"
+  | "left";
 
 export interface AIContext {
   target: Vec2;
@@ -24,10 +28,19 @@ export interface AIContext {
 export interface AIEvents {
   windup?(enemy: EnemyAI, move: MoveDef): void;
   strike?(enemy: EnemyAI, move: MoveDef): void;
+  /** A light enemy stops flinching and answers. */
+  brace?(enemy: EnemyAI): void;
+  recite?(enemy: EnemyAI, how: Reading): void;
 }
 
-const SPAWN_TIME = 1.4;
+/** He melts away, starts to read somewhere else, and finishes or does not. */
+export type Reading = "gone" | "start" | "done" | "broken";
+
+export const SPAWN_TIME = 1.4;
 export const EXTRACT_WINDOW = 1.2;
+/** Flinches a light enemy takes before it braces, and how long it then stands its ground. */
+const FLINCH_LIMIT = 2;
+const POISE_TIME = 1.2;
 
 /**
  * Telegraphed melee AI without any rendering: approach, wind up, strike, recover. A parry drops it
@@ -38,12 +51,15 @@ export class EnemyAI {
   readonly pos: Vec2;
   readonly prev: Vec2;
   yaw = 0;
+  prevYaw = 0;
   hp: number;
   state: EnemyState = "spawn";
   /** Seconds in the current state. */
   time = 0;
   move: MoveDef | null = null;
   readonly stolen = new Set<MoveId>();
+  /** Moves of the ronin's own that he can use while he holds the memory. */
+  readonly borrowed = new Set<MoveId>();
   /** Scales the current move's windup (boss phase two). */
   windupTime = 0;
   /** Ground speed, for the walk cycle. */
@@ -53,6 +69,17 @@ export class EnemyAI {
   private think = 0.6;
   private orbit = 1;
   private hurtFor = 0;
+  private pace = 1;
+  private flinches = 0;
+  private poise = 0;
+  /** Nothing in reach is ready, but something shorter is: walk in instead of circling. */
+  private closing = false;
+  /** How often he has read his name in this fight. */
+  readings = 0;
+  /** Damage since the last reading, and what this one may still give back. */
+  private worn = 0;
+  private mend = 0;
+  private broken = false;
   private knockX = 0;
   private knockZ = 0;
 
@@ -65,20 +92,22 @@ export class EnemyAI {
   }
 
   get alive(): boolean {
-    return this.state !== "dead";
+    return this.state !== "dead" && this.state !== "left";
   }
 
+  /** Half his name was gone at some point. Reading gives strength back, but not that. */
   get enraged(): boolean {
-    return this.def.kind === "boss" && this.hp <= this.def.hp * BOSS_PHASE_TWO.at;
+    if (this.def.kind === "boss" && this.hp <= this.def.hp * BOSS_PHASE_TWO.at) this.broken = true;
+    return this.broken;
   }
 
   get attacking(): boolean {
     return this.state === "windup" || this.state === "active";
   }
 
-  /** Seconds until the current strike lands, or null. */
+  /** Real seconds until the current strike lands, or null. Slowed enemies give more warning, not less. */
   get strikeIn(): number | null {
-    return this.state === "windup" ? this.windupTime - this.time : null;
+    return this.state === "windup" ? (this.windupTime - this.time) / this.pace : null;
   }
 
   /** 0..1 windup, 1..2 active, 2..3 recovery: drives poses and telegraphs. */
@@ -91,12 +120,16 @@ export class EnemyAI {
   }
 
   availableMoves(): MoveId[] {
+    return [...new Set([...this.ownMoves(), ...this.borrowed])];
+  }
+
+  private ownMoves(): MoveId[] {
     return this.def.moves.filter((id) => !this.stolen.has(id));
   }
 
-  /** Moves that still carry a skill fragment. */
+  /** Moves of his own that still carry a skill fragment. */
   fragments(): MoveDef[] {
-    return this.availableMoves()
+    return this.ownMoves()
       .map((id) => MOVES[id])
       .filter((move) => move.steals);
   }
@@ -104,13 +137,16 @@ export class EnemyAI {
   update(dt: number, ctx: AIContext): void {
     this.prev.x = this.pos.x;
     this.prev.z = this.pos.z;
+    this.prevYaw = this.yaw;
     this.speedNow = 0;
-    if (this.state === "dead") {
+    if (!this.alive) {
       this.time += dt;
       return;
     }
+    this.pace = ctx.pace;
     const step = dt * (this.state === "stagger" ? 1 : ctx.pace);
     this.time += step;
+    this.poise = Math.max(0, this.poise - step);
     for (const [id, left] of this.cooldowns) this.cooldowns.set(id, left - step);
     this.pos.x += this.knockX * dt;
     this.pos.z += this.knockZ * dt;
@@ -142,6 +178,29 @@ export class EnemyAI {
           this.events.strike?.(this, this.move!);
         }
         break;
+      case "fading":
+        if (this.time < RECITE.gone) break;
+        Object.assign(this.pos, this.farFrom(ctx.target));
+        Object.assign(this.prev, this.pos);
+        this.knockX = this.knockZ = 0;
+        this.yaw = this.prevYaw = Math.atan2(ctx.target.x - this.pos.x, ctx.target.z - this.pos.z);
+        this.enter("recite");
+        this.events.recite?.(this, "start");
+        break;
+      case "recite": {
+        this.turn(facing, step, 5);
+        const back = Math.min(this.mend, (RECITE.heal / RECITE.time) * step);
+        this.mend -= back;
+        this.hp += back;
+        if (this.time < RECITE.time) break;
+        this.events.recite?.(this, "done");
+        this.rest(ctx.random);
+        this.think = 0;
+        // Whatever he ate he tries out first.
+        const taste = [...this.borrowed].map((id) => MOVES[id]).find((m) => (this.cooldowns.get(m.id) ?? 0) <= 0 && distance <= m.range[1] + this.def.radius);
+        if (taste) this.begin(taste);
+        break;
+      }
       case "active": {
         const move = this.move!;
         const speed = move.lunge / move.active;
@@ -184,26 +243,59 @@ export class EnemyAI {
     return { move, skill: move.steals };
   }
 
+  /** Get a stolen move back: the thief burned it. */
+  recall(skill: SkillId): MoveDef | null {
+    for (const id of this.stolen) {
+      if (MOVES[id].steals !== skill) continue;
+      this.stolen.delete(id);
+      return MOVES[id];
+    }
+    return null;
+  }
+
   /** Returns true when this hit killed the enemy. */
-  hit(damage: number, fromYaw: number, knock: number): boolean {
-    if (!this.alive) return false;
+  hit(damage: number, fromYaw: number, knock: number, inner = false): boolean {
+    // There is nobody there to cut. A fire in his belly goes where he goes.
+    if (!this.alive || (this.state === "fading" && !inner)) return false;
     this.hp = Math.max(0, this.hp - damage);
     this.push(fromYaw, this.def.kind === "boss" ? knock * 0.25 : knock);
     if (this.hp <= 0) {
       this.enter("dead");
       return true;
     }
-    // Light enemies flinch out of anything but a committed strike.
-    if (this.def.kind === "grunt" && (this.state === "approach" || this.state === "recover")) {
+    if (this.state === "recite") this.cutOff();
+    else if (this.def.kind === "boss") {
+      this.worn += damage;
+      if (this.worn >= RECITE.after && this.readings < RECITE.most && (this.state === "approach" || this.state === "recover")) this.fade();
+    }
+    // Light enemies flinch out of anything but a committed strike, until they have had enough.
+    if (this.def.kind === "grunt" && this.poise <= 0 && (this.state === "approach" || this.state === "recover")) {
+      this.flinches += 1;
       this.hurtFor = 0.28;
       this.enter("hurt");
     }
     return false;
   }
 
+  /** Something stops him dead: open to blows, but nobody parried, so there is nothing to take. */
+  falter(): void {
+    if (!this.alive || this.state === "spawn" || this.state === "stagger" || this.state === "fading") return;
+    this.move = null;
+    this.enter("stagger");
+  }
+
+  /** Walk out of the fight without dying. */
+  leave(): void {
+    this.move = null;
+    this.enter("left");
+  }
+
   /** Mercy after a purge: drop the attack and step back. */
   interrupt(fromYaw: number, knock: number): void {
-    if (!this.alive || this.state === "spawn") return;
+    if (!this.alive || this.state === "spawn" || this.state === "fading") return;
+    if (this.state === "recite") return this.cutOff();
+    // An open extract window survives being thrown around.
+    if (this.state === "stagger") return this.push(fromYaw, knock);
     this.hurtFor = 0.7;
     this.enter("hurt");
     this.push(fromYaw, knock);
@@ -212,6 +304,43 @@ export class EnemyAI {
   /** Test hook: start a given move now. */
   force(id: MoveId): void {
     if (this.alive) this.begin(MOVES[id]);
+  }
+
+  /** A memory went down. He wants to be alone with it for a moment, and then he tries it out. */
+  digest(): void {
+    this.worn = Math.max(this.worn, RECITE.after);
+  }
+
+  private fade(): void {
+    this.mend = Math.min(RECITE.heal, this.worn);
+    this.worn = 0;
+    this.readings += 1;
+    this.move = null;
+    this.enter("fading");
+    this.events.recite?.(this, "gone");
+  }
+
+  /** Somebody would not let him finish. */
+  private cutOff(): void {
+    this.events.recite?.(this, "broken");
+    this.falter();
+  }
+
+  /** The place on the stones furthest from the ronin, on his own side when there is a choice: he should stay in the picture. */
+  private farFrom(target: Vec2): Vec2 {
+    const away = Math.atan2(this.pos.x - target.x, this.pos.z - target.z);
+    let best = { x: this.pos.x, z: this.pos.z };
+    let room = -1;
+    for (let i = 0; i < 12; i++) {
+      const a = away + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.55;
+      const at = { x: target.x + Math.sin(a) * RECITE.reach, z: target.z + Math.cos(a) * RECITE.reach };
+      const shrink = Math.min(1, RECITE.edge / Math.hypot(at.x, at.z));
+      at.x *= shrink;
+      at.z *= shrink;
+      const gap = Math.hypot(at.x - target.x, at.z - target.z);
+      if (gap > room + 0.4) [best, room] = [at, gap];
+    }
+    return best;
   }
 
   private push(yaw: number, speed: number): void {
@@ -225,13 +354,21 @@ export class EnemyAI {
   }
 
   private rest(random: () => number): void {
+    this.closing = false;
     this.move = null;
     this.enter("approach");
     this.think = 0.12 + random() * (this.enraged ? 0.25 : 0.6);
     if (random() < 0.5) this.orbit = -this.orbit;
+    if (this.flinches >= FLINCH_LIMIT) {
+      this.flinches = 0;
+      this.poise = POISE_TIME;
+      this.think = 0;
+      this.events.brace?.(this);
+    }
   }
 
   private begin(move: MoveDef): void {
+    this.closing = false;
     this.move = move;
     this.windupTime = move.windup * (this.enraged ? BOSS_PHASE_TWO.windup : 1);
     this.cooldowns.set(move.id, move.cooldown * (this.enraged ? BOSS_PHASE_TWO.cooldown : 1) + move.windup);
@@ -250,11 +387,15 @@ export class EnemyAI {
       if (pick <= 0) return this.begin(move);
     }
     this.think = 0.15;
+    this.closing = this.availableMoves().some((id) => {
+      const move = MOVES[id];
+      return move.weight > 0 && (this.cooldowns.get(id) ?? 0) <= 0 && distance > move.range[1] + this.def.radius;
+    });
   }
 
   private walk(dt: number, distance: number, facing: number): void {
     // Close in when an attack is due, otherwise circle at spacing distance.
-    const want = this.think <= 0 ? 1.7 + this.def.radius : this.def.spacing;
+    const want = this.closing || this.think <= 0 ? 1.7 + this.def.radius : this.def.spacing;
     const radial = Math.max(-1, Math.min(1, (distance - want) / 0.8));
     const tangent = Math.abs(radial) < 0.8 ? 0.42 * this.orbit : 0;
     const vx = Math.sin(facing) * radial + Math.cos(facing) * tangent;

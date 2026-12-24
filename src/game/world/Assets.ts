@@ -70,7 +70,9 @@ export function dress(root: Object3D, materials: Dress, shadows = true): void {
   root.traverse((node) => {
     if (!(node instanceof Mesh)) return;
     const name = (node.material as Material).name as keyof Dress;
-    node.material = materials[name] ?? materials.ink;
+    const material = materials[name] ?? materials.ink;
+    node.material = material;
+    if ("shadow" in material && material.shadow) node.customDepthMaterial = material.shadow;
     const lit = name !== "glow";
     node.castShadow = shadows && lit;
     node.receiveShadow = lit;

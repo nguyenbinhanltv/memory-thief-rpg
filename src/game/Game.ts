@@ -1,55 +1,59 @@
-import { NoToneMapping, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
-import { CombatSystem } from "./combat/CombatSystem";
+import { MathUtils, NoToneMapping, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
+import { Soundscape } from "./audio/Soundscape";
+import { CALL, THROATS } from "./audio/speech";
+import { wireSound } from "./audio/wireSound";
+import { CombatSystem, RECLAIM_BELOW } from "./combat/CombatSystem";
+import type { DenyReason } from "./combat/CombatSystem";
+import { SPAWN_TIME } from "./combat/EnemyAI";
 import type { EnemyAI } from "./combat/EnemyAI";
-import { BLADES, SKILLS } from "./combat/moves";
-import type { SkillDef } from "./combat/moves";
+import { angleDelta, BLADES, ENEMIES, PARRY_LEAD, SKILLS, STOLEN_CARDS, SWALLOWED_MOVE } from "./combat/moves";
+import type { MoveId, SkillDef } from "./combat/moves";
 import { CameraRig } from "./engine/CameraRig";
 import { DisposalRegistry } from "./engine/DisposalRegistry";
 import { Encounter } from "./engine/Encounter";
 import { cappedPixelRatio, GameLoop } from "./engine/GameLoop";
 import { Input } from "./engine/Input";
+import { Resolution } from "./engine/Resolution";
 import type { Command } from "./engine/Input";
-import { MemoryEngine } from "./engine/MemoryEngine";
+import { MemoryEngine, STOLEN_DECAY } from "./engine/MemoryEngine";
 import type { MemoryCard } from "./engine/MemoryEngine";
 import { createRandom } from "./engine/random";
+import { bossSays } from "./narrative/bossVoice";
+import type { BossFacts, BossMoment } from "./narrative/bossVoice";
 import { previewBurn } from "./narrative/consequences";
+import type { BurnFate } from "./narrative/consequences";
 import { exportRun } from "./narrative/endings";
+import { lastWords } from "./narrative/lastWords";
 import { NPCSystem } from "./narrative/NPCSystem";
-import type { Stage } from "./narrative/NPCSystem";
-import type { Domain, SkillId, Vec2 } from "./types";
+import { lastEnding, rememberEnding } from "./narrative/seenEndings";
+import { objectiveFor } from "./narrative/objective";
+import type { Domain, Vec2 } from "./types";
 import { UiBridge } from "./UiBridge";
+import type { Voice } from "./UiBridge";
 import { InkMaterials, inkShared } from "./vfx/inkMaterial";
+import { lampFire, MOVE_STROKES, SKILL_STROKES, SKILL_TONE } from "./vfx/strokes";
 import { Vfx } from "./vfx/Vfx";
 import type { Tone } from "./vfx/Vfx";
-import { worldLayers } from "./vfx/worldLayers";
+import { BLANK_WORLD, worldLayers } from "./vfx/worldLayers";
 import { WorldMemoryPass } from "./vfx/worldMemoryPass";
 import { EnemyView, MentorView, RoninView } from "./world/ActorView";
+import { LastPicture } from "./world/LastPicture";
 import { Arena } from "./world/Arena";
 import { Assets } from "./world/Assets";
+import { deathTime } from "./world/dissolve";
 
 const TALK_RANGE = 2.6;
 const BARK_TIME = 5.2;
 const PURGE_DELAY = 0.65;
-const BURN_TIME = 1.5;
+/** As long as the voice animation in styles.css. */
+const VOICE_TIME = 4.2;
+/** A fall gives time to look at what goes: seconds, and the share of them before the fire. */
+const BURN = { life: 2.4, hold: 0.36 };
+/** In the middle of a fight there is less. */
+const BLAZE = { life: 1.5, hold: 0.16 };
 const HUD_INTERVAL = 1 / 20;
-
-const SKILL_TONE: Record<SkillId, Tone> = {
-  nhat_thiem: "moon",
-  nguyet_luan: "moon",
-  ta_duong: "dusk",
-  goi_ten: "lamp",
-  thich_hon: "cinnabar",
-  van_danh: "spirit",
-  thon_danh: "spirit",
-};
-
-const OBJECTIVES: Record<Stage, string> = {
-  prologue: "Nói chuyện với Sư phụ, rồi bước vào giữa sân",
-  wave: "Hạ những kẻ Vô Danh",
-  boss: "Hạ Kẻ Nuốt Tên",
-  aftermath: "Lắng nghe điều còn lại",
-  ended: "",
-};
+/** What the boss was called before he ate everything, this name included. */
+const TRUE_NAME = "Tuyết Hành";
 
 export interface GameOptions {
   seed?: number;
@@ -76,9 +80,11 @@ export class Game {
   private readonly materials: InkMaterials;
   private readonly seed: number;
   private random: () => number;
+  private runs = 0;
   private assets!: Assets;
   private ronin!: RoninView;
   private mentor!: MentorView;
+  private last!: LastPicture;
   private readonly enemyViews = new Map<EnemyAI, EnemyView>();
   private readonly spawnMentor: Vec2 = { x: 0, z: 0 };
   private readonly watchPoint: Vec2 = { x: 0, z: 0 };
@@ -86,15 +92,45 @@ export class Game {
   private ready = false;
   private disposed = false;
   private height = 1;
-  private quality = 1;
+  private readonly quality = new Resolution();
+  private readonly sound = new Soundscape();
+  /** Scripts lead the ronin by the hand; `null` leaves him to the keys. */
+  lead: Vec2 | null = null;
+  /** The canvas has the wrong size. It is resized right before the next picture, never after one. */
+  private stale = false;
+  /** Pixel ratio of the screen at the last resize: a window can move to another one. */
+  private screenRatio = 0;
+  /** When the last picture was drawn behind the pause menu, 0 while the game runs. */
+  private heldAt = 0;
+  private frames = 0;
   private key = 0;
   private barkLeft = 0;
   private purgeIn = 0;
   private purgeCause = "";
   private slowLeft = 0;
+  /** Seconds the camera stays on the Mentor for a story beat. */
+  private beatLeft = 0;
+  /** How long the line of a boss or a soldier still stands. It waits behind the pause menu, like everything. */
+  private voiceLeft = 0;
+  private autoMentor = false;
+  private logFromPause = false;
+  private talked = false;
+  /** Enemies spawned this run: gives each one its own breathing phase. */
+  private spawned = 0;
+  /** Where the Mentor stands in the last picture. */
+  private lastPlace: Vec2 | null = null;
+  /** The parry lesson was given. Once per visit, not once per run. */
+  /** Boss and ronin called the master in one voice, and he answered them both. */
+  private bothCalled = false;
+  /** Nameless soldiers killed in this run. */
+  private fallen = 0;
+  private taught = false;
+  /** When each refusal was last explained, so a mashed key does not repeat itself. */
+  private readonly refused = new Map<string, number>();
+  private readonly reached = new Set<string>();
   private hudClock = 0;
+  private denied = { index: -1, left: 0 };
   private perf = { time: 0, frames: 0, worst: 0 };
-  private slowSpans = 0;
   private readonly scratch = new Vector3();
   private readonly chest = new Vector3();
 
@@ -111,8 +147,8 @@ export class Game {
     this.npc = new NPCSystem(this.memory);
     this.ui = new UiBridge({
       phase: "loading", progress: 0, error: null, memory: this.memory.state, npc: this.npc.state, speaker: this.npc.speaker,
-      line: null, purge: null, extract: null, parryCue: null, canTalk: false, foe: null, objective: OBJECTIVES.prologue,
-      blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, logOpen: false, perfOpen: false, summary: null,
+      line: null, purge: null, extract: null, parryCue: null, swallowed: [], canTalk: false, foe: null, objective: "",
+      blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, voice: null, logOpen: false, perfOpen: false, summary: null, sound: { volume: this.sound.volume, muted: this.sound.muted }, firstTime: false, frayed: false, arming: null,
     });
 
     this.renderer = this.registry.track(new WebGLRenderer({ antialias: false, powerPreference: "high-performance" }));
@@ -122,6 +158,7 @@ export class Game {
     this.renderer.info.autoReset = false;
     this.renderer.domElement.className = "stage";
     host.append(this.renderer.domElement);
+    this.registry.track(this.sound);
     this.materials = new InkMaterials(this.registry);
     this.pass = new WorldMemoryPass(this.registry);
 
@@ -129,16 +166,40 @@ export class Game {
       command: (command) => this.command(command),
       orbit: (radians) => this.rig.turn(radians),
       zoom: (factor) => this.rig.dolly(factor),
+      burning: (on) => this.arm(on),
+      playing: () => this.ui.get().phase === "playing" && !this.npc.inConversation,
     });
-    const observer = new ResizeObserver(() => this.resize());
+    const observer = new ResizeObserver(() => (this.stale = true));
     observer.observe(host);
     const hide = () => {
       if (document.hidden && this.ui.get().phase === "playing" && !this.loop.manual) this.setPaused(true);
     };
     document.addEventListener("visibilitychange", hide);
+    // Alt-tab to another window leaves the page visible, and the ronin alone.
+    const leave = () => {
+      if (this.ui.get().phase === "playing" && !this.loop.manual) this.setPaused(true);
+    };
+    window.addEventListener("blur", leave);
+    const calmer = matchMedia("(prefers-reduced-motion: reduce)");
+    const calm = () => (this.rig.calm = calmer.matches);
+    calm();
+    calmer.addEventListener("change", calm);
+    // The browser took the GPU away. three rebuilds itself on return; the fight must not go on meanwhile.
+    const canvas = this.renderer.domElement;
+    const lost = () => {
+      this.setPaused(true);
+      this.toast("Trình duyệt vừa ngắt đồ họa. Đang nối lại...");
+    };
+    const back = () => this.toast("Đã nối lại");
+    canvas.addEventListener("webglcontextlost", lost);
+    canvas.addEventListener("webglcontextrestored", back);
     this.registry.onDispose(() => {
       observer.disconnect();
       document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("blur", leave);
+      calmer.removeEventListener("change", calm);
+      canvas.removeEventListener("webglcontextlost", lost);
+      canvas.removeEventListener("webglcontextrestored", back);
       this.input.dispose();
       this.npc.dispose();
       this.memory.events.clear();
@@ -170,6 +231,14 @@ export class Game {
   /** Draw every pooled effect once, so no shader compiles in the middle of a fight. */
   private warm(): void {
     this.vfx.showAll(true);
+    this.vfx.window.show("ten-su-phu");
+    this.vfx.window.render(this.renderer, 0);
+    this.pass.render(this.renderer, this.scene, this.rig.camera);
+    // three keys shadow programs on the light setup of the previous frame, and the first frame has
+    // none. Compile them again now, in the form every later character will ask for.
+    this.scene.traverse((node) => {
+      if (node.customDepthMaterial) node.customDepthMaterial.needsUpdate = true;
+    });
     this.pass.render(this.renderer, this.scene, this.rig.camera);
     this.vfx.showAll(false);
   }
@@ -186,9 +255,10 @@ export class Game {
     Object.assign(this.spawnMentor, at("spawn_mentor"));
     const watch = this.arena.sockets.get("mentor_watch");
     Object.assign(this.watchPoint, watch ? { x: watch.x, z: watch.z } : this.spawnMentor);
-    this.vfx = new Vfx(this.scene, this.rig.camera, this.registry);
+    this.vfx = new Vfx(this.scene, this.rig.camera, this.assets, this.registry);
     this.ronin = new RoninView(this.scene, this.assets, this.materials, this.registry);
     this.mentor = new MentorView(this.scene, this.assets, this.materials, this.registry);
+    this.last = new LastPicture(this.scene, this.assets, this.materials, this.registry);
     this.combat = new CombatSystem(this.memory, this.npc, () => this.random());
     this.encounter = new Encounter(this.combat, this.npc, this.memory, {
       player: this.spawnPlayer,
@@ -203,15 +273,19 @@ export class Game {
 
   start(): void {
     if (this.ui.get().phase !== "title") return;
+    this.sound.unlock();
     this.ui.set({ phase: "playing" });
     this.loop.paused = false;
+    this.rig.centre();
     this.rig.mode = "follow";
+    this.pass.setTarget(worldLayers(this.memory));
     this.npc.bark("start");
   }
 
   /** Back to the first frame of a run, on the title screen or straight into play. */
   restart(phase: "title" | "playing" = "playing"): void {
-    this.random = createRandom(this.seed);
+    // Every run is dealt differently. Tests hold the clock, and get the same run each time.
+    this.random = createRandom(this.loop.manual ? this.seed : this.seed + 7919 * this.runs++);
     this.memory.reset();
     this.npc.reset();
     for (const view of this.enemyViews.values()) view.dispose();
@@ -220,9 +294,23 @@ export class Game {
     this.loop.reset();
     this.rig.reset();
     this.combat.reset(this.spawnPlayer, Math.PI);
-    this.encounter.reset();
-    this.purgeIn = this.slowLeft = this.barkLeft = 0;
-    this.pass.setTarget(worldLayers(this.memory), true);
+    this.encounter.reset(this.loop.manual ? 0 : Math.floor(this.random() * 4));
+    this.purgeIn = this.slowLeft = this.barkLeft = this.beatLeft = this.voiceLeft = 0;
+    this.autoMentor = this.logFromPause = this.talked = false;
+    this.spawned = 0;
+    this.lastPlace = null;
+    this.refused.clear();
+    this.reached.clear();
+    this.bothCalled = false;
+    this.fallen = 0;
+    this.quality.reset();
+    this.sound.reset();
+    this.npc.last = lastEnding();
+    // Whoever burned everything last time finds the title still blank. Colour comes back when he walks in.
+    this.pass.setTarget(phase === "title" && this.npc.last === "no-self" ? BLANK_WORLD : worldLayers(this.memory), true);
+    this.arena.reset(this.pass);
+    this.last.reset();
+    this.pass.setOrigin(0, 0);
     this.pass.wound = 0;
     this.pass.focus = 0;
     this.ronin.setOath(1, true);
@@ -234,21 +322,23 @@ export class Game {
     if (phase === "title") this.rig.mode = "title";
     this.rig.update(0, 0, this.subject(), true);
     this.ui.set({
-      phase, line: null, purge: null, extract: null, parryCue: null, canTalk: false, foe: null, toast: null, summary: null,
-      logOpen: false, speaker: this.npc.speaker, blade: this.bladeView(),
+      phase, line: null, purge: null, extract: null, parryCue: null, swallowed: [], canTalk: false, foe: null, toast: null, voice: null, summary: null,
+      logOpen: false, speaker: this.npc.speaker, blade: this.bladeView(), objective: this.objective(),
     });
     if (phase === "playing") this.npc.bark("start");
   }
 
   command(command: Command): void {
     const { phase, line } = this.ui.get();
+    this.sound.unlock();
+    if (command === "mute") return this.setMuted(!this.sound.muted);
     if (command === "perf") return this.ui.set({ perfOpen: !this.ui.get().perfOpen });
     if (command === "log" && (phase === "playing" || phase === "paused")) return this.toggleLog();
     if (command === "pause") {
       if (this.ui.get().logOpen) return this.toggleLog();
+      if (phase === "paused") return this.setPaused(false);
       if (this.npc.inConversation) return this.npc.closeTalk();
-      if (phase === "playing" || phase === "paused") this.setPaused(phase === "playing");
-      return;
+      return this.setPaused(true);
     }
     if (phase !== "playing" || this.purgeIn > 0) return;
     if (this.npc.inConversation) {
@@ -275,8 +365,24 @@ export class Game {
         this.ui.set({ blade: this.bladeView() });
         break;
       default:
-        this.combat.useSlot(Number(command.slice(4)));
+        if (this.input.burning) this.combat.sacrifice(Number(command.slice(4)));
+        else this.combat.pressSlot(Number(command.slice(4)));
     }
+  }
+
+  setMuted(muted: boolean): void {
+    this.sound.unlock();
+    // The slider at zero is no sound to come back to.
+    if (!muted && this.sound.volume === 0) this.sound.volume = 0.7;
+    this.sound.muted = muted;
+    this.ui.set({ sound: { volume: this.sound.volume, muted } });
+  }
+
+  setVolume(volume: number): void {
+    this.sound.unlock();
+    this.sound.volume = volume;
+    this.sound.muted = volume === 0;
+    this.ui.set({ sound: { volume: this.sound.volume, muted: this.sound.muted } });
   }
 
   choose(id: string): void {
@@ -286,16 +392,16 @@ export class Game {
   setPaused(paused: boolean): void {
     const { phase } = this.ui.get();
     if (phase !== "playing" && phase !== "paused") return;
-    this.input.clear();
     this.loop.paused = paused;
     this.ui.set({ phase: paused ? "paused" : "playing" });
   }
 
   toggleLog(): void {
-    const logOpen = !this.ui.get().logOpen;
-    this.ui.set({ logOpen });
-    // Reading the log stops the fight.
-    this.setPaused(logOpen);
+    const { logOpen, phase } = this.ui.get();
+    if (!logOpen) this.logFromPause = phase === "paused";
+    this.ui.set({ logOpen: !logOpen });
+    // Reading the log stops the fight. Closing it goes back to where it was opened from.
+    this.setPaused(!logOpen || this.logFromPause);
   }
 
   togglePerf(): void {
@@ -315,19 +421,49 @@ export class Game {
     if (!this.memory.state.purgePending) return;
     if (!this.memory.purge(id)) return;
     this.combat.recover();
-    this.input.clear();
     this.pass.focus = 0;
     this.loop.paused = false;
     // The world holds its breath while the card burns.
     this.loop.timeScale = 0.08;
-    this.slowLeft = BURN_TIME * 0.82;
+    this.slowLeft = BURN.life * 0.82;
     this.ui.set({ purge: null, phase: "playing" });
   }
 
   /** Debug: burn a card without taking damage. */
-  forcePurge(domain: Domain, id?: string): MemoryCard | null {
+  forcePurge(domain: Domain, id?: string, willing = false): MemoryCard | null {
     const card = id ? this.memory.find(id) : this.memory.firstBurnable(domain);
-    return card ? (this.memory.purge(card.id)?.card ?? null) : null;
+    return card ? (this.memory.purge(card.id, willing)?.card ?? null) : null;
+  }
+
+  /** Where the ronin is drawn, for tests. */
+  get roninAt(): { x: number; z: number } {
+    const { x, z } = this.ronin.root.position;
+    return { x, z };
+  }
+
+  get someoneTalks(): boolean {
+    return this.sound.talking;
+  }
+
+  get soundState(): string {
+    return this.sound.state;
+  }
+
+  /** What the last page shows, for checks. */
+  get lastPage() {
+    const lamp = this.last?.lamp;
+    const at = lamp && this.rig.look3d(lamp.x, lamp.y, lamp.z);
+    return { ronin: this.ronin?.root.visible ?? true, sword: this.last?.standing ?? null, lamp: at ? { x: at.x, y: at.y } : null };
+  }
+
+  /** Pictures drawn so far. */
+  get drawn(): number {
+    return this.frames;
+  }
+
+  /** The way he is drawn, between two ticks. */
+  get roninFacing(): number {
+    return this.ronin.root.rotation.y;
   }
 
   dispose(): void {
@@ -344,7 +480,7 @@ export class Game {
     if (this.ui.get().phase !== "playing") return;
     const { x, y } = this.npc.inConversation || this.purgeIn > 0 ? { x: 0, y: 0 } : this.input.axes();
     const h = this.rig.heading;
-    this.combat.update(dt, { x: Math.sin(h) * y - Math.cos(h) * x, z: Math.cos(h) * y + Math.sin(h) * x });
+    this.combat.update(dt, this.lead ?? { x: Math.sin(h) * y - Math.cos(h) * x, z: Math.cos(h) * y + Math.sin(h) * x });
     this.encounter.update(dt);
     for (const enemy of this.combat.enemies.filter((e) => !e.alive)) {
       const view = this.enemyViews.get(enemy);
@@ -358,59 +494,153 @@ export class Game {
   }
 
   private visual(simDt: number, realDt: number, alpha: number): void {
-    if (!this.ready) return;
+    if (this.ready) this.listen();
+    // Paused means paused: a burning card, a flash or the spreading ink wait behind the menu too.
+    if (!this.ready || (this.halted && simDt === 0)) return;
     this.timers(realDt);
     this.rig.turn(this.input.turning * realDt * 1.9);
+    // `F` can go down or stay down across a talk, a pause or a fall. Never burn without showing the price. Here and
+    // not in a tick: slow motion runs only five of those a second.
+    const arming = this.input.burning && !this.npc.inConversation && this.ui.get().phase === "playing";
+    if (arming !== (this.ui.get().arming !== null)) this.arm(arming);
+    const { vfx } = this;
     const { player } = this.combat;
-    this.ronin.update(player, simDt, realDt, alpha);
-    for (const view of this.enemyViews.values()) view.update(simDt, realDt, alpha);
-    if (this.mentor.root.visible) {
-      const settled = this.encounter.stage === "prologue" || this.encounter.stage === "ended";
-      const beside = this.encounter.stage === "aftermath" && this.npc.state.allegiance === "Ally";
-      const goal = settled ? this.encounter.mentorAt : beside ? this.besidePlayer() : this.watchPoint;
-      this.mentor.update(this.encounter.mentorAt, goal, player.pos, simDt, realDt);
+    if (this.lastPlace) player.yaw += angleDelta(player.yaw, Math.PI) * (1 - Math.exp(-realDt * 2.5));
+    if (this.npc.inConversation) {
+      const { mentorAt } = this.encounter;
+      player.yaw += angleDelta(player.yaw, Math.atan2(mentorAt.x - player.pos.x, mentorAt.z - player.pos.z)) * (1 - Math.exp(-realDt * 6));
     }
+    this.ronin.leave(this.last.update(realDt));
+    this.ronin.update(player, simDt, realDt, alpha, this.combat.swallowed.length);
+    const paper = this.pass.current.ink > 0.3;
+    if (this.ronin.footfall) {
+      this.sound.play("step");
+      if (paper) vfx.footprint(this.ronin.footfall, this.ronin.footYaw);
+    }
+    for (const view of this.enemyViews.values()) {
+      view.update(simDt, realDt, alpha);
+      if (paper && view.footfall) vfx.footprint(view.footfall, view.footYaw);
+    }
+    if (this.mentor.root.visible) {
+      const settled = this.encounter.stage === "prologue" || this.encounter.stage === "ended" || this.npc.state.hollow;
+      const beside = this.encounter.stage === "aftermath" && this.npc.state.allegiance === "Ally";
+      const together = this.lastPlace !== null && (this.npc.state.allegiance === "Ally" || this.npc.state.hollow);
+      const goal = together ? this.lastPlace! : settled ? this.encounter.mentorAt : beside ? this.besidePlayer() : this.watchPoint;
+      // The one who has forgotten watches the moon, not the ronin.
+      const at = this.encounter.mentorAt;
+      const look = together && this.npc.state.hollow ? { x: at.x, z: at.z - 5 } : player.pos;
+      this.mentor.update(at, goal, look, simDt, realDt, this.npc.inConversation);
+    }
+    const foe = this.encounter.mentorFoe;
+    const fighter = foe && this.enemyViews.get(foe);
+    const flare = foe?.move?.id === "m_flare" && foe.state === "windup" ? foe.phase * 1.8 : 0;
+    // On the last page a master who was still fighting is out of the picture, and so is his red light.
+    const bearer = this.last.lamp ?? (this.lastPlace && foe?.alive ? null : (fighter ?? (this.npc.state.defeated ? null : this.mentor)));
+    this.mentor.carry(bearer, realDt, flare);
     this.chest.set(this.ronin.root.position.x, 1.2, this.ronin.root.position.z);
-    this.vfx.update(simDt, this.chest, this.height, (enemy) => this.glint(enemy));
+    this.vfx.update(simDt, alpha, this.chest, this.npc.state.hints ? PARRY_LEAD.called : PARRY_LEAD.alone, (enemy) => this.glint(enemy));
     this.vfx.updateCard(realDt);
     this.pass.update(realDt, this.loop.simTime);
-    this.pass.wound = Math.max(0, this.combat.wound - 0.12) * 0.95;
-    this.arena.update(this.pass, this.loop.simTime, this.height);
+    // On the last page the wound has nothing left to say.
+    this.pass.wound = this.lastPlace ? 0 : Math.max(0, this.combat.wound - 0.12) * 0.95;
+    inkShared.uPixelHeight.value = this.height;
+    this.arena.update(this.pass, this.loop.simTime);
     const subject = this.subject();
     this.rig.update(simDt, realDt, subject);
     inkShared.uSeeA.value.copy(this.chest);
-    const other = this.npc.inConversation ? subject.mentor : subject.focus;
+    const other = this.rig.mode === "mentor" ? subject.mentor : subject.focus;
     if (other) inkShared.uSeeB.value.set(other.x, Math.max(1.2, subject.focusHeight * 0.55), other.z);
     else inkShared.uSeeB.value.copy(this.chest);
     this.pushHud(realDt);
   }
 
+  /** What the ear is told: the memories that are left, and how much danger there is. */
+  private listen(): void {
+    const { combat, memory } = this;
+    const { phase } = this.ui.get();
+    const foes = combat.enemies.filter((e) => e.alive);
+    this.sound.update({
+      sky: memory.layerStrength("twilight"),
+      pond: memory.layerStrength("reflection"),
+      lantern: memory.layerStrength("lantern"),
+      name: memory.bondStrength("name"),
+      // Whoever won is still standing there on the last page. The drums are not.
+      fight: phase === "title" || phase === "ended" || !foes.length ? 0 : foes.some((e) => e.def.kind !== "grunt") ? 2 : 1,
+      hush: this.encounter.hushed || this.last.empty,
+      frayed: combat.frayed && phase === "playing",
+      pace: phase === "purge" ? 0.1 : this.loop.timeScale,
+      halted: this.halted,
+      playing: phase === "playing",
+    });
+  }
+
   private render(): void {
     if (!this.ready || this.disposed) return;
     const start = performance.now();
+    if (this.halted && !this.loop.manual && !this.ui.get().perfOpen) {
+      // Nothing moves behind the pause menu. A slow heartbeat is enough, and slow is not a verdict on the GPU.
+      this.perf = { time: 0, frames: 0, worst: 0 };
+      if (this.heldAt && !this.stale && start - this.heldAt < 100) return;
+      this.heldAt = start;
+    } else this.heldAt = 0;
+    if (this.stale) this.resize();
+    this.frames += 1;
     this.renderer.info.reset();
+    if (this.vfx.remembering) {
+      this.vfx.window.calm = this.rig.calm;
+      this.vfx.window.render(this.renderer, this.vfx.burn ?? 0);
+    }
     this.pass.render(this.renderer, this.scene, this.rig.camera);
-    this.measure(start);
+    if (!this.heldAt) this.measure(start);
   }
 
   private timers(realDt: number): void {
     if (this.loop.paused) return;
     if (this.purgeIn > 0 && (this.purgeIn -= realDt) <= 0) this.openPurge();
     if (this.slowLeft > 0 && (this.slowLeft -= realDt) <= 0) this.loop.timeScale = 1;
+    this.beatLeft = Math.max(0, this.beatLeft - realDt);
+    if (this.voiceLeft > 0 && (this.voiceLeft -= realDt) <= 0) this.ui.set({ voice: null });
     if (this.barkLeft > 0 && (this.barkLeft -= realDt) <= 0 && this.ui.get().line?.mode === "bark") this.ui.set({ line: null });
   }
 
   private subject() {
-    const { player, target } = this.combat;
-    const talking = this.npc.inConversation;
-    if (talking && this.rig.mode === "follow") this.rig.mode = "mentor";
-    if (!talking && this.rig.mode === "mentor" && !this.loop.manual) this.rig.mode = "follow";
+    this.followStory();
+    return this.cameraSubject();
+  }
+
+  /** Conversations and story beats borrow the camera and give it back. */
+  private followStory(): void {
+    // A beat may only borrow the camera when nobody is left who could strike from outside the picture.
+    const onMentor = this.npc.inConversation || (this.beatLeft > 0 && !this.combat.enemies.some((e) => e.alive));
+    if (onMentor && this.rig.mode === "follow") {
+      this.rig.mode = "mentor";
+      this.autoMentor = true;
+    } else if (!onMentor && this.autoMentor) {
+      this.autoMentor = false;
+      if (this.rig.mode === "mentor") this.rig.mode = "follow";
+    }
+  }
+
+  /** Everything the rig needs to frame this moment. */
+  cameraSubject() {
+    const { player, target, enemies } = this.combat;
+    // The boss cannot be targeted while it is being written, but that is exactly what to look at.
+    const arriving = this.combat.enemies.find((e) => e.def.kind === "boss" && e.state === "spawn");
+    // Nobody looks away from a man who has just remembered his name.
+    const fading = enemies.find((e) => e.state === "fading");
+    const focus = arriving ?? target ?? fading ?? (this.encounter.hushed ? this.encounter.boss : null);
+    const others = enemies.filter((e) => e.alive && e !== focus && e.state !== "spawn");
+    const away = (e: EnemyAI) => Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z) - (e.attacking ? 6 : 0);
+    const threat = arriving ? undefined : others.sort((a, b) => away(a) - away(b))[0];
     return {
       player: this.ronin.root.position,
       playerYaw: player.yaw,
-      focus: target ? target.pos : null,
-      focusHeight: target?.def.height ?? 0,
+      focus: focus ? focus.pos : null,
+      focusHeight: focus?.def.height ?? 0,
+      threat: threat ? threat.pos : null,
       mentor: this.encounter.mentorAt,
+      // Eased out before he can fight, so the lens is back behind the ronin in time.
+      reveal: arriving ? MathUtils.clamp(Math.min(arriving.time / 0.3, (SPAWN_TIME - arriving.time) / 0.45), 0, 1) : 0,
     };
   }
 
@@ -426,39 +656,70 @@ export class Game {
   // ------------------------------------------------------------------ events -> picture and UI
 
   private wire(): void {
+    wireSound(this.sound, this);
     const { combat, vfx, ui, npc, memory, encounter } = this;
     const c = combat.events;
 
     memory.events.on("change", (state) => ui.set({ memory: state }));
-    memory.events.on("purge", ({ card }) => {
+    memory.events.on("purge", ({ card, kept, willing }) => {
+      if (kept) this.toast(`Neo tan ra. “${kept.name}” vẫn còn đây`);
+      if (card.domain === "World") this.pass.setOrigin(combat.player.pos.x, combat.player.pos.z);
       this.pass.setTarget(worldLayers(memory));
       this.ronin.setOath(memory.bondStrength("oath"));
-      vfx.burnCard(card, BURN_TIME);
+      const { life, hold } = willing ? BLAZE : BURN;
+      vfx.burnCard(card, life, hold);
       vfx.spray(this.chest, 36, card.domain === "Bond" ? "lamp" : "ink", 3.4);
       vfx.ring(this.chest, 6.5, card.domain === "World" ? "dusk" : "moon", 1);
       if (!combat.blades().includes(combat.player.blade.id)) combat.player.blade = BLADES.katana;
-      ui.set({ speaker: npc.speaker, blade: this.bladeView() });
+      ui.set({ speaker: npc.speaker, blade: this.bladeView(), swallowed: [...combat.swallowed] });
     });
 
-    npc.events.on("change", (state) => ui.set({ npc: state, speaker: npc.speaker }));
+    memory.events.on("reclaim", () => {
+      this.ronin.setOath(memory.bondStrength("oath"));
+      ui.set({ speaker: npc.speaker });
+    });
+
+    npc.events.on("change", (state) => ui.set({ npc: state, speaker: npc.speaker, objective: this.objective() }));
     npc.events.on("line", (line) => {
+      if (line.mode === "talk") this.talked = true;
+      ui.set({ objective: this.objective() });
       ui.set({ line });
       this.barkLeft = line.mode === "bark" ? BARK_TIME : 0;
     });
     npc.events.on("close", () => ui.set({ line: null }));
     npc.events.on("allegiance", ({ to }) => {
-      this.mentor.setAllegiance(to);
+      this.mentor.setAllegiance(to, npc.state.hollow);
       vfx.ring(this.scratch.set(encounter.mentorAt.x, 0, encounter.mentorAt.z), 3, to === "Hostile" ? "cinnabar" : "moon", 0.9);
     });
 
-    encounter.events.on("stage", (stage) => ui.set({ objective: OBJECTIVES[stage] }));
+    encounter.events.on("stage", () => ui.set({ objective: this.objective() }));
     encounter.events.on("ended", (summary) => {
+      const { player } = combat;
+      // The last picture needs open ground: no lantern where the master will stand, no pillar at the lens.
+      player.pos.x = MathUtils.clamp(player.pos.x, -4.5, 5.2);
+      player.pos.z = MathUtils.clamp(player.pos.z, -6.5, 2.2);
+      player.yaw = Math.PI;
+      combat.settle();
+      this.ronin.snap(player);
+      for (const view of this.enemyViews.values()) view.root.visible = false;
+      this.last.begin(summary, player.blade.id, player.pos, this.rig.calm);
+      const firstTime = rememberEnding(summary.ending);
+      this.autoMentor = false;
+      this.rig.mode = "ending";
+      this.lastPlace = { x: player.pos.x + 1.3, z: player.pos.z - 0.5 };
+      if (this.mentor.root.visible && (npc.state.allegiance === "Ally" || npc.state.hollow)) {
+        // He walks in from the right edge, never between the lens and the ronin.
+        Object.assign(encounter.mentorAt, { x: this.lastPlace.x + 1.2, z: this.lastPlace.z + 0.9 });
+        this.mentor.snap(encounter.mentorAt, player.pos);
+      }
+      // A cut. Gliding here from the south would turn the view upside down on the way.
+      this.rig.update(0, 0, this.cameraSubject(), true);
       this.loop.paused = false;
-      ui.set({ phase: "ended", summary, line: null, foe: null, extract: null, canTalk: false });
+      ui.set({ phase: "ended", summary, firstTime, line: null, foe: null, extract: null, canTalk: false });
     });
 
     c.on("spawn", ({ enemy }) => {
-      const view = new EnemyView(enemy, this.scene, this.assets, this.materials, this.registry);
+      const view = new EnemyView(enemy, this.scene, this.assets, this.materials, this.registry, (++this.spawned * 2.399) % 10);
       this.enemyViews.set(enemy, view);
       if (enemy.def.kind === "mentor") {
         // The same man, now holding the staff for another reason.
@@ -466,14 +727,18 @@ export class Game {
         view.setGlow("#ff3a22", 3.2);
         view.setErode(0);
         enemy.state = "approach";
-        enemy.yaw = this.mentor.root.rotation.y;
+        enemy.yaw = enemy.prevYaw = this.mentor.root.rotation.y;
       } else vfx.ring(this.point(enemy), enemy.def.radius * 5, "ink", 1.2);
       if (enemy.def.kind === "boss") {
         this.rig.shake(0.7);
         vfx.vortex(this.point(enemy), 5, "spirit", 1.8);
       }
     });
-    c.on("windup", ({ enemy, move }) => vfx.telegraph(enemy, move));
+    c.on("brace", ({ enemy }) => {
+      this.enemyViews.get(enemy)?.hitFlash("#ff4a28", 1);
+      vfx.ring(this.point(enemy), 1.5, "cinnabar", 0.45);
+    });
+    c.on("windup", ({ enemy, move }) => vfx.telegraph(enemy, move, memory.layerStrength("lantern")));
     c.on("strike", ({ enemy, move }) => this.enemyVfx(enemy, move.id));
     c.on("swing", ({ combo, yaw }) => {
       const { player } = combat;
@@ -485,9 +750,21 @@ export class Game {
       if (combo === 2) vfx.slash(at, yaw, { ...base, roll: 1.36, pitch: 0.12 });
       else vfx.slash(at, yaw, { ...base, mirror: combo === 1, roll: combo === 1 ? 0.24 : -0.2, pitch: 0.06 });
     });
-    c.on("skill", ({ skill, yaw, answered }) => this.skillVfx(skill, yaw, answered));
-    c.on("projectile", (bolt) => vfx.crescent(bolt.pos, bolt.yaw, 1.05, "moon", bolt.life));
-    c.on("enemyHit", ({ enemy, killed, heavy }) => {
+    c.on("skill", ({ skill, yaw, answered, blaze, startled }) => {
+      if (startled) this.bothCalled = answered;
+      this.skillVfx(skill, yaw, answered, startled);
+      if (!blaze) return;
+      this.loop.hitStop(60);
+      this.rig.shake(0.7);
+      this.ronin.hitFlash("#ffb45e", 1, 2.4);
+      vfx.ring(this.chest, 6, "cinnabar", 0.9);
+      vfx.vortex(this.chest, 3, "lamp", 0.9);
+      vfx.spray(this.chest, 80, "cinnabar", 5.5);
+    });
+    c.on("projectile", (bolt) => vfx.crescent(bolt, 1.05, "moon"));
+    c.on("enemyHit", ({ enemy, damage, killed, heavy }) => {
+      const half = enemy.def.hp * RECLAIM_BELOW;
+      if (enemy.hp <= half && enemy.hp + damage > half && combat.reclaimable(enemy)) this.toast("Người lung lay: đỡ đòn rồi đoạt lại ký ức");
       this.loop.hitStop(killed || heavy ? 60 : 38);
       this.rig.shake(killed ? 0.55 : heavy ? 0.42 : 0.2);
       this.enemyViews.get(enemy)?.hitFlash("#fff2e0");
@@ -496,12 +773,21 @@ export class Game {
       const dir = new Vector3(enemy.pos.x - from.x, 0.4, enemy.pos.z - from.z).normalize();
       vfx.splat(at, heavy ? 1.15 : 0.75, "ink", 0.4);
       vfx.spray(at, heavy ? 22 : 11, enemy.def.kind === "boss" ? "spirit" : "ink", 4.2, { dir });
+      if (killed && enemy.def.kind === "grunt") {
+        const words = lastWords(this.fallen++ + this.runs * 3, enemy.stolen.size > 0);
+        this.speak(words, "soldier");
+        this.sound.say(words, THROATS.soldier);
+      }
+      if (killed && enemy.def.kind === "boss") {
+        this.bossSays("dying", { mentorDown: npc.state.defeated, answered: this.bothCalled, worldLost: npc.worldLost });
+      }
       if (killed) {
         vfx.spray(at, 60, enemy.def.kind === "boss" ? "spirit" : "cinnabar", 5, { homing: enemy.def.kind === "boss", size: 1.3 });
         vfx.ring(at, enemy.def.radius * 7, "ink", 1.1);
       }
     });
     c.on("playerHit", () => {
+      this.endLesson();
       this.loop.hitStop(60);
       this.rig.shake(0.6);
       this.ronin.hitFlash("#b03024");
@@ -509,20 +795,21 @@ export class Game {
       vfx.spray(this.chest, 18, "cinnabar", 4);
     });
     c.on("dodged", () => vfx.ring(this.chest, 1.6, "moon", 0.4));
-    c.on("parry", ({ enemy, move }) => {
+    c.on("frayed", ({ on }) => ui.set({ frayed: on }));
+    c.on("denied", ({ index, reason, card }) => this.deny(index, reason, card));
+    c.on("parry", ({ enemy }) => {
+      this.endLesson();
       this.loop.hitStop(60);
       this.rig.shake(0.5);
       this.rig.punch(0.5);
       const at = this.point(enemy, 1.25).lerp(this.chest, 0.55);
-      vfx.splat(at, 1.25, "lamp", 0.32);
+      vfx.splat(at, 1.9, "lamp", 0.36);
       vfx.spray(at, 34, "lamp", 6, { size: 0.7 });
       vfx.ring(this.chest, 3.2, "lamp", 0.55);
-      this.enemyViews.get(enemy)?.hitFlash("#ffe2ae", 0.8);
-      const fragments = enemy.fragments();
-      const next = fragments.find((m) => m.id === move.id) ?? fragments[0];
-      ui.set({ extract: { key: ++this.key, move: next?.name ?? move.name, available: next !== undefined } });
+      this.enemyViews.get(enemy)?.hitFlash("#ffd48a", 1, 3.2);
+      ui.set({ extract: { key: ++this.key, ...this.offer(enemy) } });
     });
-    c.on("extract", ({ enemy, move, skill }) => {
+    c.on("extract", ({ enemy, move, skill, kept, ash }) => {
       this.loop.hitStop(60);
       this.rig.punch(0.7);
       const at = this.point(enemy, enemy.def.height * 0.6);
@@ -532,19 +819,125 @@ export class Game {
       vfx.spray(at, 110, tone, 4.6, { homing: true, size: 1.25 });
       vfx.streak(at, Math.atan2(this.chest.x - at.x, this.chest.z - at.z), at.distanceTo(this.chest), 0.55, tone, 0.7);
       ui.set({ extract: null, blade: this.bladeView() });
-      this.toast(`Đã đoạt: ${move.name}`);
-      npc.bark("steal");
+      const spent = memory.burns(STOLEN_CARDS[skill]?.id ?? "") >= STOLEN_DECAY.length;
+      this.toast(
+        kept
+          ? `Đã đoạt: ${move.name}`
+          : spent
+            ? "Nó mất đòn. Ngươi đã đốt ký ức này quá nhiều lần để còn nhớ được"
+            : "Nó đã mất đòn, nhưng ngươi không còn chỗ để nhớ",
+      );
+      // What he says about the fire is worth more than what he says about the theft.
+      if (kept && !ash) npc.bark("steal");
     });
-    c.on("extractFailed", () => {
+    c.on("reclaim", ({ enemy, card }) => {
+      this.loop.hitStop(60);
+      this.rig.punch(0.8);
+      const at = this.point(enemy, 1.5);
+      vfx.splat(at, 0.95, "lamp", 1);
+      vfx.vortex(at, 2.6, "lamp", 1.2);
+      vfx.spray(at, 90, "lamp", 3.2, { homing: true });
+      // Hold on his face while he forgets.
+      this.beatLeft = 3.4;
+      this.unmask(enemy);
       ui.set({ extract: null });
+      this.toast(`Đã đoạt lại: ${card.name}`);
+    });
+    c.on("lowered", ({ enemy }) => {
+      const at = this.point(enemy, 1.4);
+      vfx.ring(at, 5, "lamp", 1.6);
+      vfx.spray(at, 60, "lamp", 2.2, { size: 1.2 });
+      this.beatLeft = 3.8;
+      this.unmask(enemy);
+      ui.set({ extract: null, blade: this.bladeView(), swallowed: [...combat.swallowed] });
+      this.toast("Ngươi hạ kiếm");
+    });
+    c.on("recalled", ({ enemy, move }) => {
+      const at = this.point(enemy, enemy.def.height * 0.6);
+      const { chest } = this;
+      vfx.streak(chest, Math.atan2(at.x - chest.x, at.z - chest.z), at.distanceTo(chest), 0.6, "cinnabar", 0.9);
+      vfx.vortex(at, 2.8, "cinnabar", 1.1);
+      this.enemyViews.get(enemy)?.hitFlash("#ff4a28", 1);
+      this.toast(`${enemy.def.name} nhớ lại ${move.name}`);
+    });
+    c.on("halved", ({ enemy }) => {
+      const at = this.point(enemy, enemy.def.height * 0.6);
+      this.rig.shake(0.7);
+      vfx.ring(this.point(enemy), 7, "spirit", 1.1);
+      vfx.vortex(at, 4, "spirit", 1.4);
+      vfx.spray(at, 70, "spirit", 5.5);
+    });
+    c.on("swallow", ({ enemy, card }) => {
+      const mouth = this.enemyViews.get(enemy)?.world("mouth_socket") ?? this.point(enemy, 2);
+      const { chest } = this;
+      vfx.streak(chest, Math.atan2(mouth.x - chest.x, mouth.z - chest.z), mouth.distanceTo(chest), 0.7, "spirit", 0.8);
+      vfx.splat(mouth.clone(), 0.8, "spirit", 0.6);
+      ui.set({ swallowed: [...combat.swallowed] });
+      this.bossSays("swallow", { skill: card.skill });
+    });
+    c.on("innerFire", ({ enemy }) => {
+      const at = this.point(enemy, enemy.def.height * 0.55);
+      this.enemyViews.get(enemy)?.hitFlash("#ff7a2e", 1, 1.6);
+      vfx.spray(at, 60, "cinnabar", 4.5);
+      this.bossSays("burned");
+    });
+    c.on("recite", ({ enemy, how }) => {
+      if (how === "gone" || how === "start") vfx.vortex(this.point(enemy), 4, "spirit", 0.9);
+      if (how === "start") this.bossSays("read", { reading: enemy.readings });
+      else if (how === "broken") {
+        this.rig.punch(0.6);
+        vfx.splat(this.point(enemy, enemy.def.height * 0.6), 1.5, "spirit", 0.6);
+        this.bossSays("cut");
+      }
+    });
+    c.on("startled", ({ enemy }) => {
+      this.enemyViews.get(enemy)?.hitFlash("#ffb45e", 1, 2);
+      vfx.ring(this.point(enemy), 4, "lamp", 1.2);
+      this.bossSays("called");
+    });
+    c.on("regurgitate", ({ enemy, torn }) => {
+      const at = this.point(enemy, enemy.def.height * 0.6);
+      this.rig.punch(torn ? 0.7 : 0);
+      vfx.splat(at, 1.4, "moon", 0.7);
+      vfx.spray(at, 90, "moon", 4.4, { homing: true, size: 1.2 });
+      ui.set({ extract: null, swallowed: [...combat.swallowed] });
+      // The deck shows what came back. When he dies his last words are already on the screen.
+      if (torn) this.bossSays("torn");
+    });
+    c.on("extractFailed", ({ enemy }) => {
+      ui.set({ extract: null });
+      // He has something to say about being parried. Do not talk over it.
+      if (enemy.def.kind === "mentor") return;
       this.toast("Kẻ này không còn đòn nào để đoạt");
     });
+    // Prices on screen follow whatever changes them while `F` is down.
+    const reprice = () => {
+      if (ui.get().arming) this.arm(true);
+    };
+    memory.events.on("change", reprice);
+    npc.events.on("change", reprice);
+    c.on("swallow", reprice);
+    c.on("regurgitate", reprice);
     c.on("lethal", ({ cause }) => {
       this.purgeCause = cause;
       this.purgeIn = PURGE_DELAY;
       this.loop.timeScale = 0.12;
       this.npc.closeTalk();
     });
+  }
+
+  /** What `E` would do to this enemy at this moment. Cuts during the window can change it. */
+  private offer(enemy: EnemyAI): { label: string; available: boolean } {
+    const { combat, memory } = this;
+    if (combat.yields(enemy)) {
+      const stolen = memory.state.active.some((card) => card?.origin === "stolen" && card.domain === "Combat" && card.decay !== "Voided");
+      return { label: stolen ? "Buông kiếm, và mọi đòn đã đoạt" : "Buông kiếm xuống", available: true };
+    }
+    const mine = combat.reclaimable(enemy) ?? (enemy.def.kind === "boss" ? combat.inBelly : null);
+    if (mine) return { label: `Đoạt lại “${mine.name}”`, available: true };
+    const fragments = enemy.fragments();
+    const next = fragments.find((m) => m.id === enemy.move?.id) ?? fragments[0];
+    return { label: `Đoạt ${next?.name ?? ""}`, available: next !== undefined };
   }
 
   private openPurge(): void {
@@ -556,115 +949,98 @@ export class Game {
       return;
     }
     this.loop.paused = true;
-    this.input.clear();
     this.pass.focus = 1;
     this.ui.set({
       phase: "purge",
       extract: null,
       purge: {
         cause: this.purgeCause,
-        options: this.memory.cards().filter((c) => c.decay !== "Voided").map((card) => previewBurn(card, this.memory, this.npc)),
+        options: this.memory.cards().filter((c) => c.decay !== "Voided").map((card) => previewBurn(card, this.memory, this.npc, this.fate(card))),
       },
     });
   }
 
-  private skillVfx(skill: SkillDef, yaw: number, answered: boolean): void {
-    const { vfx, combat } = this;
-    const { pos } = combat.player;
-    const tone = SKILL_TONE[skill.id];
-    const at = new Vector3(pos.x, 1.1, pos.z);
-    switch (skill.id) {
-      case "nhat_thiem":
-        vfx.streak(at, yaw, 6.6, 0.95, tone, 0.6, 0.5);
-        vfx.streak(at, yaw, 6.2, 0.5, "cinnabar", 0.72, 1.3);
-        this.rig.shake(0.25);
-        break;
-      case "nguyet_luan":
-        vfx.slash(at, yaw, { radius: 1.9, mirror: true, roll: 0.3, tone, life: 0.4 });
-        break;
-      case "ta_duong":
-        vfx.ring(at, 11, tone, 1.5);
-        vfx.vortex(at, 4, tone, 1.4);
-        break;
-      case "goi_ten": {
-        if (!answered) {
-          this.toast("Không ai thưa");
-          break;
-        }
-        const lamp = this.mentor.world("lantern_socket");
-        const target = combat.target;
-        vfx.splat(lamp, 1.1, tone, 0.6);
-        if (target) {
-          const to = this.point(target, 1.3);
-          vfx.streak(lamp, Math.atan2(to.x - lamp.x, to.z - lamp.z), Math.hypot(to.x - lamp.x, to.z - lamp.z), 0.9, tone, 0.75);
-        }
-        vfx.spray(lamp, 50, tone, 3, { homing: true });
-        break;
-      }
-      case "thich_hon":
-        vfx.streak(at, yaw, 4.8, 0.95, tone, 0.5);
-        vfx.streak(at, yaw, 4.8, 0.7, "dusk", 0.42, 1.57);
-        break;
-      case "van_danh": {
-        const front = new Vector3(pos.x + Math.sin(yaw) * 1.4, 0, pos.z + Math.cos(yaw) * 1.4);
-        vfx.slash(at, yaw, { radius: 2.9, roll: 1.4, tone, life: 0.6 });
-        vfx.ring(front, 4.8, tone, 0.9);
-        vfx.ring(front, 3.0, "ink", 0.7);
-        vfx.spray(front, 50, tone, 5.5);
-        this.rig.shake(0.8);
-        break;
-      }
-      case "thon_danh":
-        vfx.vortex(at, 5.6, tone, 1.0);
-        vfx.slash(at, yaw, { radius: 3.2, wide: true, tone, life: 0.7 });
-        vfx.slash(at, yaw + Math.PI, { radius: 3.2, wide: true, tone, life: 0.7 });
-        this.rig.shake(0.45);
-        break;
+  /** Show what each memory would cost before the hand that holds `F` spends one. */
+  private arm(on: boolean): void {
+    if (!on || this.ui.get().phase !== "playing" || this.npc.inConversation) {
+      if (this.ui.get().arming) this.ui.set({ arming: null });
+      return;
     }
+    const { active } = this.memory.state;
+    const options = active.filter((card) => card !== null && card.skill !== undefined && card.decay !== "Voided");
+    this.ui.set({ arming: options.map((card) => previewBurn(card!, this.memory, this.npc, { ...this.fate(card!), owner: null })) });
   }
 
-  private enemyVfx(enemy: EnemyAI, move: string): void {
-    const { vfx } = this;
-    const at = this.point(enemy, enemy.def.kind === "boss" ? 1.5 : 1.15);
-    const { yaw } = enemy;
-    switch (move) {
-      case "g_chop":
-        vfx.slash(at, yaw, { radius: 2.3, roll: 1.3, tone: "cinnabar", life: 0.4 });
-        break;
-      case "g_lunge":
-        vfx.streak(at, yaw, 4.6, 0.9, "cinnabar", 0.45);
-        break;
-      case "b_sweep":
-      case "b_back":
-        vfx.slash(at, yaw, { radius: 3.8, wide: true, mirror: move === "b_back", roll: move === "b_back" ? 0.12 : -0.12, tone: "spirit", life: 0.5 });
-        break;
-      case "b_slam": {
-        const front = new Vector3(enemy.pos.x + Math.sin(yaw) * 2.1, 0, enemy.pos.z + Math.cos(yaw) * 2.1);
-        vfx.slash(at, yaw, { radius: 3.4, roll: 1.45, tone: "spirit", life: 0.6 });
-        vfx.ring(front, 4.6, "spirit", 0.9);
-        vfx.ring(front, 3.2, "ink", 1.1);
-        vfx.spray(front, 50, "spirit", 5);
-        this.rig.shake(0.85);
-        break;
+  /** The fighter becomes the old man again, on the same spot. */
+  private unmask(enemy: EnemyAI): void {
+    const { combat, encounter } = this;
+    this.enemyViews.get(enemy)?.dispose();
+    this.enemyViews.delete(enemy);
+    combat.enemies.splice(combat.enemies.indexOf(enemy), 1);
+    Object.assign(encounter.mentorAt, enemy.pos);
+    this.mentor.root.visible = true;
+    this.mentor.snap(encounter.mentorAt, combat.player.pos);
+  }
+
+  private endLesson(): void {
+    if (this.loop.timeScale !== 0.4) return;
+    this.loop.timeScale = 1;
+    this.slowLeft = 0;
+  }
+
+  /** The hand went for something that is not there. The scene, the deck and the master all notice. */
+  private deny(index: number, reason: DenyReason, card: MemoryCard | null): void {
+    this.denied = { index, left: 0.32 };
+    if (reason === "cooling") return;
+    if (reason === "burned" && card) {
+      const { pos, yaw } = this.combat.player;
+      const at = new Vector3(pos.x, 1.1, pos.z);
+      this.vfx.slash(at, yaw, { radius: 2.2, roll: 0.5, tone: "ink", life: 1.1, dry: true });
+      this.vfx.spray(at, 16, "ink", 1.6);
+      // What the master says over the dead boss is not to be talked over.
+      const farewell = this.encounter.hushed || (this.encounter.stage === "aftermath" && this.barkLeft > 0);
+      if (!farewell && !this.reached.has(card.id)) {
+        this.reached.add(card.id);
+        this.npc.bark("reach");
       }
-      case "b_devour":
-        vfx.streak(at, yaw, 7.6, 2.2, "spirit", 0.6);
-        vfx.streak(at, yaw, 7.0, 1.2, "ink", 0.8, 1.2);
-        vfx.vortex(at, 2.4, "spirit", 0.7);
-        this.rig.shake(0.4);
-        break;
-      case "m_staff":
-        vfx.slash(at, yaw, { radius: 2.7, tone: "lamp", life: 0.45, roll: -0.15 });
-        break;
-      case "m_thrust":
-        vfx.streak(at, yaw, 3.8, 0.7, "lamp", 0.4);
-        break;
-      case "m_flare":
-        vfx.ring(at, 3.8, "lamp", 0.8);
-        vfx.spray(at, 40, "lamp", 4.5);
-        this.rig.shake(0.5);
-        break;
     }
+    const id = `${reason}:${card?.id ?? index}`;
+    const now = this.loop.simTime;
+    if (now - (this.refused.get(id) ?? -9) < 4) return;
+    this.refused.set(id, now);
+    if (reason === "burned") this.toast(`Tay ngươi tìm “${card!.name}” mà không thấy`);
+    else if (reason === "anchored") this.toast(`Neo đang giữ “${card!.name}”. Nó không cháy được`);
+    else if (reason === "held") this.toast(`“${card!.name}” đang ở trong bụng nó`);
+    else this.toast("Ô này còn trống: đỡ đòn rồi đoạt lấy một đòn");
+  }
+
+  private fate(card: MemoryCard): BurnFate {
+    return {
+      owner: this.combat.ownerOf(card)?.def.name ?? null,
+      inside: this.combat.swallowed.includes(card.id) ? ENEMIES.boss.name : null,
+    };
+  }
+
+  private skillVfx({ id }: SkillDef, yaw: number, answered: boolean, startled: boolean): void {
+    const { vfx, combat } = this;
+    if (id !== "goi_ten") {
+      const { pos } = combat.player;
+      SKILL_STROKES[id]({ vfx, at: new Vector3(pos.x, 1.1, pos.z), yaw, shake: (amount) => this.rig.shake(amount) });
+      return;
+    }
+    const heard = this.npc.bark(startled ? "calledBoth" : "called");
+    if (answered) lampFire(vfx, this.mentor.world("lantern_socket"), combat.target?.pos ?? null);
+    else if (!heard && !startled) this.toast("Không ai thưa");
+  }
+
+  private enemyVfx(enemy: EnemyAI, move: MoveId): void {
+    MOVE_STROKES[move]({
+      vfx: this.vfx,
+      at: this.point(enemy, enemy.def.kind === "boss" ? 1.5 : 1.15),
+      yaw: enemy.yaw,
+      shake: (amount) => this.rig.shake(amount),
+      borrowed: enemy.borrowed.has(move),
+    });
   }
 
   /** The blade flashes just before the parry window. An Ally also says so in the HUD. */
@@ -672,16 +1048,41 @@ export class Game {
     const view = this.enemyViews.get(enemy);
     if (!view) return;
     const at = enemy.def.kind === "mentor" ? view.world("lantern_socket") : view.world("telegraph_pivot");
-    this.vfx.splat(at.clone(), enemy.def.kind === "boss" ? 0.8 : 0.5, "lamp", 0.24);
-    if (this.npc.state.hints) this.ui.set({ parryCue: ++this.key });
+    this.sound.play("glint");
+    this.vfx.splat(at.clone(), enemy.def.kind === "boss" ? 1.1 : 0.7, "lamp", 0.24);
+    if (!this.npc.state.hints) return;
+    // The very first call is a lesson: the world slows down and says what to do.
+    const lesson = !this.taught && !this.loop.manual;
+    if (lesson) {
+      this.taught = true;
+      this.loop.timeScale = 0.4;
+      this.slowLeft = 1.2;
+    }
+    this.ui.set({ parryCue: { key: ++this.key, lesson } });
   }
 
   private point(enemy: EnemyAI, y = 0): Vector3 {
     return new Vector3(enemy.pos.x, y, enemy.pos.z);
   }
 
+  private bossSays(moment: BossMoment, facts?: BossFacts): void {
+    const words = bossSays(moment, facts);
+    this.speak(words, "boss");
+    // Called by the voice he once obeyed, and dying with his name back, he sounds like a man again.
+    this.sound.say(words, { ...THROATS.boss, range: moment === "called" || moment === "dying" ? 1 : 0 }, undefined, moment === "called" ? CALL : 0);
+  }
+
+  private speak(words: string, who: Voice): void {
+    this.voiceLeft = VOICE_TIME;
+    this.ui.set({ voice: { key: ++this.key, text: `“${words}”`, who } });
+  }
+
   private toast(text: string): void {
     this.ui.set({ toast: { key: ++this.key, text } });
+  }
+
+  private objective(): string {
+    return objectiveFor(this.encounter.stage, this.npc.state, this.talked, this.npc.speaker);
   }
 
   private bladeView() {
@@ -691,31 +1092,51 @@ export class Game {
 
   /** Discrete values derived from the simulation. UiBridge ignores the ones that did not change. */
   private syncUi(): void {
-    const { combat, encounter, npc, ui } = this;
+    const { combat, encounter, memory, npc, ui } = this;
     const at = encounter.mentorAt;
     const near = Math.hypot(at.x - combat.player.pos.x, at.z - combat.player.pos.z) < TALK_RANGE;
     const calm = !combat.enemies.some((e) => e.alive);
-    const canTalk = near && calm && !npc.inConversation && !encounter.mentorFoe && encounter.stage !== "ended";
+    // While the picture holds on him, his line must be heard: a second tap of `E` is not a question.
+    const canTalk = near && calm && this.beatLeft <= 0 && !encounter.hushed && !npc.inConversation && !npc.state.defeated && !encounter.mentorFoe?.alive && encounter.stage !== "ended";
     const state = ui.get();
     if (state.canTalk !== canTalk) ui.set({ canTalk });
-    if (state.extract && !combat.extractState) ui.set({ extract: null });
+    if (state.extract) {
+      const now = combat.extractState && this.offer(combat.extractState.enemy);
+      if (!now) ui.set({ extract: null });
+      else if (now.label !== state.extract.label || now.available !== state.extract.available) ui.set({ extract: { ...state.extract, ...now } });
+    }
     if (state.parryCue !== null && !combat.enemies.some((e) => e.state === "windup")) ui.set({ parryCue: null });
 
-    const foe = encounter.boss?.alive ? encounter.boss : encounter.mentorFoe?.alive ? encounter.mentorFoe : null;
+    const { boss } = encounter;
+    if (boss?.state === "dead" && boss.time < deathTime(boss)) {
+      // The bar writes his real name while the stolen ones leave him.
+      if (state.foe?.name !== TRUE_NAME) ui.set({ foe: { name: TRUE_NAME, erased: 0, hint: "Nó nhớ ra rồi" } });
+      return;
+    }
+    const foe = boss?.alive ? boss : encounter.mentorFoe?.alive ? encounter.mentorFoe : null;
     if (!foe) {
       if (state.foe) ui.set({ foe: null });
       return;
     }
-    const letters = foe.def.name.replaceAll(" ", "").length;
+    // The box, the bar and the objective have to agree on who this is.
+    const name = foe.def.kind === "mentor" ? npc.speaker : foe.def.name;
+    const letters = name.replaceAll(" ", "").length;
     const erased = Math.min(letters, Math.floor((1 - foe.hp / foe.def.hp) * (letters + 0.999)));
-    const hint = foe.def.kind === "boss" ? `Còn ${foe.fragments().length} đòn có thể đoạt` : "Người từng dạy ngươi cầm kiếm";
-    if (state.foe?.name !== foe.def.name || state.foe.erased !== erased || state.foe.hint !== hint) {
-      ui.set({ foe: { name: foe.def.name, erased, hint } });
+    const held = combat.swallowed.length;
+    const using = combat.swallowed
+      .map((id) => memory.find(id))
+      .filter((card) => card?.skill && foe.borrowed.has(SWALLOWED_MOVE[card.skill]!))
+      .map((card) => card!.name);
+    const hint = foe.state === "recite" ? "Nó đang đọc lại tên mình: chém trúng là cắt ngang" : using.length ? `Nó đang dùng ${using.join(" và ")} của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" && held ? `Đang ngậm ${held} ký ức của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" ? `Còn ${foe.fragments().length} đòn có thể đoạt` : combat.reclaimable(foe) ? "Đỡ đòn để đoạt lại ký ức về mình" : "Người từng dạy ngươi cầm kiếm";
+    const reading = foe.state === "recite";
+    if (state.foe?.name !== name || state.foe.erased !== erased || state.foe.hint !== hint || (state.foe.reading ?? false) !== reading) {
+      ui.set({ foe: { name, erased, hint, reading } });
     }
   }
 
   private pushHud(realDt: number): void {
     this.hudClock += realDt;
+    this.denied.left -= realDt;
     if (this.hudClock < HUD_INTERVAL) return;
     this.hudClock = 0;
     const { combat, memory } = this;
@@ -723,6 +1144,8 @@ export class Game {
       cooldowns: memory.state.active.map((card) =>
         card?.skill ? (combat.cooldowns.get(card.skill) ?? 0) / SKILLS[card.skill].cooldown : 0,
       ),
+      denied: this.denied.left > 0 ? this.denied.index : -1,
+      seconds: memory.state.active.map((card) => (card?.skill ? Math.ceil(combat.cooldowns.get(card.skill) ?? 0) : 0)),
       extract: combat.extractState ? combat.extractState.left / 1.2 : 0,
     });
   }
@@ -744,23 +1167,24 @@ export class Game {
         pixelRatio: this.renderer.getPixelRatio(), tracked: this.registry.size, tick: this.loop.tick,
       });
     }
-    // Slow GPU: trade resolution for frame rate, in small steps, never below 60 %. Two seconds in a
-    // row, so a shader compile or a background tab does not count.
-    this.slowSpans = !this.loop.manual && !document.hidden && fps < 42 ? this.slowSpans + 1 : 0;
-    if (this.slowSpans >= 4 && this.quality > 0.6) {
-      this.slowSpans = 0;
-      this.quality = Math.max(0.6, this.quality - 0.1);
-      this.resize();
-    }
+    if (!this.loop.manual && !document.hidden && this.quality.sample(fps)) this.stale = true;
+    if (cappedPixelRatio() !== this.screenRatio) this.stale = true;
     this.perf = { time: now, frames: 0, worst: 0 };
   }
 
+  /** The pause menu is open. The title and the purge dialog also stop the clock, but not the picture. */
+  private get halted(): boolean {
+    return this.ui.get().phase === "paused";
+  }
+
   private resize(): void {
+    this.stale = false;
+    this.screenRatio = cappedPixelRatio();
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
-    const ratio = cappedPixelRatio() * this.quality;
+    const ratio = this.screenRatio * this.quality.scale;
     this.renderer.setPixelRatio(ratio);
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(width, height, false);
     this.height = height * ratio;
     this.pass.resize(width, height, ratio);
     this.rig.resize(width / height);

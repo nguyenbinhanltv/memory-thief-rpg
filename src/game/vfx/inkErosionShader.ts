@@ -1,4 +1,17 @@
-import { AlwaysDepth, Color, DoubleSide, LessEqualDepth, NormalBlending, ShaderMaterial, Vector2 } from "three";
+import {
+  AlwaysDepth,
+  Color,
+  CustomBlending,
+  DoubleSide,
+  LessEqualDepth,
+  NormalBlending,
+  OneMinusSrcAlphaFactor,
+  ShaderMaterial,
+  SrcAlphaFactor,
+  Vector2,
+  Vector3,
+  ZeroFactor,
+} from "three";
 import type { Texture } from "three";
 
 /**
@@ -39,8 +52,10 @@ export type ErosionKind = keyof typeof EROSION_KIND;
 
 const vertexShader = /* glsl */ `
 varying vec2 vUv;
+varying vec3 vWorld;
 void main() {
   vUv = uv;
+  vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `;
@@ -53,11 +68,15 @@ uniform float uSeed;
 uniform float uOpacity;
 uniform float uFill;      // telegraph charge 0..1
 uniform float uArc;       // telegraph half angle, radians
+uniform float uDry;       // 1 = a stroke whose memory is gone: a few stray hairs and falling ash
 uniform vec2 uAspect;
 uniform vec3 uColor;
 uniform vec3 uEdge;
 uniform sampler2D uMap;
+uniform float uBite;      // 0 or 1: the boss has had this stroke in his mouth
+uniform vec3 uSeeA;       // shared: the ronin's chest
 varying vec2 vUv;
+varying vec3 vWorld;
 ${NOISE_GLSL}
 const float PI = 3.14159265;
 const vec3 INK = vec3(0.0194, 0.0232, 0.0222);  // #262A29, linear
@@ -70,6 +89,8 @@ void main() {
   vec2 c = vUv * 2.0 - 1.0;
   float r = length(c);
   float a = atan(c.x, c.y);
+  // Noise is sampled on the circle: on the angle itself it would tear where atan wraps.
+  vec2 dir = c / max(r, 1e-4);
 
 #if KIND == 0
   // Brush ribbon: u runs along the swing, v from the inner to the outer edge.
@@ -84,39 +105,107 @@ void main() {
   // Hairs of the brush stay visible even in a fresh stroke: dense at the tip, dry towards the hilt.
   float hairs = smoothstep(0.30, 0.58, bristle + 0.26 * vUv.y - 0.05);
   body = laid * smoothstep(need, need + 0.10, density) * step(0.001, shape) * mix(0.16, 0.94, hairs) * mix(0.45, 1.0, vUv.y);
+  if (uDry > 0.0) {
+    // The hand makes the cut and the brush has no ink. Lone hairs drag, break up and drift inward.
+    float drift = vUv.y + p * 0.35;
+    float hair = smoothstep(0.80, 0.90, ink_noise(vec2(vUv.x * 5.0 + uSeed, drift * 46.0)));
+    float broken = smoothstep(0.46, 0.60, ink_noise(vec2(vUv.x * 38.0 - p * 9.0, drift * 30.0 + uSeed)));
+    float ash = smoothstep(0.86, 0.93, ink_noise(vec2(vUv.x * 60.0, drift * 42.0 - uSeed)));
+    body = mix(body, laid * shape * max(hair * broken, ash) * (1.0 - eat) * 0.85, uDry);
+  }
   rim = laid * smoothstep(0.20, 0.0, density - need) * body;
-  rim = max(rim, smoothstep(0.84, 0.955, vUv.y) * laid * (1.0 - eat));
+  rim = max(rim, smoothstep(0.84, 0.955, vUv.y) * laid * (1.0 - eat)) * (1.0 - uDry);
+  if (uBite > 0.0) {
+    // Chewed: big bites out of the outer edge, a few small holes inside. They go on opening while it hangs there.
+    vec2 q = vec2(vUv.x * 13.0, vUv.y * 3.0);
+    float gap = 1.0;
+    for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+      vec2 cell = floor(q) + vec2(i, j);
+      float h = ink_hash(cell + uSeed);
+      vec2 mouth = cell + 0.2 + 0.6 * vec2(h, ink_hash(cell + uSeed + 4.7));
+      float k = ink_hash(cell + uSeed + 8.1);
+      float size = mix(mix(-0.25, 0.20, k), mix(0.15, 0.80, k), smoothstep(1.3, 2.7, mouth.y)) * (0.75 + 0.6 * p);
+      gap = min(gap, length(q - mouth) - size);
+    }
+    // Tooth marks
+    gap += (ink_noise(q * 9.0 + uSeed) - 0.5) * 0.07;
+    float left = smoothstep(0.0, 0.035, gap);
+    body *= left;
+    rim = max(rim * left, laid * (1.0 - eat) * left * smoothstep(0.15, 0.02, gap) * step(0.02, body));
+    body = max(body, rim * 0.9);
+  }
 #elif KIND == 1
   // Ground shock ring.
   float radius = 0.96 * (1.0 - pow(1.0 - p, 3.0));
   float width = mix(0.34, 0.05, p);
-  float wobble = (ink_fbm(vec2(a * 2.6 + uSeed, r * 3.0)) - 0.5) * 0.22;
+  float wobble = (ink_fbm(dir * 2.6 + uSeed + r * vec2(1.7, -2.3)) - 0.5) * 0.22;
   float d = abs(r + wobble * (0.3 + p) - radius + width * 0.5);
-  float streak = ink_fbm(vec2(a * 14.0 + uSeed, r * 2.0 - p));
+  float streak = ink_fbm(dir * 14.0 + uSeed + vec2(0.0, r * 2.0 - p));
   body = smoothstep(width * 0.5, 0.0, d) * smoothstep(p * 0.95 - 0.12, p * 0.95 + 0.10, streak + 0.18);
   rim = body * smoothstep(width * 0.18, 0.0, d);
   body *= step(r, 1.0);
 #elif KIND == 2
-  // Splat: ink thrown outward in fingers.
-  float fingers = ink_fbm(vec2(a * 3.4 + uSeed * 3.0, uSeed)) * 0.62 + ink_noise(vec2(a * 11.0, uSeed)) * 0.22;
-  float reach = (0.26 + fingers) * (1.0 - pow(1.0 - min(1.0, p * 2.4), 3.0));
-  float mass = smoothstep(reach, reach - 0.14, r);
+  // Splat: one wet mass, fingers that end in a bead, and beads that broke off.
+  float grow = 1.0 - pow(1.0 - min(1.0, p * 2.4), 3.0);
+  float d = r - (0.17 + 0.20 * ink_fbm(dir * 2.2 + uSeed * 3.0)) * grow;
+  for (int i = 0; i < 9; i++) {
+    vec2 id = vec2(float(i) * 3.7, uSeed);
+    float h = ink_hash(id), k = ink_hash(id + 5.3), b = ink_hash(id + 9.1);
+    float turn = (float(i) + 0.9 * h) * 0.6981;
+    vec2 axis = vec2(cos(turn), sin(turn));
+    float len = mix(0.30, 0.78, k * k) * grow;
+    float t = clamp(dot(c, axis) / max(len, 0.01), 0.0, 1.0);
+    float finger = length(c - axis * len * t) - mix(0.060, 0.014, t) - 0.045 * b * smoothstep(0.80, 1.0, t);
+    // Smooth union: surface tension rounds the joints
+    float join = max(0.07 - abs(d - finger), 0.0) / 0.07;
+    d = min(d, finger) - join * join * 0.0175;
+    d = min(d, length(c - axis * (len + 0.07 + 0.13 * h) * grow) - 0.034 * b * step(0.45, h));
+  }
+  d += (ink_noise(c * 15.0 + uSeed) - 0.5) * 0.022;
+  float mass = smoothstep(0.012, -0.012, d);
+  // The wet edge dries darker
+  paint *= mix(1.0, 0.55, smoothstep(-0.055, -0.012, d));
   float grit = ink_fbm(c * 5.0 + uSeed);
   float need = smoothstep(0.25, 1.0, p) * 1.1;
   // Thin in the middle so the body that was hit still reads, pooled along the fingers.
-  float pool = mix(0.30, 1.0, smoothstep(0.10, 0.62, r / max(reach, 0.05))) * mix(0.45, 1.0, smoothstep(0.28, 0.58, grit));
+  float pool = mix(0.30, 1.0, smoothstep(0.05, 0.36, r)) * mix(0.45, 1.0, smoothstep(0.28, 0.58, grit));
   body = mass * smoothstep(need, need + 0.12, grit + 0.32) * step(r, 0.98) * pool;
   rim = body * smoothstep(0.24, 0.0, grit + 0.32 - need);
+  // The instant of contact: a hot heart with a few rays, gone before the ink has finished flying.
+  float rays = 0.10 + 0.34 * pow(ink_noise(dir * 5.0 + uSeed * 2.0), 2.0);
+  float heart = smoothstep(rays, rays * 0.25, r) * smoothstep(0.55, 0.10, p);
+  body = max(body, heart);
+  rim = max(rim, heart);
+  if (uFill > 0.5) {
+    // A straw sandal on wet paper: sole and heel, crisp at first, then the ink creeps along the fibres.
+    float foot = min(length((c - vec2(0.0, 0.26)) / vec2(0.58, 0.50)), length((c + vec2(0.0, 0.52)) / vec2(0.46, 0.30))) - 1.0;
+    float creep = smoothstep(0.0, 0.4, p) * (0.12 + 0.42 * ink_fbm(c * 4.0 + uSeed)) + 0.10 * (ink_noise(c * 9.0 + uSeed) - 0.5);
+    float wet = smoothstep(0.10, -0.06, foot - creep);
+    float straw = 0.80 + 0.20 * sin(c.y * 34.0 + ink_noise(c * 5.0) * 3.0);
+    float dries = smoothstep(0.30, 1.0, p) * 1.15;
+    body = wet * straw * smoothstep(dries, dries + 0.18, grit + 0.38) * mix(0.9, 0.5, smoothstep(0.0, 0.5, p));
+    rim = 0.0;
+  }
 #elif KIND == 3
   // Memory card: burns from the lower corner, ember line first, then nothing.
   vec4 face = texture2D(uMap, vUv);
   vec2 q = vUv * uAspect;
-  float front = ink_fbm(q * 4.0 + uSeed) * 0.75 + (vUv.y * 0.75 + vUv.x * 0.25) * 0.72;
+  float fray = (ink_noise(q * vec2(52.0, 38.0) + uSeed) - 0.5) * 0.045;
+  float front = ink_fbm(q * 4.0 + uSeed) * 0.75 + (vUv.y * 0.75 + vUv.x * 0.25) * 0.72 + fray;
   float need = p * 1.5 - 0.06;
   body = face.a * smoothstep(need, need + 0.015, front);
   float near = front - need;
-  rim = body * smoothstep(0.085, 0.0, near) * step(0.001, p);
-  paint = mix(face.rgb, INK, smoothstep(0.24, 0.05, near) * 0.85 * step(0.001, p));
+  // Four bands from paper to hole: brown scorch, black char, one thin live ember, nothing.
+  float burning = step(0.001, p);
+  float scorch = smoothstep(0.24, 0.08, near) * burning;
+  float charr = smoothstep(0.095, 0.040, near) * burning;
+  float ember = smoothstep(0.030, 0.008, near) * burning;
+  float flick = 0.65 + 0.7 * ink_noise(q * 34.0 + vec2(p * 46.0, -p * 31.0));
+  paint = face.rgb * mix(vec3(1.0), vec3(0.42, 0.24, 0.13), scorch * 0.85);
+  paint = mix(paint, INK * 0.5, charr);
+  // A few sparks still alive inside the char
+  float spark = step(0.93, ink_noise(q * 60.0 + floor(p * 40.0)));
+  rim = body * (ember * flick + charr * (1.0 - ember) * spark * 0.6);
 #elif KIND == 4 || KIND == 5
   // Telegraphs: a thin outline that fills with ink until the strike lands.
   float inside, along, edge;
@@ -133,9 +222,9 @@ void main() {
   #endif
   float wash = ink_fbm(vec2(vUv * 9.0 + uSeed));
   float filled = smoothstep(uFill + 0.02, uFill - 0.05, along + (wash - 0.5) * 0.10);
-  float line = smoothstep(0.035, 0.012, edge) * (0.55 + 0.45 * step(0.35, wash));
+  float line = smoothstep(0.035, 0.012, edge) * mix(0.55 + 0.45 * step(0.35, wash), 1.0, uInk);
   float charge = smoothstep(0.05, 0.0, abs(along - uFill)) * step(0.02, uFill);
-  body = inside * max(line, max(filled * (0.20 + 0.30 * wash), charge * 0.8));
+  body = inside * max(line, max(filled * (mix(0.20, 0.62, uInk) + 0.30 * wash), charge * 0.8));
   rim = inside * max(charge, line * smoothstep(0.7, 1.0, uFill));
   body *= 1.0 - smoothstep(0.0, 1.0, p);
 #elif KIND == 6
@@ -144,17 +233,36 @@ void main() {
   float arms = 0.5 + 0.5 * sin(swirl + ink_fbm(c * 3.0 + uSeed) * 3.0);
   float env = smoothstep(1.0, 0.72, r) * smoothstep(0.02, 0.16, r);
   float life = smoothstep(0.0, 0.18, p) * smoothstep(1.0, 0.62, p);
-  body = env * smoothstep(0.42, 0.72, arms * (0.55 + 0.6 * ink_fbm(vec2(a * 4.0, r * 9.0 + p * 6.0)))) * life;
+  body = env * smoothstep(0.42, 0.72, arms * (0.55 + 0.6 * ink_fbm(dir * 4.0 + vec2(0.0, r * 9.0 + p * 6.0)))) * life;
   rim = body * smoothstep(0.55, 0.05, r);
+#endif
+
+#if KIND == 0 || KIND == 2
+  // Paint between the lens and the ronin thins out around him. Strokes behind him keep their weight.
+  vec3 ray = uSeeA - cameraPosition;
+  float len = length(ray);
+  ray /= len;
+  vec3 q3 = vWorld - cameraPosition;
+  float along3 = dot(q3, ray);
+  vec3 off3 = q3 - ray * along3;
+  off3.y *= 0.45;  // a standing figure, not a ball
+  float veil = max(uFill, smoothstep(0.42, 0.92, length(off3)));
+  // The paint is brighter than white: even one percent of it would read as a film over his coat.
+  body *= mix(veil, 1.0, step(len - 0.15, along3));
 #endif
 
   body *= uOpacity;
   if (body < 0.004) discard;
 #if KIND == 3
-  vec3 color = paint + uEdge * rim * 1.5;
+  vec3 color = paint + uEdge * rim * 2.2;
 #else
-  // On paper the stroke is ink; in the dusk it is light.
-  paint = mix(paint, INK, uInk * 0.92);
+  #if KIND == 4 || KIND == 5
+    // Danger is the one thing that is never allowed to turn to ink: a seal stamped on the page.
+    paint = mix(paint, vec3(0.34, 0.014, 0.009), uInk);
+  #else
+    // On paper the stroke is ink; in the dusk it is light.
+    paint = mix(paint, INK, uInk * 0.92);
+  #endif
   vec3 color = mix(paint, uEdge, clamp(rim, 0.0, 1.0) * mix(1.0, 0.45, uInk));
 #endif
   gl_FragColor = vec4(color, clamp(body, 0.0, 1.0));
@@ -165,6 +273,7 @@ void main() {
 export const erosionShared = {
   uScrub: { value: -1 },
   uInk: { value: 0 },
+  uSeeA: { value: new Vector3() },
 };
 
 export interface ErosionOptions {
@@ -183,6 +292,8 @@ export type ErosionMaterial = ShaderMaterial & {
     uOpacity: { value: number };
     uFill: { value: number };
     uArc: { value: number };
+    uDry: { value: number };
+    uBite: { value: number };
     uAspect: { value: Vector2 };
     uColor: { value: Color };
     uEdge: { value: Color };
@@ -198,10 +309,13 @@ export function createErosionMaterial(kind: ErosionKind, options: ErosionOptions
       uProgress: { value: 0 },
       uScrub: erosionShared.uScrub,
       uInk: erosionShared.uInk,
+      uSeeA: erosionShared.uSeeA,
       uSeed: { value: 0 },
       uOpacity: { value: 1 },
       uFill: { value: 0 },
       uArc: { value: Math.PI },
+      uDry: { value: 0 },
+      uBite: { value: 0 },
       uAspect: { value: options.aspect ?? new Vector2(1, 1) },
       uColor: { value: options.color ?? new Color("#dfe8f2") },
       uEdge: { value: options.edge ?? new Color("#ffb45e") },
@@ -213,7 +327,13 @@ export function createErosionMaterial(kind: ErosionKind, options: ErosionOptions
     depthWrite: options.onTop ?? false,
     depthFunc: options.onTop ? AlwaysDepth : LessEqualDepth,
     side: DoubleSide,
-    blending: NormalBlending,
+    // The alpha of the HDR target means "not painted over": opaque things write 1 and strokes eat it away.
+    // The grade reads it to keep outlines off the paint.
+    blending: options.onTop ? NormalBlending : CustomBlending,
+    blendSrc: SrcAlphaFactor,
+    blendDst: OneMinusSrcAlphaFactor,
+    blendSrcAlpha: ZeroFactor,
+    blendDstAlpha: OneMinusSrcAlphaFactor,
     toneMapped: false,
   }) as unknown as ErosionMaterial;
 }
