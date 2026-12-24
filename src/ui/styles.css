@@ -154,10 +154,12 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 .plea svg { width: 54px; }
 .plea .time { stroke: var(--lamp); }
 /* As long as he is deaf to a mashed key. */
-.plea ul { display: grid; gap: 0.35rem; padding: 0; list-style: none; animation: plea-in 0.4s 1.8s both; }
+.plea ul { display: grid; gap: 0.35rem; padding: 0; list-style: none; transition: opacity 0.35s; }
+.plea[data-deaf] ul { opacity: 0.3; }
 .plea button { width: 100%; padding: 0.35rem 0.9rem; font-weight: 600; text-align: left; white-space: nowrap; background: var(--panel); }
 .plea kbd { position: static; margin-right: 0.35rem; font-size: 14px; border: 1px solid var(--line); }
-@keyframes plea-in { from { opacity: 0.3; } }
+/* The dialogue box keeps its distance to the lower edge, and the answers keep theirs to it. */
+@media (max-width: 1160px) { .cue.plea { top: auto; bottom: 312px; } }
 
 
 .toast {

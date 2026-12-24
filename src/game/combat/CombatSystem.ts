@@ -637,7 +637,8 @@ export class CombatSystem {
     const reach = player.blade.reach;
     const shape = attack.shape.kind === "arc" ? { ...attack.shape, radius: attack.shape.radius * reach } : attack.shape;
     for (const enemy of [...this.enemies]) {
-      if (inShape(player.pos, player.yaw, shape, enemy.pos, enemy.def.radius)) {
+      // To a man on his knees the raised sword is the answer, from wherever it is raised.
+      if (enemy.state === "begging" || inShape(player.pos, player.yaw, shape, enemy.pos, enemy.def.radius)) {
         this.damageEnemy(enemy, attack.damage * this.bladePower, combo === 2 ? 5 : 2.4, combo === 2);
       }
     }

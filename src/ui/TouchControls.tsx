@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import type { Game } from "../game/Game";
+import { PLEA } from "../game/combat/moves";
 import { t } from "../i18n";
 import type { UiState } from "../game/UiBridge";
 import { press } from "./press";
@@ -56,7 +57,14 @@ export function TouchControls({ game, state }: { game: Game; state: UiState }) {
       }),
     [game],
   );
-  useEffect(() => game.ui.onHud((frame) => pads.current?.style.setProperty("--left", frame.extract.toFixed(3))), [game]);
+  useEffect(
+    () =>
+      game.ui.onHud((frame) => {
+        pads.current?.style.setProperty("--left", frame.extract.toFixed(3));
+        pads.current?.toggleAttribute("data-deaf", game.ui.get().plea !== null && frame.extract > 1 - PLEA.deaf / PLEA.time);
+      }),
+    [game],
+  );
 
   return (
     <>

@@ -50,7 +50,7 @@ export function bossSays(moment: BossMoment, facts: BossFacts = {}): string {
     case "begs":
       return "Đừng... Cho ta một cái tên. Một cái thôi.";
     case "given":
-      return (facts.kept ?? 1) > 0.5 ? "Vô Trần... Sư phụ. Con về trễ." : "Vô... Vô gì? Thôi. Chừng ấy cũng đủ ấm.";
+      return (facts.kept ?? 1) >= 1 ? "Vô Trần... Sư phụ. Con về trễ." : "Vô... Vô gì? Thôi. Chừng ấy cũng đủ ấm.";
     case "dying":
       if (facts.refused) return "Ừ. Giữ lấy. Đừng làm như ta.";
       if (facts.mentorDown) return "Sư phụ đâu?";

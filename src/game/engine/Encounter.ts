@@ -77,6 +77,7 @@ export class Encounter {
     combat.events.on("enemyHit", ({ enemy, killed }) => {
       if (killed && enemy === this.boss) npc.hushed = combat.enemies.every((e) => !e.alive);
     });
+    combat.events.on("begging", () => (npc.pleading = true));
     combat.events.on("frayed", ({ on }) => on && npc.bark("frayed"));
     npc.events.on("line", () => (this.sinceLine = 0));
     combat.events.on("halved", () => npc.bark("bossHalf"));
@@ -147,6 +148,7 @@ export class Encounter {
         }
         if (this.boss?.state === "pupil") {
           // Nobody has died. There is nothing to be silent about.
+          this.npc.pleading = false;
           this.stage = "aftermath";
           this.rest = 0;
           this.welcome = PLEA.welcome;
@@ -156,6 +158,7 @@ export class Encounter {
           this.stage = "aftermath";
           this.rest = 0;
           this.npc.plea = this.combat.answer;
+          this.npc.pleading = false;
           this.eulogy = EULOGY;
           this.npc.hushed = this.hushed;
           this.events.emit("stage", this.stage);

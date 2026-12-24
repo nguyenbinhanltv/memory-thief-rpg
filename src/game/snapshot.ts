@@ -74,6 +74,7 @@ export function createDebugApi(game: Game) {
         speaking: game.someoneTalks,
         last: game.lastPage,
         pupil: game.pupil,
+        master: game.besides,
         plaque: game.arena?.plaque.reads ?? "",
         smoulder: game.arena?.plaque.smoulder ?? 0,
         bare: game.arena?.blossoms.bareness ?? 0,
@@ -103,6 +104,11 @@ export function createDebugApi(game: Game) {
     /** Stop the automatic clock. */
     hold(on = true) {
       game.loop.manual = on;
+    },
+    /** Where a point of the world falls in the picture, -1..1. */
+    project: (x: number, y: number, z: number) => {
+      const at = game.rig.look3d(x, y, z);
+      return { x: at.x, y: at.y };
     },
     step: (ticks = 1) => game.loop.step(ticks),
     /** Like `step`, without drawing: for long scripted runs. */

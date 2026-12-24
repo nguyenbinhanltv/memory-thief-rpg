@@ -287,8 +287,10 @@ try {
     await step(100);
     const after = await state();
     check("after the forgetting a tap does not burn", after.deck.find((c) => c.id === "nhat-thiem").decay === "Intact", after.deck.find((c) => c.id === "nhat-thiem").decay);
-    // Opening and closing the hand does not light old fires.
-    await page.waitForTimeout(1500);
+    // Opening and closing the hand does not light old fires, not even among the three quiet cards it hides.
+    await run(() => window.__MEMORY_THIEF__.forcePurge("World", "den-long"));
+    await step(120);
+    await page.waitForTimeout(1700);
     await tap(1, ".pad.burn");
     await step(2);
     await page.waitForTimeout(100);
@@ -320,6 +322,28 @@ try {
     const words = await page.locator('.toast[data-voice="boss"]').innerText();
     check("the Name Eater speaks the language of the player", words.includes("Give me a name"), words);
     check("both answers to the Name Eater fit", (await page.locator(".plea button").count()) === 2 && (await run(inspect)).length === 0, (await run(inspect)).join(" | "));
+    // The hand can be opened while he asks: then the cards are back.
+    await tap(1, ".pad.burn");
+    await step(2);
+    await page.waitForTimeout(100);
+    check("while he asks a memory can still be burned", await page.locator(".prices").isVisible() && await page.locator(".deck-group:nth-of-type(2) li:nth-child(4)").isVisible());
+    await tap(1, ".pad.burn");
+    await step(2);
+    // The same question on a tablet, and the prices there.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.waitForTimeout(400);
+    const tablet = await run(inspect);
+    await page.screenshot({ path: join(out, "1024x768-plea.png") });
+    await tap(1, ".pad.burn");
+    await step(2);
+    await page.waitForTimeout(300);
+    const columns = await page.locator(".prices li").evaluateAll((rows) => rows.map((row) => { const [name, text] = row.children[0].tagName === "KBD" ? [row.children[1], row.children[2]] : row.children; return name.getBoundingClientRect().bottom <= text.getBoundingClientRect().top + 2; }));
+    await page.screenshot({ path: join(out, "1024x768-prices.png") });
+    await tap(1, ".pad.burn");
+    await step(2);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(400);
+    check("on a tablet the answers stand clear of his words, and the prices of their names", tablet.length === 0 && columns.length === 4 && columns.every(Boolean), `${tablet.join(" | ")} ${columns.join()}`);
     await tap(1, ".plea li:first-child button");
     await step(70);
     const handed = await state();

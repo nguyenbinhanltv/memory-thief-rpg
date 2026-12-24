@@ -582,6 +582,13 @@ export class Game {
     return { cloak: this.ronin?.cloakLeft ?? 1, blade: this.ronin?.shown ?? null, stroke: this.vfx?.haunted ?? false, lights: this.arena?.lights ?? 1 };
   }
 
+  /** Where the master stands in the picture, for checks. */
+  get besides() {
+    if (!this.mentor) return null;
+    const { x, z } = this.encounter.mentorAt;
+    return { x: this.rig.look3d(x, 1.2, z).x, visible: this.mentor.root.visible, at: { x, z } };
+  }
+
   /** The one who was given a name: where he is in the picture, and how far he has mended. For checks. */
   get pupil() {
     const boss = this.encounter?.boss;
@@ -872,10 +879,22 @@ export class Game {
   private besidePlayer(): Vec2 {
     const { pos } = this.combat.player;
     const at = this.encounter.mentorAt;
-    const dx = at.x - pos.x;
-    const dz = at.z - pos.z;
-    const d = Math.hypot(dx, dz) || 1;
-    return { x: pos.x + (dx / d) * 1.9, z: pos.z + (dz / d) * 1.9 };
+    let way = Math.atan2(at.x - pos.x, at.z - pos.z);
+    const { boss } = this.encounter;
+    if (boss?.state === "pupil" && Math.hypot(boss.pos.x - pos.x, boss.pos.z - pos.z) < 3.6) {
+      // Beside both of them, never inside the other pupil.
+      const there = Math.atan2(boss.pos.x - pos.x, boss.pos.z - pos.z);
+      const off = angleDelta(there, way);
+      if (Math.abs(off) < 1.3) way = there + (off < 0 ? -1.3 : 1.3);
+    }
+    return { x: pos.x + Math.sin(way) * 1.9, z: pos.z + Math.cos(way) * 1.9 };
+  }
+
+  /** What the master was saying is over: the question it belonged to has been answered. */
+  private dropBark(): void {
+    if (this.ui.get().line?.mode !== "bark") return;
+    this.barkLeft = 0;
+    this.ui.set({ line: null });
   }
 
   // ------------------------------------------------------------------ events -> picture and UI
@@ -1043,6 +1062,7 @@ export class Game {
         this.sound.say(words, THROATS.soldier);
       }
       if (killed && enemy.def.kind === "boss") {
+        if (combat.answer) this.dropBark();
         this.bossSays("dying", { refused: combat.answer === "refused", mentorDown: npc.state.defeated, answered: this.bothCalled, worldLost: npc.worldLost });
       }
       if (killed) {
@@ -1173,6 +1193,7 @@ export class Game {
       this.bossSays("begs");
     });
     c.on("given", ({ enemy, kept }) => {
+      this.dropBark();
       const at = this.point(enemy, enemy.def.height * 0.45);
       this.rig.punch(0.4);
       vfx.streak(this.chest, Math.atan2(at.x - this.chest.x, at.z - this.chest.z), at.distanceTo(this.chest), 0.7, "lamp", 0.8);
@@ -1450,7 +1471,8 @@ export class Game {
     // The box, the bar and the objective have to agree on who this is.
     const name = t(foe.def.kind === "mentor" ? npc.speaker : foe.def.name);
     const letters = name.replaceAll(" ", "").length;
-    const erased = Math.min(letters, Math.floor((1 - foe.hp / foe.def.hp) * (letters + 0.999)));
+    // The last letter stands as long as he does.
+    const erased = Math.min(letters - 1, Math.floor((1 - foe.hp / foe.def.hp) * (letters + 0.999)));
     const held = combat.swallowed.length;
     const using = combat.swallowed
       .map((id) => memory.find(id))

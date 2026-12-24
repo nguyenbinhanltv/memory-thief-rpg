@@ -1175,6 +1175,21 @@ describe("A name for the one who eats them", () => {
     expect(enemy.state).toBe("begging");
   });
 
+  it("is not talked over by whoever has something to say about the last fire", () => {
+    const run = duel("boss");
+    const { combat, encounter, enemy, npc } = run;
+    encounter.boss = enemy;
+    encounter.stage = "boss";
+    const said: string[] = [];
+    npc.events.on("line", (line) => said.push(line.id));
+    enemy.hp = 60;
+    combat.sacrifice(0);
+    until(run, () => enemy.state === "begging", 1);
+    wait(run, PLEA.master + 0.2);
+    expect(run.memory.find("nhat-thiem")!.decay).toBe("Voided");
+    expect(said).toEqual(["plea-ally"]);
+  });
+
   it("ends when the name burns before his eyes", () => {
     const run = knees();
     const { combat, enemy, memory, npc } = run;
@@ -1191,7 +1206,7 @@ describe("A name for the one who eats them", () => {
 
   it("is spoken by the whole name, or by what is left of it", () => {
     expect(bossSays("given", { kept: 1 })).toContain("Vô Trần");
-    expect(bossSays("given", { kept: 0.33 })).toContain("Vô gì");
+    expect(bossSays("given", { kept: 0.66 })).toContain("Vô gì");
     expect(bossSays("dying", { refused: true })).toContain("Giữ lấy");
     const after = (answer: "refused" | "waited") => {
       const run = knees();
@@ -1199,7 +1214,8 @@ describe("A name for the one who eats them", () => {
       run.npc.events.on("line", (line) => said.push(line.id));
       wait(run, answer === "waited" ? PLEA.time + 0.1 : PLEA.deaf + 0.1);
       if (answer === "refused") {
-        Object.assign(run.combat.player.pos, { x: run.enemy.pos.x, z: run.enemy.pos.z + 1.9 });
+        // One raised sword is an answer, however far away he knelt.
+        Object.assign(run.combat.player.pos, { x: -run.enemy.pos.x, z: run.enemy.pos.z > 0 ? -7 : 7 });
         run.combat.player.press("attack");
         until(run, () => !run.enemy.alive, 2);
       }

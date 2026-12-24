@@ -96,6 +96,8 @@ export class NPCSystem {
   private heldPurge: PurgeEvent | null = null;
   /** What became of the boss's question for a name. */
   plea: PleaAnswer | null = null;
+  /** The boss is asking for a name. What burned to bring him to his knees can wait for ever. */
+  pleading = false;
   private talking: DialogueLine | null = null;
   private drawIn: number | null = null;
   private readonly unsubscribe: () => void;
@@ -205,6 +207,7 @@ export class NPCSystem {
       }
       return false;
     }
+    if (this.pleading && trigger === "purge") return false;
     const line = this.pick(trigger);
     if (!line) return false;
     this.talking = null;
@@ -302,6 +305,7 @@ export class NPCSystem {
     this.held = null;
     this.heldPurge = null;
     this.plea = null;
+    this.pleading = false;
     this.drawIn = null;
     this.talking = null;
     this.events.emit("change", this.current);

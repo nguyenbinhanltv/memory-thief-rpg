@@ -124,6 +124,9 @@ void main() {
   float ink = uInk > 0.0 ? ink_front(at, uInk) : 0.0;
   float wet = 4.0 * ink * (1.0 - ink) * (1.0 - ink_far(at));
   float warm = smoothstep(0.02, 0.26, glow.r - glow.b) * step(0.001, uInk);
+  // So does gold, which is too thin to bloom. Embers have far less green in them, and stay seal red.
+  float gold = smoothstep(0.70, 1.00, hdr.r - hdr.b) * smoothstep(0.28, 0.36, (hdr.g - hdr.b) / max(hdr.r - hdr.b, 1e-3)) * step(0.001, uInk);
+  warm = max(warm, gold);
   ink *= 1.0 - warm;
   hdr += glow * mix(1.0, 0.25, ink);
   vec3 color = filmic(hdr * 1.12);

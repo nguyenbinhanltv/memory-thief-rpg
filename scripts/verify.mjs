@@ -1351,7 +1351,7 @@ try {
   );
 
   // The trees flower as long as somebody remembers.
-  const grove = { x: 180, y: 60, width: 250, height: 260 };
+  const grove = { x: 190, y: 40, width: 240, height: 180 };
   const tree = async (...ids) => {
     await run((burned) => {
       const m = window.__MEMORY_THIEF__;
@@ -1363,6 +1363,9 @@ try {
       m.place(0, 4.2, Math.PI);
       m.step(60);
     }, ids);
+    const bareHud = await page.addStyleTag({ content: ".hud,.toast{visibility:hidden!important}" });
+    const picture = (await page.screenshot({ clip: grove })).toString("base64");
+    await bareHud.evaluate((n) => n.remove());
     const pink = await page.evaluate(
       async ([data]) => {
         const image = new Image();
@@ -1373,18 +1376,18 @@ try {
         c.drawImage(image, 0, 0);
         const { data: px } = c.getImageData(0, 0, canvas.width, canvas.height);
         let n = 0;
-        for (let i = 0; i < px.length; i += 4) if (px[i] > 224 && px[i + 2] > 196 && px[i + 1] < px[i] - 8) n += 1;
+        for (let i = 0; i < px.length; i += 4) if (px[i] > 196 && px[i + 1] > 146 && px[i] - px[i + 1] > 10 && px[i + 2] >= px[i + 1]) n += 1;
         return n / (px.length / 4);
       },
-      [(await page.screenshot({ clip: grove })).toString("base64")],
+      [picture],
     );
     return { bare: (await state()).bare, pink };
   };
   const inFlower = await tree();
-  const thinner = await tree("nhat-thiem", "nguyet-luan", "manh-thich-hon");
+  const thinner = await tree("nhat-thiem", "nguyet-luan", "ten-su-phu", "loi-the");
   check(
     "the trees lose their flowers with the memories",
-    inFlower.bare === 0 && Math.abs(thinner.bare - 2 / 7) < 0.01 && inFlower.pink > 0.02 && thinner.pink < inFlower.pink * 0.9,
+    inFlower.bare === 0 && Math.abs(thinner.bare - 4 / 7) < 0.01 && inFlower.pink > 0.05 && thinner.pink < inFlower.pink * 0.7,
     `${(inFlower.pink * 100).toFixed(1)}% pink -> ${(thinner.pink * 100).toFixed(1)}%, bare ${thinner.bare.toFixed(2)}`,
   );
 
@@ -1411,6 +1414,9 @@ try {
   await beg();
   const begging = await state();
   const keys0 = await page.locator(".plea li").allInnerTexts();
+  const dim = async () => (await page.locator(".plea").getAttribute("data-deaf")) !== null;
+  const dimAtFirst = await dim();
+  const bar0 = await page.locator(".foe").getAttribute("aria-label");
   const wish = await page.locator(".status .objective").innerText();
   await page.keyboard.press("KeyE");
   await step(4);
@@ -1419,6 +1425,28 @@ try {
   await step(2);
   await shot("plea");
   const speaksUp = (await state()).npc.line;
+  check("the answers light up when he can hear them, and one letter of his name still stands", dimAtFirst && !(await dim()) && bar0.includes("đã xóa 8 trên 9"), `${dimAtFirst}, ${bar0}`);
+  /** Share of a strip of his robe, clear of the light in his chest, that is gold. */
+  const goldOnHim = async () => {
+    const { x, z } = (await state()).enemies[0];
+    const [left, top] = await run(([x, z]) => {
+      const at = window.__MEMORY_THIEF__.project(x, 0.85, z);
+      return [((at.x + 1) / 2) * innerWidth, ((1 - at.y) / 2) * innerHeight];
+    }, [x, z]);
+    const data = (await page.screenshot({ clip: { x: Math.round(left - 45), y: Math.round(top - 30), width: 90, height: 60 } })).toString("base64");
+    return run(async (png) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+      const c = canvas.getContext("2d");
+      c.drawImage(image, 0, 0);
+      const { data: px } = c.getImageData(0, 0, canvas.width, canvas.height);
+      let n = 0;
+      for (let i = 0; i < px.length; i += 4) if (px[i] > 140 && px[i] - px[i + 2] > 60 && px[i + 1] - px[i + 2] > 36) n += 1;
+      return n / (px.length / 4);
+    }, data);
+  };
   check(
     "at his last letter he asks for a name, and a mashed key is no answer",
     begging.enemies[0].state === "begging" && keys0.length === 2 && keys0[0].includes("Trao “Tên Sư Phụ”") && keys0[1].includes("Kết thúc") && wish.includes("xin ngươi một cái tên") && deaf.plea !== null && speaksUp === "plea-ally",
@@ -1439,24 +1467,53 @@ try {
   const greeted = await state();
   const bar = await page.locator(".foe").getAttribute("aria-label");
   await shot("given");
-  check("the master greets him, the bar writes his name, and the burns close with gold", greeted.npc.line === "given-ally" && bar.startsWith("Tuyết Hành, đã xóa 0") && greeted.pupil?.mended > 0.95, `${greeted.npc.line}, ${bar}, ${greeted.pupil?.mended.toFixed(2)}`);
+  const gilt = await goldOnHim();
+  check("the master greets him, the bar writes his name, and the burns close with gold", greeted.npc.line === "given-ally" && bar.startsWith("Tuyết Hành, đã xóa 0") && greeted.pupil?.mended > 0.95 && gilt > 0.02, `${greeted.npc.line}, ${bar}, ${(gilt * 100).toFixed(1)}% gold`);
+  const besideHim = [Math.hypot(greeted.master.at.x - greeted.enemies[0].x, greeted.master.at.z - greeted.enemies[0].z)];
   await until((s) => s.phase === "ended", 900);
   await step(240);
   const three = await state();
   await shot("ending-given");
   check(
     "three of them are in the last picture of Nhường Tên",
-    three.summary.ending === "given" && (await page.locator(".ending h1").innerText()).toLowerCase() === "nhường tên" && three.pupil !== null && three.pupil.x > -0.15 && three.pupil.x < 0.9 && three.last.ronin,
-    `${three.summary.ending}, ${JSON.stringify(three.pupil)}`,
+    three.summary.ending === "given" && (await page.locator(".ending h1").innerText()).toLowerCase() === "nhường tên" && three.pupil !== null && three.pupil.x > -0.15 && three.pupil.x < 0.9 && three.last.ronin && three.master.visible && three.master.x > 0 && three.master.x < 1,
+    `${three.summary.ending}, ${JSON.stringify([three.pupil, three.master])}`,
   );
+  // Wherever the ronin stands, the master finds a place beside both of them. On paper the gold stays gold.
+  for (const [dx, dz] of [[1.7, -0.9], [0.9, -1.7], [1.9, 0], [-1.2, -1.5]]) {
+    await beg();
+    await run(
+      ([dx, dz]) => {
+        const m = window.__MEMORY_THIEF__;
+        const { x, z } = m.snapshot().enemies[0];
+        m.place(x + dx, z + dz, Math.PI);
+        while (m.snapshot().plea < 1.6) m.advance(1);
+        m.extract();
+        m.step(400);
+      },
+      [dx, dz],
+    );
+    const { master, enemies } = await state();
+    besideHim.push(Math.hypot(master.at.x - enemies[0].x, master.at.z - enemies[0].z));
+  }
+  check("the master never stands inside his other pupil", Math.min(...besideHim) > 1.5, besideHim.map((d) => d.toFixed(1)).join(" "));
+  await beg();
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.forcePurge("World", "hoang-hon");
+    while (m.snapshot().plea < 1.6) m.advance(1);
+    m.extract();
+    m.step(330);
+  });
+  await shot("given-paper");
+  const onPaper = await goldOnHim();
+  check("the gold in his seams stays gold on paper", onPaper > 0.006, `${(onPaper * 100).toFixed(1)}%`);
+
   // Cut down while he asks, he goes without one.
   await beg();
   await until((s) => s.plea > 1.6 && s.player.state === "move", 300);
-  await run(() => {
-    const m = window.__MEMORY_THIEF__;
-    const { x, z } = m.snapshot().enemies[0];
-    m.place(x, z + 1.9, Math.PI);
-  });
+  // From the other side of the courtyard: a raised sword is an answer from anywhere.
+  await run(() => window.__MEMORY_THIEF__.place(-5, 5, Math.PI));
   await page.keyboard.press("KeyJ");
   await until((s) => s.stage === "aftermath", 120);
   await step(40);

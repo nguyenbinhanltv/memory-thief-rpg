@@ -1,3 +1,4 @@
+import { PLEA } from "../game/combat/moves";
 import { t, tr } from "../i18n";
 import { useEffect, useRef } from "react";
 import type { Game } from "../game/Game";
@@ -102,9 +103,17 @@ export function ParryCue({ lesson }: { lesson: boolean }) {
 /** He asks for a name. Both answers are dim at first: a key that was already being mashed is no answer. */
 export function PleaPrompt({ game }: { game: Game }) {
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => game.ui.onHud((frame) => ref.current?.style.setProperty("--left", frame.extract.toFixed(3))), [game]);
+  useEffect(
+    () =>
+      game.ui.onHud((frame) => {
+        ref.current?.style.setProperty("--left", frame.extract.toFixed(3));
+        // By his clock and not by ours: it runs slowly here, and not at all behind a menu.
+        ref.current?.toggleAttribute("data-deaf", frame.extract > 1 - PLEA.deaf / PLEA.time);
+      }),
+    [game],
+  );
   return (
-    <div className="cue extract plea" role="status" ref={ref}>
+    <div className="cue extract plea" role="status" ref={ref} data-deaf="">
       <svg viewBox="0 0 64 64" aria-hidden="true">
         <circle cx="32" cy="32" r="28" className="track" />
         <circle cx="32" cy="32" r="28" className="time" pathLength="1" />
