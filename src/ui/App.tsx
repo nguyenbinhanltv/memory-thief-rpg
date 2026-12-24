@@ -86,7 +86,7 @@ function PlayHud({ game, state, hidden, covered }: PlayHudProps) {
           </p>
         )}
         {state.arming && <BurnPrices options={state.arming} memory={state.memory} />}
-        {state.line && !state.arming && <DialogueBox game={game} line={state.line} />}
+        {state.line && !state.arming && <DialogueBox game={game} line={state.line} covered={covered} />}
         {state.line?.mode !== "talk" && <MemoryDeck game={game} memory={state.memory} blade={state.blade} swallowed={state.swallowed} />}
       </div>
     </div>

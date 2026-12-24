@@ -479,6 +479,18 @@ describe("Burning by choice", () => {
     until(run, () => memory.find("ten-su-phu")?.decay === "Voided");
     expect(npc.state.allegiance).toBe("Stranger");
   });
+
+  it("leaves time to hear that answer", () => {
+    const { combat, npc } = duel("grunt");
+    const said: { id: string; at: number }[] = [];
+    let tick = 0;
+    npc.events.on("line", (line) => said.push({ id: line.id, at: tick }));
+    combat.events.on("skill", ({ skill }) => skill.id === "goi_ten" && npc.bark("called"));
+    combat.sacrifice(3);
+    for (; tick < 120; tick++) combat.update(FIXED_STEP, still);
+    expect(said.map((line) => line.id)).toEqual(["called-ally", "turn-stranger-name"]);
+    expect((said[1]!.at - said[0]!.at) * FIXED_STEP).toBeGreaterThan(0.6);
+  });
 });
 
 describe("One memory pays once", () => {

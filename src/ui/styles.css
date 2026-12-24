@@ -466,6 +466,9 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 /* ---------------------------------------------------------------- small windows */
 
 @media (max-width: 1080px) {
+  /* The text runs under the picture here, so the page behind it has to be even. */
+  .ending { background: rgb(16 19 18 / 0.82); }
+  .ending[data-ending="no-self"] { background: rgb(240 234 223 / 0.86); }
   .pause { justify-content: start; }
   .pause-body { grid-template-columns: minmax(0, 1fr); }
   .deck { gap: 12px; }

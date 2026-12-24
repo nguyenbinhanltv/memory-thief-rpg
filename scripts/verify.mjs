@@ -370,8 +370,9 @@ try {
     window.__MEMORY_THIEF__.setCamera("overview");
     window.__MEMORY_THIEF__.step(90);
   });
-  const pond = await shot("ink-pond", { x: 0.36, y: 0.1, width: 0.2, height: 0.16 });
-  check("ink: the dry pond is drawn", pond.spread > 0.05, `spread ${pond.spread.toFixed(3)}`);
+  const pond = await shot("ink-pond", { x: 0.17, y: 0.27, width: 0.1, height: 0.07 });
+  // Open water only: a tree in the box would pass this check without any pond.
+  check("ink: the dry pond is drawn", pond.spread > 0.022, `spread ${pond.spread.toFixed(3)}`);
   check("ink: a telegraph is still red", danger.red > calm.red + 0.01, `${(calm.red * 100).toFixed(1)}% -> ${(danger.red * 100).toFixed(1)}% of the picture`);
 
   // ---------------------------------------------------------------- burning by choice
@@ -387,7 +388,7 @@ try {
   });
   await page.keyboard.down("KeyF");
   await step(2);
-  const prices = await page.locator(".prices li").count();
+  const prices = await page.locator(".prices li span").allInnerTexts();
   await shot("burn-prices");
   const hpBefore = (await state()).enemies[0].hp;
   await page.keyboard.press("Digit1");
@@ -396,9 +397,37 @@ try {
   await page.keyboard.up("KeyF");
   await step(90);
   const spent = await state();
-  check("F shows the price of the four living skills", prices === 4, `${prices} rows`);
+  check("F shows the price of the four living skills", prices.length === 4 && prices[0].includes("mất lời nhắc đỡ đòn") && prices[3].includes("Người lạ"), prices.join(" | "));
   check("F and a number burn a memory for one great blow", hpBefore - spent.enemies[0].hp > 90 && spent.deck.find((c) => c.id === "nhat-thiem").decay === "Voided", `${(hpBefore - spent.enemies[0].hp).toFixed(0)} damage`);
   check("the prices leave with the key", (await page.locator(".prices").count()) === 0);
+
+  // F and a conversation: never a talk nobody sees, never a fire without its price.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.step(40);
+    m.place(-2.2, 2.2);
+    m.step(4);
+  });
+  const both = async () => [await page.locator(".dialogue ul").count(), await page.locator(".prices").count()].join();
+  await page.keyboard.down("KeyF");
+  await step(2);
+  await page.keyboard.press("KeyE");
+  await step(2);
+  const talking = await both();
+  const focus = () => run(() => document.activeElement?.textContent ?? "");
+  await page.keyboard.press("KeyL");
+  await page.waitForTimeout(100);
+  await page.keyboard.press("KeyL");
+  await page.waitForTimeout(100);
+  const focused = await focus();
+  await page.keyboard.press("KeyE");
+  await step(2);
+  const closed = await both();
+  await page.keyboard.up("KeyF");
+  check("talk: with F held the answers are shown, and the prices come back after it", talking === "1,0" && closed === "0,1", `${talking} then ${closed}`);
+  check("talk: the first answer has the focus again after the log", focused.includes("Dạy con đỡ đòn"), focused);
 
   // ---------------------------------------------------------------- the key of a burned skill
   await run(() => {
@@ -611,6 +640,34 @@ try {
   await step(200);
   check("called: and then the bar goes", (await page.locator(".foe").count()) === 0);
 
+  // ---------------------------------------------------------------- the last picture
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.setCamera("follow");
+    m.boss();
+    m.step(120);
+    m.place(0.3, -7.6);
+    m.hurt(5000);
+    m.step(300);
+  });
+  await page.keyboard.down("KeyA");
+  await until((s) => s.phase === "ended", 1200);
+  await step(1);
+  // The fight faced south and the last picture faces north: it has to be there at once.
+  const cut = (await state()).player.frame;
+  check("the last picture is a cut, with the ronin on the right third", cut.x > 0.1 && cut.x < 0.6 && Math.abs(cut.y) < 0.8, `${cut.x.toFixed(2)}, ${cut.y.toFixed(2)}`);
+  await step(200);
+  const clip = { x: 860, y: 280, width: 330, height: 460 };
+  const twice = [];
+  for (let i = 0; i < 2; i++) {
+    twice.push((await page.screenshot({ clip })).toString("base64"));
+    await step(9);
+  }
+  const moved = await difference(...twice);
+  await page.keyboard.up("KeyA");
+  check("nobody runs on the spot in the last picture", moved < 0.15, `${(moved * 100).toFixed(1)}% of the pixels changed`);
+
   // ---------------------------------------------------------------- whole runs, both named endings
   await run(() => {
     const m = window.__MEMORY_THIEF__;
@@ -626,7 +683,7 @@ try {
   await page.keyboard.press("Space");
   await step(30);
   const after = await state();
-  check("the ending waits: Space does not skip it, nobody runs on the spot", after.phase === "ended" && after.player.view.x === stood.x && after.player.view.z === stood.z);
+  check("the ending waits: Space does not skip it", after.phase === "ended" && after.player.view.x === stood.x && after.player.view.z === stood.z);
   check("a run ends in Remembered Self when the Bonds are kept", won.summary.ending === "remembered" && won.summary.survived, `${won.summary.time.toFixed(0)} s, ${won.purges} purges`);
 
   await page.getByRole("button", { name: "Chơi lại" }).click();

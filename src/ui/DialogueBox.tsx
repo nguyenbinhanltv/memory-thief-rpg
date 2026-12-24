@@ -12,9 +12,12 @@ export function AllegianceBadge({ value }: { value: Allegiance }) {
   );
 }
 
-export function DialogueBox({ game, line }: { game: Game; line: SpokenLine }) {
+export function DialogueBox({ game, line, covered }: { game: Game; line: SpokenLine; covered: boolean }) {
   const answers = useRef<HTMLUListElement>(null);
-  useEffect(() => answers.current?.querySelector("button")?.focus({ preventScroll: true }), [line.id]);
+  // Again when the log or the pause menu goes away: an inert HUD has dropped the focus.
+  useEffect(() => {
+    if (!covered) answers.current?.querySelector("button")?.focus({ preventScroll: true });
+  }, [line.id, covered]);
 
   const step = (event: React.KeyboardEvent) => {
     const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
