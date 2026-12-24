@@ -105,6 +105,8 @@ export interface DialogueLine {
 }
 
 const LEAVE: Choice = { id: "leave", label: "Cúi đầu, rời đi" };
+/** Asked only while no World memory has burned, so he is always there. */
+const MOON: Choice = { id: "moon", label: "Ai ngồi trên trăng thế ạ?", goto: "ally-moon" };
 const SIGN: Choice = { id: "sign", label: "Biển trên cổng mất chữ rồi", about: "sign" };
 
 /**
@@ -162,13 +164,13 @@ export const DIALOGUE: DialogueLine[] = [
     id: "ally-enemy",
     trigger: null,
     text: "Từng là một đệ tử của ta. Nó đốt hết ký ức để thắng một trận, rồi quên mất mình thắng vì ai.",
-    choices: [{ id: "parry", label: "Dạy con đỡ đòn", goto: "ally-parry" }, { ...SIGN, label: "Biển trên cổng viết gì?" }, LEAVE],
+    choices: [{ id: "parry", label: "Dạy con đỡ đòn", goto: "ally-parry" }, { ...SIGN, label: "Biển trên cổng viết gì?" }, MOON, LEAVE],
   },
   {
     id: "ally-anchor",
     trigger: null,
     text: "Con chỉ có một Neo. Ghim nó vào điều con không thể mất. Nó giữ được đúng một lần đốt.",
-    choices: [{ id: "parry", label: "Dạy con đỡ đòn", goto: "ally-parry" }, LEAVE],
+    choices: [{ id: "parry", label: "Dạy con đỡ đòn", goto: "ally-parry" }, MOON, LEAVE],
   },
   {
     id: "ally-combat-lost",
@@ -251,6 +253,7 @@ export const DIALOGUE: DialogueLine[] = [
     choices: [{ id: "who", label: "Con từng biết người à?", goto: "given-who" }, SIGN, LEAVE],
   },
   // At the gate, before the way down
+  { id: "ally-moon", trigger: null, text: "Chú Cuội. Chú ngồi đợi dưới gốc đa, lâu đến nỗi quên mất mình đợi gì. Con đừng ngồi lâu thế.", choices: [LEAVE] },
   { id: "way-ally", trigger: "way", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 1, text: "Bậc thứ ba hay trơn. Hồi bé con ngã ở đó hoài." },
   { id: "way-dark", trigger: "way", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 1, text: "Bậc thứ ba. Trơn đấy." },
   { id: "way-known", trigger: "way", when: { known: true }, priority: 2, text: "Ta từng nhặt được một đứa bé. Đường còn dài, con muốn nghe không?" },

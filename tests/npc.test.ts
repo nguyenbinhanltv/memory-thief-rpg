@@ -477,6 +477,24 @@ describe("The question", () => {
     }
   });
 
+  it("knows who sits on the moon, and what the pond takes with it", () => {
+    for (const way of ["enemy", "anchor"]) {
+      const { npc, last } = setup();
+      npc.talk();
+      npc.choose(way);
+      expect(last().choices.length).toBeLessThanOrEqual(4);
+      npc.choose("moon");
+      expect(last().id).toBe("ally-moon");
+      expect(last().choices.map((c) => c.id)).toEqual(["leave"]);
+    }
+    const { memory, npc } = setup();
+    const price = () => previewBurn(memory.find("ho-soi-trang")!, memory, npc).body.join(" ");
+    expect(price()).toContain("trên trăng cũng đi mất");
+    // On paper there is a red sun, and nobody on it.
+    memory.purge("hoang-hon");
+    expect(price()).not.toContain("trên trăng");
+  });
+
   it("finds the burned evening in the water, and misses it there when that burns too", () => {
     const run = createRun();
     const said: string[] = [];

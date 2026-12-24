@@ -40,6 +40,7 @@ void main() {
 
 const skyFragment = /* glsl */ `
 uniform float uInk, uTime;
+uniform float uWaits;  // how well the pond is remembered: it mirrors the moon, and whoever sits there
 uniform vec3 uFog;
 varying vec3 vDir;
 ${NOISE_GLSL}
@@ -47,6 +48,31 @@ ${INK_FRONT_GLSL}
 // Sampled on a circle, not on the angle, so the horizon has no seam behind the player.
 float ridge(vec2 q, float scale, float seed) {
   return ink_fbm(q * scale + seed) * 0.72 + ink_noise(q * scale * 5.0 + seed) * 0.10;
+}
+float drawn_line(vec2 p, vec2 a, vec2 b, float w0, float w1) {
+  vec2 ab = b - a;
+  float t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);
+  return length(p - a - ab * t) - mix(w0, w1, t);
+}
+// The banyan on the moon and the man under it. p: -1..1 across the disc. x: the tree, y: the man.
+vec2 moon_story(vec2 p) {
+  float fray = (ink_fbm(p * 9.0 + 2.0) - 0.467) * 0.16;
+  float ground = p.y + 0.30 + 0.07 * p.x - 0.05 * sin(p.x * 5.0) + fray * 0.5;
+  float tree = max(ground, length(p * vec2(0.75, 1.0) - vec2(0.02, -0.62)) - 0.62);
+  tree = min(tree, drawn_line(p, vec2(-0.20, -0.34), vec2(-0.10, 0.16), 0.105, 0.055));
+  tree = min(tree, drawn_line(p, vec2(-0.12, 0.06), vec2(0.22, 0.30), 0.050, 0.022));
+  tree = min(tree, drawn_line(p, vec2(-0.12, 0.10), vec2(-0.40, 0.34), 0.045, 0.020));
+  tree = min(tree, drawn_line(p, vec2(0.12, 0.24), vec2(0.10, -0.30), 0.010, 0.016));
+  tree = min(tree, drawn_line(p, vec2(-0.36, 0.26), vec2(-0.37, -0.28), 0.010, 0.016));
+  float leaves = min(length((p - vec2(-0.12, 0.44)) * vec2(0.86, 1.25)) - 0.36, length((p - vec2(0.24, 0.36)) * vec2(1.0, 1.3)) - 0.23);
+  leaves = min(leaves, length((p - vec2(-0.44, 0.36)) * vec2(1.0, 1.3)) - 0.20);
+  tree = min(tree, leaves + fray * 1.5);
+  float man = length(p - vec2(0.335, -0.085)) - 0.050;
+  man = min(man, drawn_line(p, vec2(0.345, -0.155), vec2(0.36, -0.290), 0.045, 0.075));
+  man = min(man, drawn_line(p, vec2(0.36, -0.300), vec2(0.235, -0.220), 0.045, 0.036));
+  man = min(man, drawn_line(p, vec2(0.235, -0.215), vec2(0.215, -0.335), 0.034, 0.030));
+  man = min(man, drawn_line(p, vec2(0.33, -0.115), vec2(0.255, -0.190), 0.022, 0.022));
+  return smoothstep(0.018, -0.018, vec2(tree, man));
 }
 void main() {
   vec3 d = normalize(vDir);
@@ -70,10 +96,16 @@ void main() {
   float m = distance(d, moonDir);
   float disc = smoothstep(0.093, 0.089, m);
   float craters = ink_fbm(d.xy * 26.0 + 3.0);
-  vec3 moon = mix(vec3(1.55, 1.38, 1.12), vec3(1.05, 0.90, 0.80), smoothstep(0.42, 0.72, craters));
+  // A lamp behind paper, and not a hole in the sky: there is somebody on it.
+  vec3 moon = mix(vec3(1.20, 1.02, 0.75), vec3(0.98, 0.81, 0.60), smoothstep(0.42, 0.72, craters)) * (1.0 - 0.14 * smoothstep(0.55, 1.0, m / 0.091));
+  vec3 aside = normalize(cross(moonDir, vec3(0.0, 1.0, 0.0)));
+  vec2 told = m < 0.10 ? moon_story(vec2(dot(d - moonDir, aside), dot(d - moonDir, cross(aside, moonDir))) / 0.091) : vec2(0.0);
+  moon *= mix(vec3(1.0), vec3(0.52, 0.48, 0.56), told.x);
+  moon *= mix(vec3(1.0), vec3(0.26, 0.23, 0.32), told.y * uWaits);
   moon = mix(moon, vec3(0.60, 0.075, 0.05), ink);
   color = mix(color, moon, disc);
-  color += vec3(0.62, 0.40, 0.28) * exp(-m * 5.5) * 0.55 * (1.0 - ink);
+  color += vec3(0.62, 0.40, 0.28) * exp(-m * 5.5) * 0.55 * (1.0 - ink) * (1.0 - 0.75 * disc);
+  color += vec3(0.30, 0.20, 0.13) * exp(-max(m - 0.091, 0.0) * 34.0) * (1.0 - disc) * (1.0 - ink);
 
   // Cloud bands: broad horizontal strokes
   float band = ink_fbm(vec2(q.x * 2.2 + uTime * 0.004, h * 15.0 + q.y * 1.6));
@@ -305,6 +337,7 @@ export class Arena {
     uInkOrigin: inkOrigin,
     uInkSky: inkSky,
     uInkDream: inkDream,
+    uWaits: { value: 1 },
   };
 
   constructor(scene: Scene, assets: Assets, materials: InkMaterials, registry: DisposalRegistry, reflection = REFLECTION_SIZE) {
@@ -465,6 +498,7 @@ export class Arena {
     });
     this.evening(ink, inkSky.value, this.mist);
     this.pondMaterial.uniforms.uMirror!.value = reflection;
+    this.uniforms.uWaits.value = reflection;
     this.pond.onBeforeRender = reflection > 0.01 ? this.mirrorRender : NO_RENDER;
   }
 

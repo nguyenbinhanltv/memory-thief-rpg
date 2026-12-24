@@ -60,7 +60,8 @@ export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSyst
     body.push("Gọi Tên Người không còn được đáp lời.");
   }
   if (card.layer) body.push(...LAYER_LOSS[card.layer]);
-  if (card.layer === "reflection" && memory.layerStrength("twilight") === 0) body.push("Màu trời cuối cùng còn trong nước cũng mất.");
+  // The pond is also where the moon was seen, and who sits on it.
+  if (card.layer === "reflection") body.push(memory.layerStrength("twilight") > 0 ? "Người ngồi dưới gốc đa trên trăng cũng đi mất." : "Màu trời cuối cùng còn trong nước cũng mất.");
   if (card.bond === "oath") body.push("Áo choàng tông môn cháy thành tro.");
   if (card.bond === "name") body.push("Khung thoại không còn hiện tên người.");
   // An anchor melts in the next fire, whatever burns in it.
