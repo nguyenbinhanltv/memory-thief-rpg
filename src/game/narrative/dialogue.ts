@@ -15,6 +15,8 @@ export type Trigger =
   | "called"
   | "echo"
   | "bossHalf"
+  | "frayed"
+  | "reach"
   | "defeated";
 
 /** Facts a line can ask about. Every field that is present must match. */
@@ -38,6 +40,8 @@ export interface LineCondition {
   echoes?: [number, number];
   /** Moves stolen in this run: [min, max]. */
   thefts?: [number, number];
+  /** Does the pond memory still hold anything? Wounds close by themselves only while it does. */
+  pond?: boolean;
 }
 
 export interface Choice {
@@ -332,6 +336,20 @@ export const DIALOGUE: DialogueLine[] = [
   { id: "called-hostile", trigger: "called", when: { allegiance: "Hostile", worldLost: [0, 1] }, priority: 2, text: "Đừng gọi ta bằng tên ấy. Ngươi không có quyền." },
   { id: "called-hostile-dark", trigger: "called", when: { allegiance: "Hostile", worldLost: [2, 9] }, priority: 2, text: "Im." },
   { id: "called-hollow", trigger: "called", when: { hollow: true }, priority: 3, text: "Tên đẹp đấy. Của ai vậy?" },
+
+  // The ronin is about to break
+  { id: "frayed-ally", trigger: "frayed", when: { allegiance: "Ally", pond: true, worldLost: [0, 1] }, priority: 3, text: "Mép mắt con đen lại rồi. Lùi ra mà thở, mặt hồ còn đó." },
+  { id: "frayed-ally-dry", trigger: "frayed", when: { allegiance: "Ally", pond: false, worldLost: [0, 1] }, priority: 3, text: "Mép mắt con đen lại, mà hồ thì trống. Đừng để trúng nữa." },
+  { id: "frayed-ally-dark", trigger: "frayed", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 3, text: "Đen rồi. Lùi." },
+  { id: "frayed-stranger", trigger: "frayed", when: { allegiance: "Stranger" }, priority: 3, text: "Ngươi sắp phải đốt thêm một thứ nữa." },
+  { id: "frayed-hostile", trigger: "frayed", when: { allegiance: "Hostile" }, priority: 3, text: "Thêm một nhát nữa thôi." },
+  { id: "frayed-hollow", trigger: "frayed", when: { hollow: true }, priority: 3, text: "Mắt người trẻ sao tối thế?" },
+
+  // The hand still goes for a skill that was burned
+  { id: "reach-ally", trigger: "reach", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 3, text: "Tay con vừa tìm một thứ không còn ở đó." },
+  { id: "reach-ally-dark", trigger: "reach", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 3, text: "Không còn đâu." },
+  { id: "reach-stranger", trigger: "reach", when: { allegiance: "Stranger" }, priority: 3, text: "Ngươi vung tay vào khoảng không. Quên gì rồi à?" },
+  { id: "reach-hostile", trigger: "reach", when: { allegiance: "Hostile" }, priority: 3, text: "Quên rồi thì đứng yên." },
 
   // Story beats
   { id: "steal-ally-2", trigger: "steal", when: { allegiance: "Ally", worldLost: [0, 1], thefts: [2, 2] }, priority: 2, text: "Thêm một đòn nữa. Nhớ chừa chỗ cho chính con." },

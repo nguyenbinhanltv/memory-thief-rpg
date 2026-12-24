@@ -234,6 +234,25 @@ describe("Mentor", () => {
     expect(engaged).toBe(1);
   });
 
+  it("sees the ronin about to break, and reaching for what is gone", () => {
+    const say = (trigger: "frayed" | "reach", ...burned: string[]) => {
+      const { memory, npc, last } = setup();
+      for (const id of burned) memory.purge(id);
+      expect(npc.bark(trigger)).toBe(true);
+      return last().id;
+    };
+    const hostile = ["loi-the", "ten-su-phu"];
+    expect(say("frayed")).toBe("frayed-ally");
+    expect(say("frayed", "ho-soi-trang")).toBe("frayed-ally-dry");
+    expect(say("frayed", "hoang-hon", "den-long")).toBe("frayed-ally-dark");
+    expect(say("frayed", "loi-the")).toBe("frayed-stranger");
+    expect(say("frayed", ...hostile)).toBe("frayed-hostile");
+    expect(say("reach")).toBe("reach-ally");
+    expect(say("reach", "hoang-hon", "den-long")).toBe("reach-ally-dark");
+    expect(say("reach", "loi-the")).toBe("reach-stranger");
+    expect(say("reach", ...hostile)).toBe("reach-hostile");
+  });
+
   it("previews the consequence before the player confirms", () => {
     const { memory, npc } = setup();
     expect(npc.preview({ domain: "Bond", origin: "own" }).join(" ")).toContain("Người lạ");

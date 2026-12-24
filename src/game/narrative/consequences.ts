@@ -1,6 +1,6 @@
 import { BLADES, SKILLS } from "../combat/moves";
 import type { MemoryCard, MemoryEngine } from "../engine/MemoryEngine";
-import type { WorldLayer } from "../types";
+import type { Decay, WorldLayer } from "../types";
 import type { NPCSystem } from "./NPCSystem";
 
 export interface BurnPreview {
@@ -10,7 +10,7 @@ export interface BurnPreview {
   /** What the Mentor will do. */
   mentor: string[];
   /** Cards that decay one step with it. */
-  weakened: string[];
+  weakened: { id: string; name: string; to: Decay }[];
 }
 
 /** Where a card is in the fight, when that changes its price. */
@@ -51,6 +51,6 @@ export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSyst
     card,
     body,
     mentor: npc.preview(card),
-    weakened: memory.weakenedBy(card.id).map((c) => c.name),
+    weakened: memory.weakenedBy(card.id).map(({ id, name, decay }) => ({ id, name, to: decay === "Intact" ? "Faded" : "Fractured" })),
   };
 }

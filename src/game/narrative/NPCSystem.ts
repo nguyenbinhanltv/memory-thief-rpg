@@ -290,6 +290,7 @@ export class NPCSystem {
       (when.origin === undefined || this.lastPurge?.card.origin === when.origin) &&
       (when.echoes === undefined || (this.echoes >= when.echoes[0] && this.echoes <= when.echoes[1])) &&
       (when.thefts === undefined || (this.thefts >= when.thefts[0] && this.thefts <= when.thefts[1])) &&
+      (when.pond === undefined || this.memory.layerStrength("reflection") > 0 === when.pond) &&
       (when.lessons === undefined || (this.lessons >= when.lessons[0] && this.lessons <= when.lessons[1])) &&
       (when.burnedCard === undefined || this.lastPurge?.card.id === when.burnedCard) &&
       (when.worldLost === undefined || (lost >= when.worldLost[0] && lost <= when.worldLost[1])) &&
