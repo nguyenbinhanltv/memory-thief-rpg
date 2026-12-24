@@ -1,4 +1,4 @@
-# Applied by release.sh, which fills in RELEASE.
+# release.sh fills in RELEASE and puts the result on the branch `deploy`. See argocd.yaml.
 namespace: indie-game-libraries
 resources:
   - app.yaml
