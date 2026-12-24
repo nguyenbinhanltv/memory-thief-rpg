@@ -837,7 +837,7 @@ BUILDERS = {
 def main():
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     here = os.path.dirname(os.path.abspath(__file__))
-    out = os.path.normpath(os.path.join(here, "..", "..", "src", "models"))
+    out = os.path.normpath(os.path.join(here, "..", "..", "public", "assets"))
     only = list(BUILDERS)
     for i, arg in enumerate(args):
         if arg == "--out":

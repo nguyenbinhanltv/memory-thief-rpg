@@ -379,7 +379,7 @@ def reset():
 def write_manifest(folder, entries, blender):
     path = os.path.join(folder, "manifest.json")
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        json.dump({"version": 1, "generator": f"Blender {blender}",
+        json.dump({"version": 1, "generator": f"scripts/blender/build_assets.py (Blender {blender})",
                    "assets": entries}, fh, indent=2, ensure_ascii=False)
         fh.write("\n")
     return path

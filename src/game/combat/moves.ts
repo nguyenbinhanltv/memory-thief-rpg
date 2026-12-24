@@ -41,44 +41,44 @@ export interface MoveDef {
 
 export const MOVES: Record<MoveId, MoveDef> = {
   g_chop: {
-    id: "g_chop", name: "Heavy Chop", windup: 0.72, active: 0.12, recovery: 0.85, cooldown: 0.8,
+    id: "g_chop", name: "Chém Vô Danh", windup: 0.72, active: 0.12, recovery: 0.85, cooldown: 0.8,
     range: [0, 2.3], shape: { kind: "arc", radius: 2.5, angle: 115 }, damage: 28, parryable: true, lunge: 0.4, weight: 1,
   },
   g_lunge: {
-    id: "g_lunge", name: "Soul Thrust", windup: 0.85, active: 0.2, recovery: 1.05, cooldown: 4.2,
+    id: "g_lunge", name: "Xuyên Hồn Thích", windup: 0.85, active: 0.2, recovery: 1.05, cooldown: 4.2,
     range: [2.2, 5.2], shape: { kind: "lane", length: 4.6, width: 1.1 }, damage: 40, parryable: true,
     steals: "thich_hon", lunge: 3.1, weight: 2,
   },
   b_sweep: {
-    id: "b_sweep", name: "Wide Sweep", windup: 0.72, active: 0.14, recovery: 0.75, cooldown: 1.4,
+    id: "b_sweep", name: "Quét Danh", windup: 0.72, active: 0.14, recovery: 0.75, cooldown: 1.4,
     range: [0, 3.6], shape: { kind: "arc", radius: 3.9, angle: 170 }, damage: 30, parryable: true, lunge: 0.8, weight: 2,
     chain: "b_back",
   },
   b_back: {
-    id: "b_back", name: "Back Sweep", windup: 0.44, active: 0.14, recovery: 0.95, cooldown: 0,
+    id: "b_back", name: "Hồi Danh", windup: 0.44, active: 0.14, recovery: 0.95, cooldown: 0,
     range: [0, 0], shape: { kind: "arc", radius: 3.9, angle: 170 }, damage: 30, parryable: true, lunge: 0.7, weight: 0,
   },
   b_slam: {
-    id: "b_slam", name: "Falling Names", windup: 1.15, active: 0.14, recovery: 1.3, cooldown: 7.5,
+    id: "b_slam", name: "Vạn Danh Trảm", windup: 1.15, active: 0.14, recovery: 1.3, cooldown: 7.5,
     range: [0, 5.4], shape: { kind: "circle", radius: 3.7, forward: 2.1 }, damage: 65, parryable: true,
     steals: "van_danh", lunge: 1.2, weight: 3,
   },
   b_devour: {
-    id: "b_devour", name: "Devour", windup: 1.0, active: 0.3, recovery: 1.25, cooldown: 8.5,
+    id: "b_devour", name: "Thôn Danh Ảnh", windup: 1.0, active: 0.3, recovery: 1.25, cooldown: 8.5,
     range: [3.4, 14], shape: { kind: "lane", length: 7.4, width: 2.1 }, damage: 55, parryable: true,
     steals: "thon_danh", lunge: 5.8, weight: 3,
   },
   m_staff: {
-    id: "m_staff", name: "Staff Sweep", windup: 0.6, active: 0.12, recovery: 0.6, cooldown: 1.0,
+    id: "m_staff", name: "Trượng Hồi", windup: 0.6, active: 0.12, recovery: 0.6, cooldown: 1.0,
     range: [0, 2.7], shape: { kind: "arc", radius: 2.9, angle: 150 }, damage: 28, parryable: true, lunge: 0.5, weight: 2,
     chain: "m_thrust",
   },
   m_thrust: {
-    id: "m_thrust", name: "Staff Thrust", windup: 0.46, active: 0.14, recovery: 0.95, cooldown: 0,
+    id: "m_thrust", name: "Điểm Danh", windup: 0.46, active: 0.14, recovery: 0.95, cooldown: 0,
     range: [0, 0], shape: { kind: "lane", length: 3.8, width: 1.0 }, damage: 30, parryable: true, lunge: 1.4, weight: 0,
   },
   m_flare: {
-    id: "m_flare", name: "Lantern Flare", windup: 1.05, active: 0.14, recovery: 1.1, cooldown: 6.5,
+    id: "m_flare", name: "Đăng Hỏa", windup: 1.05, active: 0.14, recovery: 1.1, cooldown: 6.5,
     range: [0, 6.5], shape: { kind: "circle", radius: 3.4 }, damage: 48, parryable: true, lunge: 0, weight: 2,
   },
 };
@@ -98,15 +98,15 @@ export interface EnemyDef {
 
 export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   grunt: {
-    kind: "grunt", name: "Nameless One", hp: 135, speed: 2.2, radius: 0.45, height: 1.9, spacing: 3.1,
+    kind: "grunt", name: "Kẻ Vô Danh", hp: 135, speed: 2.2, radius: 0.45, height: 1.9, spacing: 3.1,
     moves: ["g_chop", "g_lunge"], blade: "cleaver",
   },
   boss: {
-    kind: "boss", name: "Name Eater", hp: 1500, speed: 2.3, radius: 0.85, height: 3.1, spacing: 4.2,
+    kind: "boss", name: "Kẻ Nuốt Tên", hp: 1500, speed: 2.3, radius: 0.85, height: 3.1, spacing: 4.2,
     moves: ["b_sweep", "b_slam", "b_devour"], blade: "spirit",
   },
   mentor: {
-    kind: "mentor", name: "Lantern Bearer", hp: 560, speed: 2.5, radius: 0.45, height: 1.9, spacing: 3.4,
+    kind: "mentor", name: "Người Cầm Đèn", hp: 560, speed: 2.5, radius: 0.45, height: 1.9, spacing: 3.4,
     moves: ["m_staff", "m_flare"], blade: null,
   },
 };
@@ -123,9 +123,9 @@ export interface BladeDef {
 }
 
 export const BLADES: Record<BladeId, BladeDef> = {
-  katana: { id: "katana", name: "First Sword", damage: 1, speed: 1, reach: 1 },
-  cleaver: { id: "cleaver", name: "Demon Cleaver", damage: 1.5, speed: 0.78, reach: 1.06 },
-  spirit: { id: "spirit", name: "Spirit Blade", damage: 1.28, speed: 1.02, reach: 1.24 },
+  katana: { id: "katana", name: "Kiếm Nhập Môn", damage: 1, speed: 1, reach: 1 },
+  cleaver: { id: "cleaver", name: "Quỷ Đao", damage: 1.5, speed: 0.78, reach: 1.06 },
+  spirit: { id: "spirit", name: "Linh Kiếm Nuốt Tên", damage: 1.28, speed: 1.02, reach: 1.24 },
 };
 
 export interface SkillDef {
@@ -145,48 +145,48 @@ export interface SkillDef {
 
 export const SKILLS: Record<SkillId, SkillDef> = {
   nhat_thiem: {
-    id: "nhat_thiem", name: "Flash Cut", hint: "Dash and cut through the enemy", cooldown: 5.5, windup: 0.16, active: 0.16, recovery: 0.26,
-    damage: 34, shape: { kind: "lane", length: 6.2, width: 1.7 }, lunge: 5.2, vfx: "the dash and its long ink stroke",
+    id: "nhat_thiem", name: "Nhất Thiểm", hint: "Lướt chém xuyên địch", cooldown: 5.5, windup: 0.16, active: 0.16, recovery: 0.26,
+    damage: 34, shape: { kind: "lane", length: 6.2, width: 1.7 }, lunge: 5.2, vfx: "vệt lướt và nét mực dài",
   },
   nguyet_luan: {
-    id: "nguyet_luan", name: "Crescent Moon", hint: "Throw a crescent of moonlight", cooldown: 4.5, windup: 0.18, active: 0.1, recovery: 0.28,
-    damage: 26, shape: { kind: "lane", length: 11, width: 2.0 }, lunge: 0, vfx: "the flying crescent",
+    id: "nguyet_luan", name: "Nguyệt Luân", hint: "Phóng vầng trăng khuyết", cooldown: 4.5, windup: 0.18, active: 0.1, recovery: 0.28,
+    damage: 26, shape: { kind: "lane", length: 11, width: 2.0 }, lunge: 0, vfx: "vầng trăng khuyết bay",
   },
   ta_duong: {
-    id: "ta_duong", name: "Long Dusk", hint: "Hold on to the dusk: enemies slow down", cooldown: 14, windup: 0.2, active: 0.1, recovery: 0.2,
-    damage: 0, shape: { kind: "circle", radius: 14 }, lunge: 0, vfx: "the dusk that slows your enemies",
+    id: "ta_duong", name: "Tà Dương", hint: "Níu hoàng hôn, địch chậm lại", cooldown: 14, windup: 0.2, active: 0.1, recovery: 0.2,
+    damage: 0, shape: { kind: "circle", radius: 14 }, lunge: 0, vfx: "quầng chiều tà làm chậm địch",
   },
   goi_ten: {
-    id: "goi_ten", name: "Call His Name", hint: "Your master's lantern strikes for you", cooldown: 16, windup: 0.18, active: 0.1, recovery: 0.2,
-    damage: 38, shape: { kind: "circle", radius: 14 }, lunge: 0, vfx: "the fire of your master's lantern",
+    id: "goi_ten", name: "Gọi Tên Người", hint: "Sư phụ thắp đèn giúp ngươi", cooldown: 16, windup: 0.18, active: 0.1, recovery: 0.2,
+    damage: 38, shape: { kind: "circle", radius: 14 }, lunge: 0, vfx: "lửa đèn của Sư phụ",
   },
   thich_hon: {
-    id: "thich_hon", name: "Soul Thrust", hint: "Thrust forward and push back", cooldown: 4.5, windup: 0.14, active: 0.14, recovery: 0.28,
-    damage: 38, shape: { kind: "lane", length: 4.4, width: 1.3 }, lunge: 3.0, vfx: "the red point of ink",
+    id: "thich_hon", name: "Xuyên Hồn Thích", hint: "Đâm thẳng, đẩy lùi", cooldown: 4.5, windup: 0.14, active: 0.14, recovery: 0.28,
+    damage: 38, shape: { kind: "lane", length: 4.4, width: 1.3 }, lunge: 3.0, vfx: "Quỷ Đao và mũi mực đỏ",
   },
   van_danh: {
-    id: "van_danh", name: "Falling Names", hint: "Slam down and shake the ground around you", cooldown: 8, windup: 0.34, active: 0.12, recovery: 0.4,
-    damage: 62, shape: { kind: "circle", radius: 4.4, forward: 1.2 }, lunge: 1.0, vfx: "the shockwave of names",
+    id: "van_danh", name: "Vạn Danh Trảm", hint: "Bổ xuống, chấn động quanh thân", cooldown: 8, windup: 0.34, active: 0.12, recovery: 0.4,
+    damage: 62, shape: { kind: "circle", radius: 4.4, forward: 1.2 }, lunge: 1.0, vfx: "Linh Kiếm và vòng chấn vạn tên",
   },
   thon_danh: {
-    id: "thon_danh", name: "Devour", hint: "Drag enemies in, then tear", cooldown: 9, windup: 0.26, active: 0.2, recovery: 0.34,
-    damage: 54, shape: { kind: "circle", radius: 5.4 }, lunge: 0, vfx: "the whirlpool that eats names",
+    id: "thon_danh", name: "Thôn Danh Ảnh", hint: "Hút địch vào rồi xé", cooldown: 9, windup: 0.26, active: 0.2, recovery: 0.34,
+    damage: 54, shape: { kind: "circle", radius: 5.4 }, lunge: 0, vfx: "Linh Kiếm và xoáy nuốt tên",
   },
 };
 
 /** Memory cards created by Parry-Extract. */
 export const STOLEN_CARDS: Partial<Record<SkillId, CardSeed>> = {
   thich_hon: {
-    id: "manh-thich-hon", name: "Soul Thrust", domain: "Combat", skill: "thich_hon", blade: "cleaver",
-    text: "The memory of a soldier whose name nobody kept.",
+    id: "manh-thich-hon", name: "Xuyên Hồn Thích", domain: "Combat", skill: "thich_hon", blade: "cleaver",
+    text: "Ký ức của một người lính không còn ai nhớ tên.",
   },
   van_danh: {
-    id: "manh-van-danh", name: "Falling Names", domain: "Combat", skill: "van_danh", blade: "spirit",
-    text: "Ten thousand names, falling on one blade.",
+    id: "manh-van-danh", name: "Vạn Danh Trảm", domain: "Combat", skill: "van_danh", blade: "spirit",
+    text: "Mười ngàn cái tên cùng rơi xuống một lưỡi kiếm.",
   },
   thon_danh: {
-    id: "manh-thon-danh", name: "Devour", domain: "Combat", skill: "thon_danh", blade: "spirit",
-    text: "Its hunger. Mine now.",
+    id: "manh-thon-danh", name: "Thôn Danh Ảnh", domain: "Combat", skill: "thon_danh", blade: "spirit",
+    text: "Cơn đói của nó. Giờ là của ta.",
   },
 };
 

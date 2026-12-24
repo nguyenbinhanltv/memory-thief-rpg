@@ -1,26 +1,21 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Game } from "../game/Game";
 import { createDebugApi } from "../game/snapshot";
-import { PlayHud } from "./Hud";
-import { EndingScreen, LoadingScreen, PauseMenu, Problem, RotateScreen, TitleScreen } from "./Screens";
+import type { UiState } from "../game/UiBridge";
+import { DialogueBox } from "./DialogueBox";
+import { EndingScreen, LoadingScreen, PauseMenu, TitleScreen } from "./Screens";
+import { ExtractPrompt, FoeName, ParryCue, StatusPanel, Toast, TopBar } from "./Hud";
+import { MemoryDeck } from "./MemoryDeck";
 import { MemoryLog } from "./MemoryLog";
 import { PerfOverlay } from "./PerfOverlay";
 import { PurgeModal } from "./PurgeModal";
-import { useMedia } from "./useMedia";
 
 export function App() {
   const host = useRef<HTMLDivElement>(null);
   const [game, setGame] = useState<Game | null>(null);
-  const [broken, setBroken] = useState(false);
-  const touch = useMedia("(pointer: coarse)");
 
   useEffect(() => {
-    let created: Game;
-    try {
-      created = new Game(host.current!);
-    } catch {
-      return setBroken(true);
-    }
+    const created = new Game(host.current!);
     const api = createDebugApi(created);
     window.__MEMORY_THIEF__ = api;
     setGame(created);
@@ -32,36 +27,48 @@ export function App() {
   }, []);
 
   return (
-    <main className="app" data-touch={touch || undefined}>
+    <main className="app">
       <div className="viewport" ref={host} />
-      {game && <Overlay game={game} touch={touch} />}
-      {broken && <Problem text="This browser has no WebGL 2, or it is switched off. The game needs it to draw." />}
+      {game && <Overlay game={game} />}
     </main>
   );
 }
 
-function Overlay({ game, touch }: { game: Game; touch: boolean }) {
+function Overlay({ game }: { game: Game }) {
   const state = useSyncExternalStore(game.ui.subscribe, game.ui.get);
-  const { phase } = state;
-  const upright = useMedia("(orientation: portrait) and (max-width: 700px)") && touch;
-  const playing = phase === "playing" || phase === "paused";
-
-  // The fight waits until the phone is turned.
-  useEffect(() => {
-    if (upright && phase === "playing") game.setPaused(true);
-  }, [game, upright, phase]);
-
-  if (upright) return <RotateScreen />;
+  const playing = state.phase === "playing" || state.phase === "paused";
   return (
     <>
-      {(phase === "loading" || phase === "error") && <LoadingScreen state={state} />}
-      {phase === "title" && <TitleScreen game={game} touch={touch} />}
-      {(playing || phase === "purge") && <PlayHud game={game} state={state} touch={touch} hidden={phase === "purge"} />}
-      {phase === "paused" && !state.logOpen && <PauseMenu game={game} touch={touch} />}
-      {phase === "purge" && state.purge && <PurgeModal game={game} purge={state.purge} purges={state.memory.purges} />}
-      {phase === "ended" && state.summary && <EndingScreen game={game} state={state} summary={state.summary} />}
+      {(state.phase === "loading" || state.phase === "error") && <LoadingScreen state={state} />}
+      {state.phase === "title" && <TitleScreen game={game} />}
+      {(playing || state.phase === "purge") && <PlayHud game={game} state={state} hidden={state.phase === "purge"} />}
+      {state.phase === "paused" && !state.logOpen && <PauseMenu game={game} />}
+      {state.phase === "purge" && state.purge && <PurgeModal game={game} purge={state.purge} purges={state.memory.purges} />}
+      {state.phase === "ended" && state.summary && <EndingScreen game={game} state={state} summary={state.summary} />}
       {state.logOpen && <MemoryLog game={game} memory={state.memory} />}
       {state.perfOpen && <PerfOverlay game={game} />}
     </>
+  );
+}
+
+function PlayHud({ game, state, hidden }: { game: Game; state: UiState; hidden: boolean }) {
+  return (
+    <div className="hud" inert={hidden} data-dim={hidden || undefined}>
+      <StatusPanel state={state} />
+      <FoeName foe={state.foe} />
+      <TopBar game={game} />
+      {state.parryCue !== null && !state.extract && <ParryCue key={state.parryCue} />}
+      {state.extract && <ExtractPrompt key={state.extract.key} game={game} extract={state.extract} />}
+      {state.toast && <Toast key={state.toast.key} text={state.toast.text} />}
+      <div className="lower">
+        {state.canTalk && !state.line && (
+          <p className="talk-prompt">
+            <kbd>E</kbd> Nói chuyện với {state.speaker}
+          </p>
+        )}
+        {state.line && <DialogueBox game={game} line={state.line} />}
+        {state.line?.mode !== "talk" && <MemoryDeck game={game} memory={state.memory} blade={state.blade} />}
+      </div>
+    </div>
   );
 }
