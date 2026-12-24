@@ -654,7 +654,6 @@ def cherry(b, leaves, x, y, seed, scale):
     from mathutils import Vector
     rnd = random.Random(seed)
     bark = srgb("#3B2F33")
-    pink = [srgb("#F2C4CC"), srgb("#E59CAD"), srgb("#FBE6E6"), srgb("#D27A92")]
     tips = []
 
     def branch(p, d, length, radius, depth):
@@ -677,18 +676,12 @@ def cherry(b, leaves, x, y, seed, scale):
             branch(cur, (vec * 0.55 + out * 0.75).normalized(), length * rnd.uniform(0.62, 0.80), radius * 0.56, depth - 1)
 
     branch(Vector((x, y, WATER_Z - 0.1)), Vector((0.16, 0.10, 1)).normalized(), 2.1 * scale, 0.22 * scale, 3)
+    # The game draws the flowers itself. Each tiny triangle is only the middle of a cluster of them.
     for tip in tips:
-        for _ in range(9):
-            o = Vector((rnd.gauss(0, .27), rnd.gauss(0, .27), rnd.gauss(0, .16))) * scale
-            c = tip + o
-            n = Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-1, 1))).normalized()
-            u = n.orthogonal().normalized()
-            v = n.cross(u)
-            s = rnd.uniform(0.055, 0.115) * scale
-            col = shade(rnd.choice(pink), rnd.uniform(0.75, 1.1))
-            leaves.add([tuple(c + (u * math.cos(q) + v * math.sin(q)) * s * (1 if k % 2 == 0 else 0.62))
-                        for k, q in enumerate(i * math.pi / 3 for i in range(6))], [(0, 1, 2, 3, 4, 5)],
-                       [col] * 6, "foliage")
+        for _ in range(2):
+            c = tip + Vector((rnd.gauss(0, .24), rnd.gauss(0, .24), rnd.gauss(0, .15))) * scale
+            leaves.add([tuple(c + Vector(o) * 0.01) for o in ((1, 0, 0), (-1, 1, 0), (0, 0, 1))], [(0, 1, 2)],
+                       [(1, 1, 1)] * 3, "foliage")
 
 
 def build_arena():
@@ -789,7 +782,7 @@ def build_arena():
     for i, (x, y) in enumerate(spots):
         a.socket(f"lantern_{i}", (x, y, 1.26 * 1.12), "lanterns")
 
-    b, leaves = Builder(), Builder()
+    b, leaves, blossoms = Builder(), Builder(), Builder()
     for i in range(22):  # rocks and islets in the water
         th, r = rnd.uniform(0, 6.28), rnd.uniform(14.5, 27)
         if abs(math.atan2(math.sin(th), math.cos(th))) < 0.30:
@@ -804,9 +797,10 @@ def build_arena():
                    (r2.uniform(-.035, .035), r2.uniform(-.035, .035)), seed + k)
     for cx, cy, seed, sc in ((-8.6, 12.4, 17, 1.25), (15.4, 10.4, 29, 1.05), (9.8, -13.2, 41, 1.0)):
         b.rock((cx, cy, WATER_Z - 0.15), 1.9, shade(stone_d, 0.85), seed, 0.35, 3, 0.35)
-        cherry(b, leaves, cx, cy, seed, sc)
+        cherry(b, blossoms, cx, cy, seed, sc)
     a.part("shore", (0, 0, 0), a.name, b)
     a.part("foliage", (0, 0, 0), a.name, leaves)
+    a.part("blossoms", (0, 0, 0), a.name, blossoms)
 
     b = Builder()
     n = 96
@@ -820,7 +814,7 @@ def build_arena():
     a.socket("spawn_boss", (0, 6.2, 0), a.name)
     a.socket("spawn_grunt_0", (-2.6, 3.4, 0), a.name)
     a.socket("spawn_grunt_1", (2.8, 4.2, 0), a.name)
-    a.bake_ao(1.5, 20, 0.8, skip=("pond", "foliage"))
+    a.bake_ao(1.5, 20, 0.8, skip=("pond", "foliage", "blossoms"))
     return a
 
 

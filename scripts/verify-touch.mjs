@@ -222,9 +222,79 @@ try {
     await step(30);
     const stolen = await state();
     check("parry and steal by thumb", stolen.deck.some((c) => c.id === "manh-thich-hon"));
+    // The second theft has the longest prompt of all, and on a tablet the master's words stand beside it.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      const foe = () => m.snapshot().enemies.find((e) => e.state !== "empty" && e.state !== "spawn");
+      for (let i = 0; i < 600 && !foe(); i++) m.advance(1);
+      const { x, z } = foe();
+      m.rest();
+      m.place(x, z + 2, Math.PI);
+      m.force("g_lunge");
+      for (let i = 0; i < 90 && (foe().strikeIn ?? 1) > 0.12; i++) m.advance(1);
+      m.parry();
+      for (let i = 0; i < 40 && !m.snapshot().extract; i++) m.advance(1);
+      m.step(2);
+    });
+    await page.waitForTimeout(300);
+    const longest = await page.locator(".cue.extract p").innerText();
+    const overIt = await run(inspect);
+    await page.screenshot({ path: join(out, "1024x768-second-theft.png") });
+    check("on a tablet the long prompt does not lie on what the master says", longest.includes("erase the previous soldier") && overIt.length === 0, `${longest} ${overIt.join(" | ")}`);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(200);
     await tap(1, ".pad.blade");
     await step(2);
     check("the blade button changes the blade", (await state()).player.blade !== stolen.player.blade, `${stolen.player.blade} -> ${(await state()).player.blade}`);
+    // Beside a robbed soldier the same button gives it back.
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.boss();
+      m.step(120);
+      m.rest();
+      m.hurt(5000);
+      for (let i = 0; i < 900 && !m.snapshot().way; i++) m.advance(1);
+      const { x, z } = m.snapshot().enemies.find((e) => e.state === "empty");
+      m.place(x * 0.78, z * 0.78, Math.atan2(x, z));
+      m.step(30);
+    });
+    await page.waitForTimeout(80);
+    const act = await page.locator(".pad.talk").innerText();
+    await page.screenshot({ path: join(out, "844x390-return.png") });
+    await tap(1, ".pad.talk");
+    await step(4);
+    const handedBack = await state();
+    check("one thumb gives a stolen move back", act === "Return" && handedBack.enemies.some((e) => e.state === "home") && !handedBack.deck.some((c) => c.id === "manh-thich-hon"), act);
+    // What calls from under the gate can be answered by thumb, and only there: the line with the key is hidden.
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.step(30);
+      m.begin();
+      for (let i = 0; i < 4000 && m.snapshot().called?.calls !== 2; i++) {
+        const foe = m.snapshot().enemies.find((e) => e.kind === "grunt" && !["dead", "spawn"].includes(e.state));
+        if (foe) m.hurt(5000);
+        m.rest();
+        m.place(0.6, 1.5, Math.PI);
+        m.advance(1);
+      }
+      m.step(60);
+    });
+    await page.waitForTimeout(300);
+    const callFits = await run(inspect);
+    await page.screenshot({ path: join(out, "844x390-call.png") });
+    await tap(1, ".pad.talk");
+    await step(2);
+    const replied = await state();
+    check("the voice can be answered by thumb", replied.stage === "boss" && replied.npc.line === "answered" && callFits.length === 0, `${replied.stage}, ${replied.npc.line} ${callFits.join(" | ")}`);
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.place(0, 0.4, Math.PI);
+      m.begin();
+      m.step(100);
+    });
     // Burning by hand: the button arms, the next card burns, and the hand lets go by itself.
     await step(60);
     await tap(1, ".pad.burn");
@@ -233,10 +303,155 @@ try {
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, "844x390-prices.png") });
     check("the prices fit", (await run(inspect)).length === 0, (await run(inspect)).join(" | "));
+    // Nobody strikes while the thumb looks for the card.
+    await tap(1, ".pad.burn");
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.step(30);
+    });
+    await tap(1, ".pad.burn");
+    await step(2);
     await tap(1, ".deck-group:nth-of-type(2) li:nth-child(1) .card-act");
     await step(90);
     const burned = await state();
     check("the next card burns, and only that one", burned.deck.filter((c) => c.decay === "Voided").length === 1 && !(await page.locator(".prices").isVisible()), JSON.stringify(burned.log.at(-1)));
+    // The button that lights up says what it does, and the line above it what that costs.
+    const offered = async (scene) => {
+      await run(scene);
+      for (let i = 0; i < 300 && !(await run(() => { const e = window.__MEMORY_THIEF__.snapshot().enemies[0]; return e.strikeIn !== null && e.strikeIn < 0.12; })); i++) await run(() => window.__MEMORY_THIEF__.advance(1));
+      await tap(1, ".pad.parry");
+      for (let i = 0; i < 40 && !(await state()).extract; i++) await run(() => window.__MEMORY_THIEF__.advance(1));
+      await step(2);
+      // The prompt comes in larger than it stays.
+      await page.waitForTimeout(260);
+      return { pad: await page.locator(".pad.steal").innerText(), line: (await page.locator(".cue.extract p").isVisible()) ? await page.locator(".cue.extract p").innerText() : "hidden", faults: await run(inspect) };
+    };
+    const theft = await offered(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.step(30);
+      m.give("thich_hon");
+      m.boss();
+      m.step(150);
+      const { x, z } = m.snapshot().enemies[0];
+      m.place(x, z + 2, Math.PI);
+      m.rest();
+      m.force("b_slam");
+    });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(out, "844x390-theft.png") });
+    check("on a phone the price of a theft is named before the tap", theft.pad.includes("Steal") && theft.line.includes("forget “Soul Thrust”") && theft.faults.length === 0, `${theft.pad}: ${theft.line} ${theft.faults.join(" | ")}`);
+
+    // Falling with the burning hand open: after the forgetting the next tap is a plain skill again.
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.step(30);
+      m.place(0, 0.4, Math.PI);
+      m.begin();
+      m.step(100);
+      m.rest();
+    });
+    await tap(1, ".pad.burn");
+    await step(2);
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.lethal();
+      for (let i = 0; i < 200 && m.snapshot().phase !== "purge"; i++) m.advance(1);
+      m.confirmPurge("ten-su-phu");
+      m.step(240);
+    });
+    await page.waitForTimeout(100);
+    await tap(1, ".deck-group:nth-of-type(2) li:nth-child(1) .card-act");
+    await step(100);
+    const after = await state();
+    check("after the forgetting a tap does not burn", after.deck.find((c) => c.id === "nhat-thiem").decay === "Intact", after.deck.find((c) => c.id === "nhat-thiem").decay);
+    // Opening and closing the hand does not light old fires, not even among the three quiet cards it hides.
+    await run(() => window.__MEMORY_THIEF__.forcePurge("World", "den-long"));
+    await step(120);
+    await page.waitForTimeout(1700);
+    await tap(1, ".pad.burn");
+    await step(2);
+    await page.waitForTimeout(100);
+    await tap(1, ".pad.burn");
+    await step(2);
+    await page.waitForTimeout(100);
+    const relit = await run(() => document.getAnimations().filter((a) => a.animationName === "burn" && a.playState === "running").length);
+    check("closing the burning hand lights no old card", relit === 0, `${relit}`);
+
+    // The Name Eater asks for a name, and one thumb can give it.
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.step(30);
+      m.boss();
+      m.step(150);
+      const { x, z } = m.snapshot().enemies[0];
+      m.place(x, z + 2.4, Math.PI);
+      m.rest();
+      m.hurt(m.snapshot().enemies[0].hp - 20);
+      m.step(2);
+      m.skill(0);
+      for (let i = 0; i < 90 && m.snapshot().plea === null; i++) m.advance(1);
+      m.step(4);
+    });
+    const lit = async () => {
+      await page.waitForTimeout(450);
+      return Number(await page.locator(".pad.steal").evaluate((n) => getComputedStyle(n).opacity));
+    };
+    const early = await lit();
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      for (let i = 0; i < 400 && m.snapshot().plea < 2.6; i++) m.advance(1);
+      m.step(1);
+    });
+    const ready = await lit();
+    check("the button that gives is dim as long as he cannot hear", early < 0.5 && ready === 1, `${early} then ${ready}`);
+    await page.waitForTimeout(2300);
+    await page.screenshot({ path: join(out, "844x390-plea.png") });
+    const words = await page.locator('.toast[data-voice="boss"]').innerText();
+    check("the Name Eater speaks the language of the player", words.includes("Give me a name"), words);
+    const measure = () => {
+      const m = window.__MEMORY_THIEF__;
+      const { player, enemies } = m.snapshot();
+      const feet = Math.max(...[player, enemies[0]].map(({ x, z }) => ((1 - m.project(x, 0, z).y) / 2) * innerHeight));
+      const words = document.querySelector('.toast[data-voice="boss"]')?.getBoundingClientRect();
+      const faces = [m.project(player.x, 1.68, player.z), m.project(enemies[0].x, 1.9, enemies[0].z)].map((at) => ((1 - at.y) / 2) * innerHeight);
+      return { feet, top: document.querySelector(".plea ul").getBoundingClientRect().top, words: words ? words.bottom : null, faces: Math.min(...faces) };
+    };
+    const under = [await run(measure)];
+    check("both answers to the Name Eater fit", (await page.locator(".plea button").count()) === 2 && (await run(inspect)).length === 0, (await run(inspect)).join(" | "));
+    // The hand can be opened while he asks: then the cards are back.
+    await tap(1, ".pad.burn");
+    await step(2);
+    await page.waitForTimeout(100);
+    check("while he asks a memory can still be burned", await page.locator(".prices").isVisible() && await page.locator(".deck-group:nth-of-type(2) li:nth-child(4)").isVisible());
+    await tap(1, ".pad.burn");
+    await step(2);
+    // The same question on a tablet, and the prices there.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.waitForTimeout(400);
+    const tablet = await run(inspect);
+    under.push(await run(measure));
+    check("on a phone and on a tablet the answers lie under the two figures", under.every(({ feet, top }) => top > feet), JSON.stringify(under));
+    check("and what he says does not lie on the two faces", under[0].words !== null && under[0].words < under[0].faces, JSON.stringify(under[0]));
+    await page.screenshot({ path: join(out, "1024x768-plea.png") });
+    await tap(1, ".pad.burn");
+    await step(2);
+    await page.waitForTimeout(300);
+    const columns = await page.locator(".prices li").evaluateAll((rows) => rows.map((row) => { const [name, text] = row.children[0].tagName === "KBD" ? [row.children[1], row.children[2]] : row.children; return name.getBoundingClientRect().bottom <= text.getBoundingClientRect().top + 2; }));
+    await page.screenshot({ path: join(out, "1024x768-prices.png") });
+    await tap(1, ".pad.burn");
+    await step(2);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(400);
+    check("on a tablet the answers stand clear of his words, and the prices of their names", tablet.length === 0 && columns.length === 4 && columns.every(Boolean), `${tablet.join(" | ")} ${columns.join()}`);
+    await tap(1, ".plea li:first-child button");
+    await step(70);
+    const handed = await state();
+    check("one thumb gives the name away", handed.enemies[0].state === "pupil" && handed.deck.find((c) => c.id === "ten-su-phu").given, handed.enemies[0].state);
+    await page.waitForTimeout(300);
     await page.getByRole("button", { name: "Memory log" }).tap();
     check("the log opens", await page.locator(".drawer").isVisible());
     await page.waitForTimeout(400);
@@ -253,6 +468,72 @@ try {
     await anchors.first().tap();
     check("the pause menu sets the anchor", (await state()).anchors === 0);
     await page.getByRole("button", { name: "Continue" }).tap();
+
+    // What the master says in a fight never stands in front of it.
+    const inTheWay = [];
+    const samples = { all: 0, covered: 0 };
+    const clear = async (what) => {
+      await page.waitForTimeout(60);
+      const found = await run(() => {
+        const rect = (node) => node.getBoundingClientRect();
+        const box = document.querySelector('.dialogue[data-mode="bark"]');
+        if (!box) return null;
+        const a = rect(box);
+        const hits = (b, room = 0) => a.left < b.right + room && a.right > b.left - room && a.top < b.bottom + room && a.bottom > b.top - room;
+        const faults = [".status", ".stick", ".toast", ".cue", ".foe"].filter((name) => [...document.querySelectorAll(name)].some((node) => rect(node).width > 0 && hits(rect(node))));
+        const { x, y } = window.__MEMORY_THIEF__.snapshot().player.frame;
+        const [px, py] = [((x + 1) / 2) * innerWidth, ((1 - y) / 2) * innerHeight];
+        const ronin = hits({ left: px, right: px, top: py, bottom: py }, 40);
+        return { faults, ronin, off: a.top < 0 || a.left < 0 };
+      });
+      if (!found) return;
+      samples.all += 1;
+      if (found.ronin) samples.covered += 1;
+      if (found.faults.length || found.off) inTheWay.push(`${what}: ${found.faults.join(" ")}${found.off ? " off the screen" : ""}`);
+    };
+    for (const [width, height] of [[667, 375], [844, 390], [932, 430]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(250);
+      await run(() => {
+        const m = window.__MEMORY_THIEF__;
+        m.setCamera("follow");
+        m.restart();
+        m.step(40);
+      });
+      await clear(`${width} start`);
+      await run(() => {
+        const m = window.__MEMORY_THIEF__;
+        m.begin();
+        m.step(60);
+        m.boss();
+        m.step(120);
+        // Close to breaking: the red line is up, and he says something about it.
+        for (let i = 0; i < 900 && !m.snapshot().npc.line?.startsWith("frayed"); i++) {
+          const { x, z } = m.snapshot().enemies.at(-1);
+          m.place(x, z + 1.8, Math.PI);
+          m.advance(1);
+        }
+        m.step(2);
+      });
+      await clear(`${width} frayed`);
+      if (width === 844) await page.screenshot({ path: join(out, "844x390-frayed.png") });
+      for (let i = 0; i < 20; i++) {
+        await run(() => {
+          const m = window.__MEMORY_THIEF__;
+          m.rest();
+          m.attack();
+          m.step(30);
+        });
+        await clear(`${width} fight`);
+      }
+    }
+    await page.setViewportSize({ width: 844, height: 390 });
+    check("on a phone the master's words stand at the edge, clear of the fight", inTheWay.length === 0 && samples.all > 12 && samples.covered / samples.all < 0.05, `${samples.covered} of ${samples.all} in front of the ronin; ${[...new Set(inTheWay)].join(" | ")}`);
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.step(70);
+    });
 
     // Upright.
     await page.setViewportSize({ width: 390, height: 844 });
@@ -278,6 +559,48 @@ try {
   } finally {
     problems.push(...phone.problems.filter((p) => !problems.includes(p)));
     await phone.close();
+  }
+
+  // Vietnamese needs more room, and the narrowest phones have less.
+  {
+    const small = await openGame({ width: 667, height: 375, touch: true, lang: "vi" });
+    await small.page.evaluate(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.start();
+      m.hold();
+      m.restart();
+      m.step(30);
+      m.boss();
+      m.step(150);
+      const { x, z } = m.snapshot().enemies[0];
+      m.place(x, z + 2.4, Math.PI);
+      m.hurt(m.snapshot().enemies[0].hp - 20);
+      m.step(2);
+      m.skill(0);
+      for (let i = 0; i < 90 && m.snapshot().plea === null; i++) m.advance(1);
+      while (m.snapshot().plea < 2.6) m.advance(1);
+      m.step(1);
+    });
+    const tight = [];
+    for (const [width, height] of [[667, 375], [640, 360], [568, 320]]) {
+      await small.page.setViewportSize({ width, height });
+      await small.page.waitForTimeout(250);
+      tight.push(
+        ...(await small.page.evaluate(() => {
+          const answers = [...document.querySelectorAll(".plea button")].map((n) => n.getBoundingClientRect());
+          if (answers.length !== 2) return ["no question"];
+          return [...document.querySelectorAll('.pad, .stick, .dialogue, .toast[data-voice="boss"]')]
+            .filter((n) => {
+              const b = n.getBoundingClientRect();
+              return answers.some((a) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1);
+            })
+            .map((n) => `${innerWidth} ${n.className}`);
+        })),
+      );
+      if (width === 667) await small.page.screenshot({ path: join(out, "667x375-plea-vi.png") });
+    }
+    await small.close();
+    check("in Vietnamese on the narrowest phones no answer lies on a button", tight.length === 0, tight.join(" | "));
   }
 
   // ---------------------------------------------------------------- inside the site
@@ -328,6 +651,88 @@ try {
       await page.screenshot({ path: join(out, `1440x860-${name}.png`) });
       wrong.push(...(await frame.evaluate(inspect)).filter((text) => !text.startsWith("small")).map((text) => `${name}: ${text}`));
     });
+    // The purge dialog beside the courtyard: eight cards, English sentences, three common windows.
+    await frame.evaluate(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.hold();
+      m.restart();
+      m.step(30);
+      m.give("thich_hon");
+      m.lethal();
+      for (let i = 0; i < 200 && m.snapshot().phase !== "purge"; i++) m.advance(1);
+    });
+    await frame.locator("dialog.purge").waitFor();
+    const cards = await frame.locator("dialog.purge input").evaluateAll((nodes) => nodes.map((n) => n.value));
+    const tops = new Set();
+    const falls = [[1160, 640], [1366, 768], [1440, 810]].flatMap((size) => [[1, ...size], [2, ...size]]).sort((a, b) => a[0] - b[0]);
+    let fallen = 1;
+    for (const [fall, width, height] of falls) {
+      if (fall > fallen) {
+        // The second fall: faded sentences, and longer ones.
+        fallen = fall;
+        await frame.evaluate(() => {
+          const m = window.__MEMORY_THIEF__;
+          m.confirmPurge("ho-soi-trang");
+          m.step(200);
+          m.lethal();
+          for (let i = 0; i < 200 && m.snapshot().phase !== "purge"; i++) m.advance(1);
+        });
+        await frame.locator("dialog.purge").waitFor();
+        cards.splice(cards.indexOf("ho-soi-trang"), 1);
+      }
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(150);
+      for (const id of cards) {
+        await frame.locator(`dialog.purge input[value="${id}"]`).check({ force: true });
+        await page.waitForTimeout(40);
+        tops.add(await frame.locator("dialog.purge").evaluate((n, nth) => [nth, innerWidth, Math.round(n.getBoundingClientRect().top), n.scrollHeight - n.clientHeight].join("+"), fall));
+      }
+      await page.screenshot({ path: join(out, `${width}x${height}-purge-${fall}.png`) });
+    }
+    check("in English the dialog does not move and cuts nothing off either", cards.length === 7 && tops.size === 6 && [...tops].every((top) => top.endsWith("+0")), [...tops].join(" "));
+    // The call from under the gate, in windows where there is hardly room for it, over a wound that is still open.
+    await page.setViewportSize({ width: 1440, height: 860 });
+    await frame.evaluate(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.step(30);
+      m.begin();
+      // The last wave may hurt him first.
+      for (let i = 0, met = false, last = false; i < 9000 && m.snapshot().called?.calls !== 1; i++) {
+        const { enemies, player } = m.snapshot();
+        const foes = enemies.some((e) => !["dead", "spawn"].includes(e.state));
+        if (met && enemies.every((e) => e.state === "dead")) last = true;
+        met ||= foes;
+        if (!last) m.rest();
+        if (foes && (!last || player.composure < 45)) m.hurt(5000);
+        m.advance(1);
+      }
+      m.step(4);
+    });
+    const crowded = [];
+    let wounds = 0;
+    for (const [width, height] of [[480, 800], [540, 800], [600, 800], [700, 900], [900, 500], [1000, 700], [1366, 641]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(120);
+      const seen = await frame.evaluate(() => {
+        const box = (node) => node.getBoundingClientRect();
+        const meets = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+        const call = document.querySelector(".toast[data-high]");
+        const near = [...document.querySelectorAll(".objective, .frayed, .status > *, .topbar button")].filter((node) => box(node).width);
+        const cards = [...document.querySelectorAll(".deck .card")].filter((card) => card.querySelector("kbd") && card.querySelector(".domain"));
+        return {
+          wound: document.querySelectorAll(".frayed").length,
+          wrong: [
+            ...(call ? near.filter((node) => meets(box(call), box(node))).map((node) => `the call and ${node.className || node.textContent}`) : ["no call"]),
+            ...cards.filter((card) => meets(box(card.querySelector("kbd")), box(card.querySelector(".domain")))).map((card) => `key and tag of ${card.textContent}`),
+          ],
+        };
+      });
+      wounds += seen.wound;
+      await page.screenshot({ path: join(out, `${width}x${height}-call.png`) });
+      crowded.push(...seen.wrong.map((text) => `${width}x${height}: ${text}`));
+    }
+    check("the call has a place of its own in every window, and so has the number of a key", crowded.length === 0 && wounds === 7, `${wounds} wounds, ${crowded.slice(0, 6).join(" | ")}`);
     check("1440x860: nothing overlaps or is cut", wrong.length === 0, wrong.slice(0, 5).join(" | "));
   } finally {
     problems.push(...site.problems);

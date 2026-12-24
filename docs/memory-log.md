@@ -15,9 +15,140 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] Nhường Tên: at his last letter the boss begs for a name, and you can give him your master's
+- [ ] Hold it up before you burn it (Cầm lên rồi hãy đốt) (graphics, small)
+- [ ] Where he stands, the stone forgets its colour (Chỗ nó đứng, đá mất màu) (glsl, small)
+- [ ] Three taps of the staff: the guard he taught you (Ba cái gõ) (feature, medium)
+- [ ] The soldier who found what you burned (Kẻ nhặt được) (feature, medium)
+- [ ] One story for every time you come back (Kể con nghe một chuyện) (dialogue, small)
 
 ## Rounds
+
+### 24 (2026-12-25): do not answer
+
+The last round of the loop. The user stopped it here.
+
+- **Feature.** "Something under the gate is reading your name. Do not answer", said the master, and then nothing happened
+  for five seconds. Now it calls three times into that silence, a mouth and a few embers over the water, a step nearer
+  every time, and `E` answers. Whoever says nothing is not found at once: it stands open for a moment, looking round.
+  Whoever says yes is eaten from the first hit and not only below half, but the warning before a blow comes early for
+  the whole fight, also when the master no longer helps. And when it falls it gives the name back: Vãn Quy, Latehome.
+  The screen never shows it before, and the last page has it too, unless nobody is left to carry it. Walking on towards the gate ends the wait.
+- **GLSL.** Somebody is sitting on the moon. It was a white hole in the sky. Now there is a banyan on it and the man from
+  the old tale under it, for as long as the pond that mirrors him is remembered. Then only the tree is left.
+- **Dialogue.** Two words about the answer, two about the name, a name for whoever asks for his own, and one about the man on
+  the moon.
+- **Review of round 23.** Two readers, two sceptics, 14 findings, 13 different ones. The worst: the soldier on his way home
+  walked through the ronin, the master and the boss, and nobody could hear the other half of his sentence because the
+  master talked over it. His cleaver stood in the stone, and he could hide the ronin from the lens.
+- **Review of this round.** Two readers, two sceptics, 14 findings, all confirmed, all fixed. The worst: after an answer
+  the master's staff ate memories too once he had turned hostile, the page threw an error and the memory was gone for the
+  rest of the run. The call was written across the name on the gate. A second tap on `E` for the soldier answered the
+  voice, and the next call cut him off. On paper the mouth was white on white; now it turns seal red with the world.
+  Two more readers went over the fixes and found six small things, four of them made by the fixes. All are fixed: after
+  a late gift there is still time to answer, the master is heard to the end, and the call has a place in small windows.
+- **Checks.** 256 unit tests, 196 WebGL checks, 47 on a touch screen and in English. Every fixed rule and the picture of
+  the call were broken again in a copy, and each was noticed, the soldier's voice on his way home as well. Not proven:
+  the petals and far joints of round 23. Of the reference states only intact changed, by its moon.
+
+### 23 (2026-12-25): whoever is robbed puts the sword down
+
+- **Feature.** Stealing a soldier's move changed nothing for him: he fought on with a hole in his chest until he was cut
+  down like the others. Now he has nothing left to fight for. He lowers the cleaver, walks to a stone lantern and stands
+  there looking into the light, through the boss's fight too. When nobody is left to fight, `E` beside him gives his
+  memory back. He says the other half of his sentence, the hole closes with gold and he goes home through the gate. All
+  soldiers share one card, so a second theft writes over the first man's words, and the prompt says so. A move that
+  burns in a fall goes back to him as well, one burned by hand never does. The last page knows of him.
+- **GLSL.** Near is wet, far is water. On paper the gate used to be the blackest thing in the picture. Now whoever stands
+  well behind the ronin is painted with a thinner brush, its foot in the mist, and he and the man who attacks him are
+  the darkest. One petal in seven is seal red, and petals too small to be petals are not drawn.
+- **Dialogue.** Six second halves for the six soldiers, two words from the master, two tails for the last page. The next
+  visit brings other soldiers than the first.
+- **Review of round 22.** Two readers, two sceptics, 10 findings, all confirmed, all fixed. The worst: the ronin outran the
+  lantern, so the run closed before the master had reached the gate and nobody heard his word there. The title of the
+  last page lay on the board over the gate. Master and pupil walked through people who stood in their way.
+- **Checks.** 240 unit tests, 185 WebGL checks, 44 on a touch screen. Eight things broken on purpose in a copy, all
+  noticed. In the coloured reference states only far joints in the paving changed (0.1 to 0.2 % of the pixels).
+
+### 22 (2026-12-24): the lantern goes ahead, and the water remembers
+
+- **Feature.** The last page used to come on a hidden clock, nine seconds after the fight, wherever the ronin stood. Now
+  the run ends where he walks out of it. When the silence is over the master goes ahead to the gate with his lamp, paper
+  lanterns line the way down in pairs, and the story closes when the ronin follows between the two stone lanterns. A
+  talk no longer ends it. Whoever goes nowhere is left alone for 25 seconds. Whoever burned the festival goes down in
+  the dark, and a pupil with a name of his own comes along.
+- **GLSL.** The pond keeps the evening. As long as its own memory lasts, its mirror shows the world as it was before the
+  dusk burned: a white world with one violet evening left in it, upside down. Faded, nearly all of it. Cracked, only
+  pools along the stone. The water and the final grade share one edge. No draw call and no shader program more, and
+  not one pixel changes while nothing has burned.
+- **Dialogue.** Four lines at the gate, for four ways to have got there. Six seconds after the sky has burned the master
+  looks down and finds it in the water, and he has a word for whoever drains that too.
+- **Review of round 21.** Two readers, two sceptics, 13 findings, all confirmed, all fixed. The worst: a fire that took
+  half his name swallowed the one warning that he now eats memories. The boss got up faster than his robe and hung in
+  the air, with his face outside the picture, and at the rim cut-up lanterns stood in front of the lens.
+- **Checks.** 228 unit tests, 178 WebGL checks, 43 on a touch screen. Ten things broken on purpose in a copy, all
+  noticed. One check looked at the wrong moment and was moved. Intact, combat and bond-purged are pixel-identical to
+  round 21.
+
+### 21 (2026-12-24): on his knees, and the fire that wins
+
+- **Feature.** The story says the Name Eater "burned every memory it had to win one fight". The rules said the opposite:
+  with bots, burning by hand made the fight longer. Now a memory of your own, burned by hand in front of him, takes two
+  of the nine letters out of his name, and no reading brings them back. The fight takes 33 s without a fire, 25 with
+  the dusk, 10 with three memories, and 7 with all four, but then the master has forgotten you. The
+  letters stay in the bar as charcoal, two tablets burn in the ring behind his head, and the price tag says so before.
+- **Graphics.** He really kneels. The model has no legs, so the robe itself goes down, folded in the vertex shader. The
+  ring of stolen names hangs in the air for a moment and falls round his knees. The lens goes to the side: both faces,
+  the master watching behind them, the cards out of the picture. Whoever gives him the name sees the names of the others
+  burn away from the stone.
+- **GLSL.** One uniform folds the robe and its shadow, one counts the burned tablets. No new shader program: 33 before
+  and after.
+- **Dialogue.** He knows how it was done ("Yes. This is how I did it, too."), he looks at what has fallen from him, and
+  three endings have new words.
+- **Review of round 20.** Two readers, two sceptics, 12 findings, all confirmed, all fixed. The worst: the cherry trees
+  boiled, because an interpolated seed differs in its last bit from one picture to the next. A key pressed while both
+  answers were still dim could kill him a second later, and a click between the two answers did it at once.
+- **Checks.** 219 unit tests, 168 WebGL checks, 42 on a touch screen. Broken on purpose in a copy: everything above. Two
+  checks of this round passed anyway and measure something else now.
+
+### 20 (2026-12-24): the gate and the trees remember
+
+- **Graphics.** The board over the gate was blank, in a game about names. Now it says THANH VÂN: eight letters, one more
+  than the ronin has memories to lose. One falls with every memory, burned or given away, in an order that leaves
+  words behind: THAN, charcoal or a sigh, after four. AN, peace, after six. Then nothing. It is the closest this game
+  has to a health bar. The last page shows what this run has left of it, and after Vô Ngã the title has none.
+- **GLSL.** The gold leaf comes off in torn patches with a live edge, and scorched lacquer keeps the shape of the
+  letter. A memory that is only considered makes its letter smoulder. The cherry trees are drawn in a shader: five
+  petals, a heart of cinnabar, light from the setting sun. Blender exports only the middle of each cluster. Their
+  flowers fall with the memories too, the outermost first: whoever has forgotten everything stands under bare branches.
+- **Dialogue.** The master can be asked about the board, before the fight and after it: six answers, one for each word
+  it can still say.
+- **Interface.** On a phone the master's words stand at the left edge, over the resting stick, and no longer in front of
+  the fight: 0 of 42 samples over the ronin. It was 67 %.
+- **Review of round 19.** Two readers, two sceptics, 12 different findings, all confirmed, all fixed. The worst: after
+  the gift the master could stand inside his other pupil, on tablets the two answers lay on his words, and `J` from
+  a few metres away did nothing, after which he praised the ronin for waiting.
+- **Backlog.** Two designers and a judge looked at the whole game. Eight ideas, one of them built in this round.
+- **Checks.** 208 unit tests, 159 WebGL checks, 39 on a touch screen and in English. Eleven features were broken on
+  purpose in a copy. Two measurements were too weak and are tighter now.
+
+### 19 (2026-12-24): a name to give
+
+- **Feature.** The blow that would end the boss beside your master does not. He goes down on his knees and asks for a
+  name. `E` hands him the master's: nothing burns, he is whole, and you no longer know whose lantern that is. `J` ends
+  it, and he goes without one. Whoever just stands there sees him remember his own. For 1.4 s a mashed key is no
+  answer. 40 bot runs per answer: he asks in 40 of 40, and every answer ends the story as it should. Never asked when
+  there is no name to give. Sixth ending: *Nhường Tên*, three of them in the last picture.
+- **GLSL.** What had burned on him closes again like a mended bowl: the break stays, filled with gold (`uMend`). The
+  light inside him turns from cold to lamp.
+- **Dialogue.** Fourteen lines, all in both languages: the plea, the master who will not blame you, the greeting for a
+  pupil who comes home, a talk about two pupils, two words for the dead after a refusal and after waiting, and a dream
+  at the start of the next run.
+- **Review of round 18.** Three readers, three sceptics, 14 different findings, all confirmed, all fixed with the
+  sceptics' corrections. The worst: in the English game, which is the default, the boss and his soldiers still spoke
+  Vietnamese. After the forgetting the next tap on a phone burned a memory without a price. At the edge of an imagined
+  paper the ronin blinked between ink and colour. A stolen eighth card broke the purge dialog.
+- **Checks.** 204 unit tests, 153 WebGL checks, 36 on a touch screen and in English. Eleven features were broken on
+  purpose in a copy. Ten were caught; the eleventh check read hidden text and has been repaired.
 
 ### 18 (2026-12-24): what it would cost
 

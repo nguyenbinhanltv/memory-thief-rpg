@@ -1,4 +1,5 @@
 import { Emitter } from "../engine/Emitter";
+import type { PleaAnswer } from "../combat/CombatSystem";
 import type { MemoryCard, MemoryEngine, PurgeEvent } from "../engine/MemoryEngine";
 import type { Allegiance, BondKind } from "../types";
 import { DIALOGUE } from "./dialogue";
@@ -92,6 +93,15 @@ export class NPCSystem {
   /** Somebody has just died with his name on his lips. What the master has to say about anything else can wait. */
   hushed = false;
   private held: Trigger | null = null;
+  private heldPurge: PurgeEvent | null = null;
+  /** What became of the boss's question for a name. */
+  plea: PleaAnswer | null = null;
+  /** The boss is asking for a name. What burned to bring him to his knees can wait for ever. */
+  pleading = false;
+  /** The ronin has said yes to whatever called him from under the gate. */
+  answered = false;
+  /** He has just warned that half of the boss's name is gone. What burned to do it can wait. */
+  private warning = false;
   private talking: DialogueLine | null = null;
   private drawIn: number | null = null;
   private readonly unsubscribe: () => void;
@@ -156,6 +166,7 @@ export class NPCSystem {
 
   /** Simulation time only: a paused game never turns the Mentor. */
   update(dt: number): void {
+    this.warning = false;
     // Nobody changes sides in the middle of a sentence.
     if (this.talking) return;
     const { turning } = this.current;
@@ -176,8 +187,8 @@ export class NPCSystem {
   choose(choiceId: string): void {
     // Asked and not answered, a question can be asked again.
     if (this.talking?.once && choiceId !== "leave") this.said.add(this.talking.id);
-    const next = this.talking?.choices?.find((c) => c.id === choiceId)?.goto;
-    const line = next ? DIALOGUE.find((l) => l.id === next) : undefined;
+    const chosen = this.talking?.choices?.find((c) => c.id === choiceId);
+    const line = chosen?.about ? this.pick(chosen.about) : DIALOGUE.find((l) => l.id === chosen?.goto);
     if (!line) return this.closeTalk();
     this.talking = line;
     this.speak(line, "talk");
@@ -193,12 +204,19 @@ export class NPCSystem {
   bark(trigger: Trigger): boolean {
     if (this.current.defeated && trigger !== "defeated") return false;
     if (this.hushed) {
-      if (trigger === "purge" || trigger === "turnStranger" || trigger === "turnHostile" || trigger === "defeated") this.held = trigger;
+      // A turn weighs more than whatever else burned in the meantime, and so does the fire that caused it.
+      const turns = trigger === "turnStranger" || trigger === "turnHostile" || trigger === "defeated";
+      if (turns || (trigger === "purge" && (this.held === null || this.held === "purge"))) {
+        this.held = trigger;
+        this.heldPurge = this.lastPurge;
+      }
       return false;
     }
+    if ((this.pleading || this.warning) && trigger === "purge") return false;
     const line = this.pick(trigger);
     if (!line) return false;
     this.talking = null;
+    this.warning = trigger === "bossHalf";
     this.speak(line, "bark");
     return true;
   }
@@ -208,6 +226,8 @@ export class NPCSystem {
     this.hushed = false;
     const { held } = this;
     this.held = null;
+    if (held && this.heldPurge) this.lastPurge = this.heldPurge;
+    this.heldPurge = null;
     if (held && this.bark(held)) return true;
     this.bark("bossDown");
     return false;
@@ -240,6 +260,15 @@ export class NPCSystem {
     this.patch({ allegiance: "Ally", hints: false, buff: null, turning: null, engaged: false, known: true });
     this.events.emit("allegiance", { from, to: "Ally" });
     this.bark("known");
+  }
+
+  /** The ronin has given his name to the other pupil. He saw it, and nothing that burns can turn him any more. */
+  receive(): void {
+    const from = this.current.allegiance;
+    this.drawIn = null;
+    this.plea = "given";
+    this.patch({ allegiance: "Ally", hints: false, buff: null, turning: null, engaged: false, known: true });
+    if (from !== "Ally") this.events.emit("allegiance", { from, to: "Ally" });
   }
 
   /** What burning a card would do to the Mentor. Shown before the player confirms. */
@@ -280,6 +309,9 @@ export class NPCSystem {
     this.told = false;
     this.hushed = false;
     this.held = null;
+    this.heldPurge = null;
+    this.plea = null;
+    this.pleading = this.warning = this.answered = false;
     this.drawIn = null;
     this.talking = null;
     this.events.emit("change", this.current);
@@ -380,12 +412,16 @@ export class NPCSystem {
       (when.echoes === undefined || (this.echoes >= when.echoes[0] && this.echoes <= when.echoes[1])) &&
       (when.thefts === undefined || (this.thefts >= when.thefts[0] && this.thefts <= when.thefts[1])) &&
       (when.pond === undefined || this.memory.layerStrength("reflection") > 0 === when.pond) &&
+      (when.duskLost === undefined || (this.memory.layerStrength("twilight") === 0) === when.duskLost) &&
       (when.willing === undefined ||
         (this.lastPurge?.willing === true && this.willing >= when.willing[0] && this.willing <= when.willing[1])) &&
       (when.weighed === undefined || when.weighed === this.weighed) &&
+      (when.plea === undefined || when.plea === this.plea) &&
+      (when.answered === undefined || when.answered === this.answered) &&
       (when.lessons === undefined || (this.lessons >= when.lessons[0] && this.lessons <= when.lessons[1])) &&
       (when.burnedCard === undefined || this.lastPurge?.card.id === when.burnedCard) &&
       (when.worldLost === undefined || (lost >= when.worldLost[0] && lost <= when.worldLost[1])) &&
+      (when.lost === undefined || (this.memory.lost >= when.lost[0] && this.memory.lost <= when.lost[1])) &&
       (when.combatLost === undefined || this.combatLost === when.combatLost) &&
       (when.hollow ?? false) === this.current.hollow &&
       (when.known === undefined || when.known === this.current.known) &&

@@ -9,8 +9,8 @@ import { EN } from "../src/i18n/en";
 const sources = import.meta.glob<string>(["../src/**/*.{ts,tsx}", "!../src/i18n/**"], { query: "?raw", import: "default", eager: true });
 const VIETNAMESE = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i;
 
-/** Names of the languages themselves, and what only the Vietnamese version uses. */
-const ALONE = new Set(["Tiếng Việt", "Kẻ Đánh Cắp Ký Ức"]);
+/** Names of the languages themselves, what only the Vietnamese version uses, a letter on the board over the gate, and a name that is only heard. */
+const ALONE = new Set(["Tiếng Việt", "Kẻ Đánh Cắp Ký Ức", "Â", "Vãn Quy"]);
 
 interface Found {
   file: string;
@@ -85,6 +85,13 @@ describe("English", () => {
   it("puts the parts in, and translates those that are texts themselves", () => {
     expect(translate("en", "Đốt “{0}”", ["Tuyết Hành"])).toBe("Burn “Snowstep”");
     expect(translate("vi", "Đốt “{0}”", ["Tuyết Hành"])).toBe("Đốt “Tuyết Hành”");
+  });
+
+  it("puts one article before whoever dealt the blow", () => {
+    const blow = (who: string) => translate("en", "{0} của {1}", ["Trượng Hồi", who]);
+    expect(blow("Người cầm đèn")).toBe("the lantern bearer's Staff Sweep");
+    expect(blow("Sư phụ Vô Trần")).toBe("Master Evenfall's Staff Sweep");
+    expect(blow("Kẻ Nuốt Tên")).toBe("the Name Eater's Staff Sweep");
   });
 
   it("stays out of the way of the other tests", () => {

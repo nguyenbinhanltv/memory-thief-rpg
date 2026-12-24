@@ -1,10 +1,12 @@
+import { PLEA } from "../game/combat/moves";
 import { t, tr } from "../i18n";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Game } from "../game/Game";
 import type { MemoryState } from "../game/engine/MemoryEngine";
 import type { BurnPreview } from "../game/narrative/consequences";
 import type { UiState, Voice } from "../game/UiBridge";
 import { AllegianceBadge } from "./DialogueBox";
+import { press } from "./press";
 
 export function StatusPanel({ state }: { state: UiState }) {
   const { npc, speaker, objective } = state;
@@ -30,9 +32,11 @@ export function StatusPanel({ state }: { state: UiState }) {
       {state.frayed && (
         <p className="frayed">
           {t("Mực đang khép lại.")}{" "}
-          {state.memory.passive.some((card) => card?.layer === "reflection" && card.decay !== "Voided")
-            ? t("Tránh đòn 6 giây để vết thương tự lành.")
-            : t("Không còn hồ để tự lành.")}
+          <span>
+            {state.memory.passive.some((card) => card?.layer === "reflection" && card.decay !== "Voided")
+              ? t("Tránh đòn 6 giây để vết thương tự lành.")
+              : t("Không còn hồ để tự lành.")}
+          </span>
         </p>
       )}
     </div>
@@ -53,7 +57,7 @@ export function FoeName({ foe }: { foe: UiState["foe"] }) {
               index += 1;
               // Erased from the end, so the name reads shorter and shorter.
               return (
-                <span key={l} data-erased={index >= total - foe.erased || undefined} style={{ "--read": index / Math.max(1, total - foe.erased) } as React.CSSProperties}>
+                <span key={l} data-erased={index >= total - foe.erased || undefined} data-charred={index >= total - (foe.charred ?? 0) || undefined} style={{ "--read": index / Math.max(1, total - foe.erased) } as React.CSSProperties}>
                   {letter}
                 </span>
               );
@@ -98,6 +102,40 @@ export function ParryCue({ lesson }: { lesson: boolean }) {
   );
 }
 
+/** He asks for a name. Both answers are dim at first: a key that was already being mashed is no answer. */
+export function PleaPrompt({ game }: { game: Game }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(
+    () =>
+      game.ui.onHud((frame) => {
+        ref.current?.style.setProperty("--left", frame.extract.toFixed(3));
+        // By his clock and not by ours: it runs slowly here, and not at all behind a menu.
+        ref.current?.toggleAttribute("data-deaf", frame.extract > 1 - PLEA.deaf / PLEA.time);
+      }),
+    [game],
+  );
+  return (
+    <div className="cue extract plea" role="status" ref={ref} data-deaf="" onContextMenu={(event) => event.preventDefault()}>
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <circle cx="32" cy="32" r="28" className="track" />
+        <circle cx="32" cy="32" r="28" className="time" pathLength="1" />
+      </svg>
+      <ul>
+        <li>
+          <button type="button" tabIndex={-1} {...press(() => game.command("extract"))}>
+            <kbd>E</kbd> {t("Trao “Tên Sư Phụ” cho nó")}
+          </button>
+        </li>
+        <li>
+          <button type="button" tabIndex={-1} {...press(() => game.command("attack"))}>
+            <kbd>J</kbd> {t("Không. Kết thúc cho nó")}
+          </button>
+        </li>
+      </ul>
+    </div>
+  );
+}
+
 export function ExtractPrompt({ game, extract }: { game: Game; extract: NonNullable<UiState["extract"]> }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => game.ui.onHud((frame) => ref.current?.style.setProperty("--left", frame.extract.toFixed(3))), [game]);
@@ -136,9 +174,11 @@ export function BurnPrices({ options, memory }: { options: BurnPreview[]; memory
 }
 
 /** `below` leaves the first line to somebody who is speaking. */
-export function Toast({ text, voice, below }: { text: string; voice?: Voice; below?: boolean }) {
+export function Toast({ text, voice, below, high }: { text: string; voice?: Voice; below?: boolean; high?: boolean }) {
+  // Where a line begins it stays: the bar goes while his last words are still being read.
+  const [top] = useState(high);
   return (
-    <p className="toast" role="status" data-voice={voice} data-below={below || undefined}>
+    <p className="toast" role="status" data-voice={voice} data-below={below || undefined} data-high={top || undefined}>
       {voice && <span className="sr-only">{t(voice === "boss" ? "Kẻ Nuốt Tên" : "Kẻ Vô Danh")}: </span>}
       {t(text)}
     </p>

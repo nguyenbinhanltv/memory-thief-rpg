@@ -1,5 +1,7 @@
+import { around } from "../engine/around";
+import type { Body } from "../engine/around";
 import type { SkillId, Vec2 } from "../types";
-import { angleDelta, BOSS_PHASE_TWO, ENEMIES, MOVES, RECITE } from "./moves";
+import { ASH, angleDelta, BOSS_PHASE_TWO, ENEMIES, MOVES, RECITE, STANDS_UP, WANDERS } from "./moves";
 import type { EnemyDef, EnemyKind, MoveDef, MoveId } from "./moves";
 
 export type EnemyState =
@@ -14,7 +16,14 @@ export type EnemyState =
   | "fading"
   | "recite"
   | "dead"
-  | "left";
+  | "left"
+  /** The boss on his knees, and after somebody gave him a name. */
+  | "begging"
+  | "pupil"
+  /** A soldier whose move was stolen. He no longer knows why he is standing here. */
+  | "empty"
+  /** He has it back, and there is somewhere he has to be. */
+  | "home";
 
 export interface AIContext {
   target: Vec2;
@@ -23,6 +32,8 @@ export interface AIContext {
   mayAttack: boolean;
   /** 1 = normal speed. The Tà Dương skill lowers it. */
   pace: number;
+  /** Whom somebody with no more part in this has to walk round. */
+  crowd?: readonly Body[];
 }
 
 export interface AIEvents {
@@ -46,6 +57,9 @@ const POISE_TIME = 1.2;
  * Telegraphed melee AI without any rendering: approach, wind up, strike, recover. A parry drops it
  * into `stagger` for the extract window; extracting removes the parried move for good.
  */
+/** Nobody to fight, for whatever reason. */
+const GONE = new Set<EnemyState>(["dead", "left", "pupil", "empty", "home"]);
+
 export class EnemyAI {
   readonly def: EnemyDef;
   readonly pos: Vec2;
@@ -76,6 +90,8 @@ export class EnemyAI {
   private poise = 0;
   /** Nothing in reach is ready, but something shorter is: walk in instead of circling. */
   private closing = false;
+  /** How many memories have been burned against him. What they took out of his name stays out. */
+  ash = 0;
   /** How often he has read his name in this fight. */
   readings = 0;
   /** Damage since the last reading, and what this one may still give back. */
@@ -86,6 +102,10 @@ export class EnemyAI {
   /** Seconds he still tastes what he has eaten. He says what it was, and only then goes off to read. */
   private chew = 0;
   private broken = false;
+  /** He was called by nobody: when he is there he stands open for a moment, looking round. */
+  unsure = false;
+  /** Where somebody goes who has no more part in this. */
+  private post: Vec2 | null = null;
   private knockX = 0;
   private knockZ = 0;
 
@@ -98,7 +118,12 @@ export class EnemyAI {
   }
 
   get alive(): boolean {
-    return this.state !== "dead" && this.state !== "left";
+    return !GONE.has(this.state);
+  }
+
+  /** All the strength he can still have. */
+  private get most(): number {
+    return this.def.hp - ASH.damage * this.ash;
   }
 
   /** Half his name was gone at some point. Reading gives strength back, but not that. */
@@ -147,11 +172,12 @@ export class EnemyAI {
     this.speedNow = 0;
     if (!this.alive) {
       this.time += dt;
+      if (this.post && (this.state === "empty" || this.state === "home")) this.wander(this.post, dt, ctx.crowd ?? []);
       return;
     }
     this.pace = ctx.pace;
     this.chew = Math.max(0, this.chew - dt);
-    const step = dt * (this.state === "stagger" ? 1 : ctx.pace);
+    const step = dt * (this.state === "stagger" || this.state === "begging" ? 1 : ctx.pace);
     this.time += step;
     this.poise = Math.max(0, this.poise - step);
     for (const [id, left] of this.cooldowns) this.cooldowns.set(id, left - step);
@@ -170,6 +196,9 @@ export class EnemyAI {
       case "spawn":
         this.yaw = facing;
         if (this.time >= SPAWN_TIME) this.enter("approach");
+        else break;
+        // Nobody has told him where to look.
+        if (this.unsure) this.falter();
         break;
       case "approach":
         this.turn(facing, step, 5);
@@ -196,7 +225,7 @@ export class EnemyAI {
         break;
       case "recite": {
         this.turn(facing, step, 5);
-        const back = Math.min(this.mend, (RECITE.heal / RECITE.time) * step);
+        const back = Math.max(0, Math.min(this.mend, (RECITE.heal / RECITE.time) * step, this.most - this.hp));
         this.mend -= back;
         this.hp += back;
         if (this.time < RECITE.time) break;
@@ -227,6 +256,9 @@ export class EnemyAI {
         break;
       case "stagger":
         if (this.time >= EXTRACT_WINDOW) this.rest(ctx.random);
+        break;
+      case "begging":
+        this.turn(facing, step, 3);
         break;
       case "hurt":
         if (this.time >= this.hurtFor) this.rest(ctx.random);
@@ -272,7 +304,8 @@ export class EnemyAI {
     }
     if (this.state === "recite") this.cutOff();
     else if (this.def.kind === "boss") {
-      this.worn += damage;
+      // He reads to get back what the sword took. For a fire there is nothing to read.
+      if (!inner) this.worn += damage;
       if ((this.worn >= RECITE.after || this.fed) && this.readings < RECITE.most && this.chew <= 0 && (this.state === "approach" || this.state === "recover")) this.fade();
     }
     // Light enemies flinch out of anything but a committed strike, until they have had enough.
@@ -286,9 +319,65 @@ export class EnemyAI {
 
   /** Something stops him dead: open to blows, but nobody parried, so there is nothing to take. */
   falter(): void {
-    if (!this.alive || this.state === "spawn" || this.state === "stagger" || this.state === "fading") return;
+    if (!this.alive || this.state === "spawn" || this.state === "stagger" || this.state === "fading" || this.state === "begging") return;
     this.move = null;
     this.enter("stagger");
+  }
+
+  /** At his last letter he would rather have one name than live. */
+  beg(): void {
+    this.hp = 1;
+    this.move = null;
+    this.knockX = this.knockZ = 0;
+    this.enter("begging");
+  }
+
+  /** Somebody gave him one. He is nobody's enemy any more. */
+  receive(): void {
+    this.enter("pupil");
+  }
+
+  /** Robbed. The blade goes down, and he walks to the nearest light. */
+  empty(post: Vec2): void {
+    this.move = null;
+    this.knockX = this.knockZ = 0;
+    this.post = post;
+    this.enter("empty");
+  }
+
+  /** What was taken from him is his again. */
+  goHome(way: Vec2): void {
+    this.post = way;
+    this.enter("home");
+  }
+
+  private wander(goal: Vec2, dt: number, crowd: readonly Body[]): void {
+    // He needs a moment to notice that nothing holds him, or that something is there again.
+    if (this.time < WANDERS.waits) return;
+    const home = this.state === "home";
+    // Somebody who will not let him through does not keep him for ever.
+    const clear = home && this.time > WANDERS.patience ? goal : around(this.pos, goal, crowd);
+    this.walkTo(clear, home ? WANDERS.home : WANDERS.speed, dt, Math.atan2(goal.x, goal.z));
+    if (home && this.pos.z < WANDERS.gone) this.enter("left");
+  }
+
+  private walkTo(goal: Vec2, speed: number, dt: number, rest: number): void {
+    const dx = goal.x - this.pos.x;
+    const dz = goal.z - this.pos.z;
+    const distance = Math.hypot(dx, dz);
+    const walks = distance > 0.15;
+    this.speedNow = walks ? Math.min(speed, distance * 2) : 0;
+    if (walks) {
+      this.pos.x += (dx / distance) * this.speedNow * dt;
+      this.pos.z += (dz / distance) * this.speedNow * dt;
+    }
+    this.turn(walks ? Math.atan2(dx, dz) : rest, dt, 3);
+  }
+
+  /** He is nobody's enemy, and there is a lamp to go after. He gets up first. */
+  follow(goal: Vec2, eyes: Vec2, dt: number): void {
+    if (this.state !== "pupil" || this.time < STANDS_UP + 0.6) return;
+    this.walkTo(goal, 1.5, dt, Math.atan2(eyes.x - this.pos.x, eyes.z - this.pos.z));
   }
 
   /** Walk out of the fight without dying. */
@@ -299,7 +388,7 @@ export class EnemyAI {
 
   /** Mercy after a purge: drop the attack and step back. */
   interrupt(fromYaw: number, knock: number): void {
-    if (!this.alive || this.state === "spawn" || this.state === "fading") return;
+    if (!this.alive || this.state === "spawn" || this.state === "fading" || this.state === "begging") return;
     if (this.state === "recite") return this.cutOff();
     // An open extract window survives being thrown around.
     if (this.state === "stagger") return this.push(fromYaw, knock);

@@ -5,7 +5,7 @@ import type { Allegiance } from "../types";
 import { carriedWords } from "./lastWords";
 import { t, tr } from "../../i18n";
 
-export type EndingId = "remembered" | "known" | "no-self" | "thief" | "fragment";
+export type EndingId = "given" | "remembered" | "known" | "no-self" | "thief" | "fragment";
 
 export interface Ending {
   id: EndingId;
@@ -39,6 +39,12 @@ export const ENDINGS: Record<EndingId, Ending> = {
     subtitle: "Memory Thief",
     text: "Ngươi nhớ người. Người không còn nhớ ngươi. Suốt đường xuống núi, ngươi kể lại từng chuyện cho chính người đã dạy ngươi, và lần nào người cũng cười như mới nghe lần đầu.",
   },
+  given: {
+    id: "given",
+    title: "Nhường Tên",
+    subtitle: "The Name Given Away",
+    text: "Tuyết Hành gọi được tên người. Ngươi thì không. Ba người cùng xuống núi, và suốt đường ngươi cứ hỏi nhỏ hắn: ông lão cầm đèn kia tên là gì?",
+  },
   fragment: {
     id: "fragment",
     title: "Kẻ Mảnh Vỡ",
@@ -50,10 +56,11 @@ export const ENDINGS: Record<EndingId, Ending> = {
 /**
  * Both Bond memories kept: Remembered Self. Every World and Bond memory burned: No-Self.
  * A Bond taken back out of the Mentor's own head: Memory Thief. Its mirror, when he knew the ronin and
- * the sword was lowered (`known`): Someone Remembers. Anything between is a partial
+ * the sword was lowered (`known`): Someone Remembers. The name handed to the other pupil: The Name Given Away. Anything between is a partial
  * ending, because the rules allow burning only some of them.
  */
 export function decideEnding(memory: MemoryEngine, known = false): EndingId {
+  if (known && memory.gave) return "given";
   if (memory.cards().some((c) => c.domain === "Bond" && c.origin === "stolen" && c.decay !== "Voided")) return "thief";
   if (known) return "known";
   if (memory.bondStrength("name") > 0 && memory.bondStrength("oath") > 0) return "remembered";
@@ -68,27 +75,46 @@ interface Outcome {
   mentorDefeated: boolean;
   /** He recognised the ronin before he fell. */
   mentorKnew: boolean;
+  /** How many of his own memories he burned by hand to bring the boss down. */
+  fires?: number;
+  /** A robbed soldier found his way home, or one still stands at a lantern, or more than one. */
+  soldiers?: "home" | "lost" | "several";
   /** The master told him again what he had burned. */
   told?: boolean;
 }
 
 const TOLD = " Dọc đường người kể lại cho ngươi nghe chuyện ấy. Ngươi nghe như chuyện của ai khác, mà vẫn thấy ấm.";
 
+const SOLDIERS = {
+  home: "Đâu đó dưới núi, một người lính đã nhớ ra đường về.",
+  lost: "Trên sân còn một người lính đứng bên cây đèn đá. Hắn không biết mình đang đợi ai.",
+  several: "Trên sân còn mấy người lính, mỗi người đứng bên một cây đèn đá. Không ai biết mình đang đợi ai.",
+};
+
 /** The ending's own words, and the dead man's, if the ronin still carries one of them down the mountain. */
 export function endingText(memory: MemoryEngine, outcome: Outcome): string {
   const text = ownWords(memory, outcome);
   const carried = memory.cards().find((card) => card.voice !== undefined && card.decay !== "Voided");
   const room = outcome.survived && !outcome.told && !outcome.mentorDefeated && (outcome.ending === "remembered" || outcome.ending === "known" || outcome.ending === "fragment");
-  return carried && room ? tr`${text} ${carriedWords(carried.voice!)}` : text;
+  if (!room) return text;
+  if (carried) return tr`${text} ${carriedWords(carried.voice!)}`;
+  return outcome.soldiers ? tr`${text} ${SOLDIERS[outcome.soldiers]}` : text;
 }
 
 /** Told about this run and not about runs like it. First match wins. */
-function ownWords(memory: MemoryEngine, { ending, survived, mentorDefeated, mentorKnew, told }: Outcome): string {
+function ownWords(memory: MemoryEngine, { ending, survived, mentorDefeated, mentorKnew, told, fires = 0 }: Outcome): string {
   const burned = memory.state.log.filter((entry) => entry.kind === "purged");
   const kept = memory.cards().find((card) => card.pinned);
   if (!survived && kept) return tr`Ngươi giữ “${kept.name}” đến cùng. Nó ở lại. Ngươi thì không.`;
   if (!survived && ending === "no-self") {
     return "Không còn gì để đốt. Sáng mai dưới cổng núi có thêm một Kẻ Vô Danh, tay cầm thanh kiếm không nhớ là của ai.";
+  }
+  // Only while somebody is still standing there, and only when the name is gone.
+  if (fires >= 3 && survived && ending === "fragment" && memory.bondStrength("name") === 0) {
+    return "Ngươi thắng nhanh lắm. Ngươi qua cổng, cố nhớ mình đã thắng vì ai.";
+  }
+  if (ending === "given" && memory.cards().some((card) => card.given && !card.whole)) {
+    return "Tuyết Hành chỉ nhớ được nửa cái tên. Ngươi thì không nhớ gì. Ba người cùng xuống núi, và hai người cứ hỏi nhỏ nhau: nửa kia là gì?";
   }
   if (ending === "known" && memory.bondStrength("name") > 0) {
     return "Ngươi quên mình đã thề gì. Người thì nhớ, cả giọng run hôm ấy. Người bảo thế là đủ cho hai người.";
@@ -102,7 +128,10 @@ function ownWords(memory: MemoryEngine, { ending, survived, mentorDefeated, ment
     if (memory.bondStrength("name") > 0) {
       return "Ngươi vẫn nhớ tên người. Ngươi chỉ quên lời thề không được chém người. Trên sân còn một chiếc đèn, chưa tắt.";
     }
-    return "Một ông lão nằm cạnh chiếc đèn. Ngươi khép mắt cho ông, rồi đứng mãi, không biết vì sao chưa đi.";
+    return "Một ông lão nằm cạnh chiếc đèn. Ngươi khép mắt cho ông rồi xuống núi, cứ ngoái lại mãi mà không biết vì sao.";
+  }
+  if (ending === "remembered" && fires >= 3 && survived) {
+    return "Ngươi thắng nhanh lắm. Người gọi, ngươi vẫn thưa. Nhưng người hỏi con đánh thế nào, và ngươi không kể lại được.";
   }
   if (ending === "remembered" && memory.allVoided("World")) {
     return "Trời trắng, nước trắng. Ngươi không còn biết đây là đâu. Nhưng có người nắm tay áo ngươi, và ngươi biết tên người ấy.";
@@ -126,6 +155,8 @@ export interface RunSummary extends Outcome {
   text: string;
   time: number;
   mentor: Allegiance;
+  /** It called him by his name, he answered, and it has given the name back. */
+  named?: boolean;
 }
 
 export function exportRun(memory: MemoryEngine, run: RunSummary | null): string {
@@ -136,6 +167,7 @@ export function exportRun(memory: MemoryEngine, run: RunSummary | null): string 
     "",
     tr`> ${run.text}`,
     "",
+    ...(run.named ? ["**Tên:** Vãn Quy", ""] : []),
     tr`**Thời gian:** ${formatTime(run.time)} · **Số lần đốt:** ${memory.state.purges} · **Sư phụ:** ${ALLEGIANCE_LABEL[run.mentor]}${run.mentorDefeated ? ", đã ngã xuống" : ""}`,
   ]);
 }

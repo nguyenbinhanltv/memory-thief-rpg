@@ -1,7 +1,4 @@
-/**
- * The nameless soldiers were somebody. Each still holds on to one thing, unless it was taken from him:
- * whoever was robbed has nothing left to say.
- */
+/** The nameless soldiers were somebody. Each still holds on to one thing. */
 const WORDS = [
   "Nhà ta có cây hồng. Còn tên ta thì...",
   "Hình như có người đang đợi cơm.",
@@ -25,6 +22,20 @@ export function carriedWords(n: number): string {
   return CARRIED[n % CARRIED.length]!;
 }
 
-export function lastWords(n: number, robbed: boolean): string {
-  return robbed ? "..." : WORDS[n % WORDS.length]!;
+/** The other half of each sentence. Only somebody who got his memory back can finish it. */
+const WHOLE = [
+  "Cây hồng... trước sân, bên giếng. Ta về đây.",
+  "Cơm nguội mất rồi. Ta phải về thôi.",
+  "À, thì ra nhớ là thế này. Cảm ơn ngươi.",
+  "Thạch. Anh ta tên Thạch.",
+  "Mẹ ta. Sáng nào mẹ cũng phải gọi hai lần.",
+  "Vẫn còn đây. Tên ta vẫn còn đây.",
+];
+
+export function lastWords(n: number): string {
+  return WORDS[n % WORDS.length]!;
+}
+
+export function wholeWords(n: number): string {
+  return WHOLE[n % WHOLE.length]!;
 }

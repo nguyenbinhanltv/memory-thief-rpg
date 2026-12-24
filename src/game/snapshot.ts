@@ -61,7 +61,8 @@ export function createDebugApi(game: Game) {
           available: e.availableMoves(),
         })),
         extract: combat?.extractState ? { left: combat.extractState.left, kind: combat.extractState.enemy.def.kind } : null,
-        deck: memory.cards().map(({ id, domain, decay, pinned, origin }) => ({ id, domain, decay, pinned, origin })),
+        plea: combat?.plea?.time ?? null,
+        deck: memory.cards().map(({ id, domain, decay, pinned, origin, given = false }) => ({ id, domain, decay, pinned, origin, given })),
         swallowed: [...(combat?.swallowed ?? [])],
         anchors: memory.state.anchors,
         purges: memory.state.purges,
@@ -72,6 +73,15 @@ export function createDebugApi(game: Game) {
         sound: game.soundState,
         speaking: game.someoneTalks,
         last: game.lastPage,
+        pupil: game.pupil,
+        boss: game.bossShape,
+        called: game.called,
+        way: encounter?.way ? { lined: game.arena.lined } : null,
+        master: game.besides,
+        plaque: game.arena?.plaque.reads ?? "",
+        smoulder: game.arena?.plaque.smoulder ?? 0,
+        bare: game.arena?.blossoms.bareness ?? 0,
+        considered: game.considered,
         lifted: rig.camera.view?.enabled ?? false,
         face: game.face,
         timeScale: loop.timeScale,
@@ -98,6 +108,16 @@ export function createDebugApi(game: Game) {
     hold(on = true) {
       game.loop.manual = on;
     },
+    /** Where a point of the world falls in the picture, -1..1. */
+    project: (x: number, y: number, z: number) => {
+      const at = game.rig.look3d(x, y, z);
+      return { x: at.x, y: at.y };
+    },
+    /** How the nth enemy looks: gold in his seams, his blade's lowest and highest point, how much of him is brushed away. */
+    looks: (n: number) => {
+      const enemy = game.combat.enemies[n];
+      return enemy ? game.look(enemy) : null;
+    },
     step: (ticks = 1) => game.loop.step(ticks),
     /** Like `step`, without drawing: for long scripted runs. */
     advance(ticks = 1) {
@@ -118,6 +138,12 @@ export function createDebugApi(game: Game) {
     scrub: (value: number | null) => game.vfx.scrub(value),
     get scrubbed() {
       return erosionShared.uScrub.value < 0 ? null : erosionShared.uScrub.value;
+    },
+    /** Pin how many names in the boss's ring have burned (0-11); null gives it back to the game. */
+    scorch: (names: number | null) => game.scorch(names),
+    /** Pin how many metres in front of the lens are kept free of scenery; null gives it back to the game. */
+    clear(metres: number | null) {
+      game.stageClear = metres;
     },
     /** Lay down one of each stroke in front of the ronin, to look at the erosion. */
     specimen() {

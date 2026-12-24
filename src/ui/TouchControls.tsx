@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import type { Game } from "../game/Game";
+import { PLEA } from "../game/combat/moves";
 import { t } from "../i18n";
 import type { UiState } from "../game/UiBridge";
 import { press } from "./press";
@@ -56,7 +57,14 @@ export function TouchControls({ game, state }: { game: Game; state: UiState }) {
       }),
     [game],
   );
-  useEffect(() => game.ui.onHud((frame) => pads.current?.style.setProperty("--left", frame.extract.toFixed(3))), [game]);
+  useEffect(
+    () =>
+      game.ui.onHud((frame) => {
+        pads.current?.style.setProperty("--left", frame.extract.toFixed(3));
+        pads.current?.toggleAttribute("data-deaf", game.ui.get().plea !== null && frame.extract > 1 - PLEA.deaf / PLEA.time);
+      }),
+    [game],
+  );
 
   return (
     <>
@@ -67,13 +75,19 @@ export function TouchControls({ game, state }: { game: Game; state: UiState }) {
       <div className="pads" ref={pads}>
         {state.blade.count > 1 && <Pad name="blade" label="Kiếm" run={() => game.command("blade")} />}
         <Pad name="burn" label="Tự đốt" run={() => game.holdBurn(!arming)} pressed={arming} />
-        {state.extract?.available ? (
-          <Pad name="steal" label="Đoạt đòn" run={() => game.command("extract")} lit>
+        {state.plea ? (
+          <Pad name="steal" label="Trao tên" run={() => game.command("extract")} lit />
+        ) : state.extract?.available ? (
+          <Pad name="steal" label={state.extract.act} run={() => game.command("extract")} lit>
             <svg className="ring" viewBox="0 0 64 64" aria-hidden="true">
               <circle cx="32" cy="32" r="28" className="track" />
               <circle cx="32" cy="32" r="28" className="time" pathLength="1" />
             </svg>
           </Pad>
+        ) : state.calling ? (
+          <Pad name="talk" label="Thưa" run={() => game.command("extract")} lit />
+        ) : state.canReturn ? (
+          <Pad name="talk" label="Trả" run={() => game.command("extract")} lit />
         ) : (
           state.canTalk && <Pad name="talk" label="Nói" run={() => game.command("extract")} lit />
         )}

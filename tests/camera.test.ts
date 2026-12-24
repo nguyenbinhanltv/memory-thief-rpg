@@ -123,3 +123,82 @@ describe("Cuts", () => {
     }
   });
 });
+
+describe("Beside the man on his knees", () => {
+  it("shows both faces, takes one side and keeps it, and leaves the keys as they were", () => {
+    const random = createRandom(9);
+    const spot = (r: number) => {
+      const a = random() * Math.PI * 2;
+      const d = Math.sqrt(random()) * r;
+      return { x: Math.sin(a) * d, z: Math.cos(a) * d };
+    };
+    let behind = 0;
+    for (let i = 0; i < 200; i++) {
+      const player = spot(7);
+      const focus = spot(7);
+      if (Math.hypot(player.x - focus.x, player.z - focus.z) < 1.4) continue;
+      const mentor = spot(8.2);
+      const rig = new CameraRig();
+      rig.resize(i % 2 ? 16 / 9 : 1.2);
+      for (let t = 0; t < 120; t++) rig.update(1 / 60, 1 / 60, subject({ player, focus, mentor, focusHeight: 2.9 }));
+      const { yaw } = rig;
+      rig.mode = "plea";
+      rig.update(1 / 60, 1 / 60, subject({ player, focus, mentor, focusHeight: 2.9 }));
+      const see = (p: { x: number; z: number }, y: number) => rig.look3d(p.x, y, p.z);
+      const [he, him] = [see(player, 1.7), see(focus, 1.7)];
+      // The first picture is already the whole one: it is a cut.
+      for (const at of [he, him]) {
+        expect(Math.abs(at.x), `layout ${i}`).toBeLessThan(0.95);
+        expect(Math.abs(at.y), `layout ${i}`).toBeLessThan(0.9);
+      }
+      expect(Math.abs(he.x - him.x), `layout ${i}`).toBeGreaterThan(0.2);
+      expect(rig.yaw).toBe(yaw);
+      const master = see(mentor, 1);
+      if (master.z < 1 && Math.abs(master.x) < 1) behind += 1;
+      // He walks past behind them. The lens does not jump to the other side.
+      const at = rig.camera.position.clone();
+      for (let t = 0; t < 60; t++) rig.update(1 / 60, 1 / 60, subject({ player, focus, mentor: spot(8), focusHeight: 2.9 }));
+      expect(rig.camera.position.distanceTo(at), `layout ${i}`).toBeLessThan(0.05);
+    }
+    expect(behind).toBeGreaterThan(80);
+  });
+
+  it("gives him room when he stands up, does not turn with the keys, and leaves nothing for the next run", () => {
+    const rig = new CameraRig();
+    rig.resize(16 / 9);
+    const scene = subject({ player: { x: 0, z: -2 }, focus: { x: 0.4, z: 1.2 }, focusHeight: 3.1 });
+    for (let t = 0; t < 60; t++) rig.update(1 / 60, 1 / 60, scene);
+    rig.mode = "plea";
+    for (let t = 0; t < 60; t++) rig.update(1 / 60, 1 / 60, scene);
+    expect(rig.clear).toBeGreaterThan(3);
+    const { heading } = rig;
+    rig.turn(1);
+    expect(rig.heading).toBe(heading);
+    for (let t = 0; t < 120; t++) {
+      rig.update(1 / 60, 1 / 60, { ...scene, rises: true });
+      // Never as far as the two of them, not even on the way back.
+      expect(rig.clear, `frame ${t}`).toBeLessThan(Math.hypot(rig.camera.position.x - 0.2, rig.camera.position.z + 0.4) - 0.9);
+    }
+    // From the hem to the antlers.
+    for (const y of [0, 3.3]) expect(Math.abs(rig.look3d(0.4, y, 1.2).y)).toBeLessThan(0.95);
+    // Restarted from the menu, in the middle of it.
+    rig.reset();
+    rig.update(1 / 60, 1 / 60, subject({ player: { x: 0, z: 4.2 } }), true);
+    expect(rig.yaw).toBe(Math.PI);
+    expect(rig.clear).toBe(0);
+  });
+
+  it("comes back behind the ronin when they have passed each other", () => {
+    const rig = new CameraRig();
+    rig.resize(16 / 9);
+    const before = subject({ player: { x: 0, z: 2 }, focus: { x: 0, z: -1 }, focusHeight: 3.1 });
+    for (let t = 0; t < 200; t++) rig.update(1 / 60, 1 / 60, before);
+    rig.mode = "plea";
+    const after = subject({ player: { x: 0, z: -4 }, focus: { x: 0, z: -1 }, focusHeight: 3.1 });
+    for (let t = 0; t < 30; t++) rig.update(1 / 60, 1 / 60, after);
+    rig.mode = "follow";
+    rig.update(1 / 60, 1 / 60, subject({ player: { x: 0, z: -4 } }));
+    // He looks south now, and the other one stands beyond him.
+    expect(Math.cos(rig.yaw)).toBeGreaterThan(0.8);
+  });
+});

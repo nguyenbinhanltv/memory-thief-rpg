@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { SKILLS, STOLEN_CARDS } from "../src/game/combat/moves";
+import type { Soundscape } from "../src/game/audio/Soundscape";
+import { waitsFor, wireSound } from "../src/game/audio/wireSound";
 import { MemoryEngine } from "../src/game/engine/MemoryEngine";
 import { bossSays } from "../src/game/narrative/bossVoice";
 import { previewBurn } from "../src/game/narrative/consequences";
@@ -10,6 +12,7 @@ import { rememberEnding, seenEndings } from "../src/game/narrative/seenEndings";
 import { objectiveFor } from "../src/game/narrative/objective";
 import type { SpokenLine } from "../src/game/narrative/NPCSystem";
 import type { SkillId } from "../src/game/types";
+import { createRun } from "./helpers";
 
 function setup() {
   const memory = new MemoryEngine();
@@ -126,6 +129,9 @@ describe("Mentor", () => {
     npc.update(TURN_BEAT + 0.1);
     expect(objectiveFor("boss", npc.state, true, npc.speaker)).toBe("Hạ Kẻ Nuốt Tên và Người cầm đèn");
     expect(objectiveFor("aftermath", npc.state, true, npc.speaker)).toBe("Hạ Người cầm đèn");
+    npc.defeat();
+    expect(objectiveFor("aftermath", npc.state, true, npc.speaker, false, true)).toBe("Qua cổng, xuống núi");
+    expect(objectiveFor("aftermath", setup().npc.state, true, "", false, true)).toBe("Theo đèn ra cổng");
   });
 
   it("answers to his name for as long as he lives, each time from where he stands", () => {
@@ -281,6 +287,16 @@ describe("Mentor", () => {
     expect(last().id).toBe("turn-stranger-name");
     memory.purge("nhat-thiem");
     expect(last().id).not.toMatch(/^weighed/);
+  });
+
+  it("forgets out loud, even when something else burns in the silence", () => {
+    const { memory, npc, last, lines } = setup();
+    npc.hushed = true;
+    memory.purge("ten-su-phu", true);
+    memory.purge("nhat-thiem", true);
+    expect(lines).toHaveLength(0);
+    npc.breakSilence();
+    expect(last().id).toBe("turn-stranger-name");
   });
 
   it("knows when nobody made the ronin burn it", () => {
@@ -463,6 +479,131 @@ describe("The question", () => {
     }
   });
 
+  it("lets others finish what they are saying", () => {
+    // A soldier has just said the other half of his sentence.
+    for (const id of ["returned", "purge-combat-stolen", "purge-stranger"]) expect(waitsFor(id, 2.6, { homeward: true }), id).toBe(2.6);
+    expect(waitsFor("returned", 9, { homeward: true })).toBe(3.1);
+    // The moment he recognises somebody is his own.
+    expect(waitsFor("known", 2.6, { homeward: true })).toBe(0);
+    expect(waitsFor("steal-ally", 9)).toBe(2.4);
+    expect(waitsFor("returned", 0)).toBe(0);
+    // Not everything he says is about somebody else.
+    expect(waitsFor("known-name", 2)).toBe(0);
+    expect(waitsFor("wave-ally", 2)).toBe(0);
+    expect(waitsFor("down-ally", 0)).toBe(1.2);
+    expect(waitsFor("turn-stranger-name", 0, { forgetting: true })).toBeGreaterThan(1);
+  });
+
+  it("really waits for the soldier on his way home", () => {
+    const run = createRun();
+    const say = vi.fn();
+    const sound = { left: 0, play: vi.fn(), skill: vi.fn(), silence: vi.fn(), say };
+    wireSound(sound as unknown as Soundscape, run, () => false);
+    const soldier = run.combat.spawn("grunt", { x: 3, z: 3 });
+    soldier.stolen.add("g_lunge");
+    run.memory.steal({ ...STOLEN_CARDS.thich_hon!, voice: soldier.face });
+    soldier.empty({ x: 3, z: 3 });
+    // The game lets him speak in the same moment.
+    run.combat.events.on("home", () => (sound.left = 2.6));
+    run.memory.purge("manh-thich-hon");
+    expect(soldier.state).toBe("home");
+    expect(say).toHaveBeenCalledOnce();
+    expect(say.mock.calls[0]![3]).toBe(2.6);
+    // Only the one line that follows him.
+    run.memory.purge("nhat-thiem");
+    expect(say.mock.calls[1]![3]).toBe(0);
+  });
+
+  it("knows who sits on the moon, and what the pond takes with it", () => {
+    for (const way of ["enemy", "anchor"]) {
+      const { npc, last } = setup();
+      npc.talk();
+      npc.choose(way);
+      expect(last().choices.length).toBeLessThanOrEqual(4);
+      npc.choose("moon");
+      expect(last().id).toBe("ally-moon");
+      expect(last().choices.map((c) => c.id)).toEqual(["leave"]);
+    }
+    const { memory, npc } = setup();
+    const price = () => previewBurn(memory.find("ho-soi-trang")!, memory, npc).body.join(" ");
+    expect(price()).toContain("trên trăng cũng đi mất");
+    // On paper there is a red sun, and nobody on it.
+    memory.purge("hoang-hon");
+    expect(price()).not.toContain("trên trăng");
+  });
+
+  it("finds the burned evening in the water, and misses it there when that burns too", () => {
+    const run = createRun();
+    const said: string[] = [];
+    run.npc.events.on("line", (line) => said.push(line.id));
+    const wait = (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) run.encounter.update(1 / 60);
+    };
+    const price = () => previewBurn(run.memory.find("ho-soi-trang")!, run.memory, run.npc).body.join(" ");
+    expect(price()).not.toContain("còn trong nước");
+    run.memory.purge("hoang-hon");
+    expect(price()).toContain("Màu trời cuối cùng còn trong nước cũng mất.");
+    // First what it means that he did it, and only then the water.
+    wait(5.5);
+    expect(said).not.toContain("water-keeps");
+    wait(1);
+    expect(said.at(-1)).toBe("water-keeps");
+    run.memory.purge("ho-soi-trang");
+    expect(said.at(-1)).toBe("purge-pond-last");
+    wait(20);
+    expect(said.filter((id) => id === "water-keeps")).toHaveLength(1);
+
+    // No pond, no evening in it.
+    const dry = createRun();
+    const words: string[] = [];
+    dry.npc.events.on("line", (line) => words.push(line.id));
+    dry.memory.purge("ho-soi-trang");
+    dry.memory.purge("hoang-hon");
+    for (let t = 0; t < 12; t += 1 / 60) dry.encounter.update(1 / 60);
+    expect(words).not.toContain("water-keeps");
+    expect(words).not.toContain("purge-pond-last");
+    // With the third there is nothing left to say.
+    const { memory, last } = setup();
+    for (const id of ["hoang-hon", "den-long", "ho-soi-trang"]) memory.purge(id);
+    expect(last().id).toBe("purge-world-3");
+  });
+
+  it("reads the board over the gate as it is now", () => {
+    const sign = (...burned: string[]) => {
+      const { memory, npc, last } = setup();
+      for (const id of burned) memory.purge(id);
+      npc.talk();
+      if (!burned.length) npc.choose("enemy");
+      npc.choose("sign");
+      return last().id;
+    };
+    const five = ["nhat-thiem", "nguyet-luan", "hoang-hon", "ho-soi-trang", "den-long"];
+    expect([0, 1, 3, 4, 5].map((n) => sign(...five.slice(0, n)))).toEqual(["sign-whole", "sign-few", "sign-few", "sign-than", "sign-han"]);
+    // After the fight his first word is often a question of his own. The board can still be asked about.
+    for (const id of five) {
+      const { memory, npc, last } = setup();
+      memory.purge(id);
+      npc.setStage("aftermath");
+      npc.talk();
+      expect(last().id).toBe(`ask-${id}`);
+      npc.choose("honest");
+      npc.choose("sign");
+      expect(last().id, id).toBe("sign-few");
+    }
+    // Whoever is known by him may have lost everything.
+    const { memory, npc, last } = setup();
+    npc.recognise();
+    for (const id of [...five, "ten-su-phu"]) memory.purge(id);
+    npc.talk();
+    npc.choose("sign");
+    expect(last().id).toBe("sign-an");
+    npc.closeTalk();
+    memory.purge("loi-the");
+    npc.talk();
+    npc.choose("sign");
+    expect(last().id).toBe("sign-blank");
+  });
+
   it("stays open when the ronin bows out before answering", () => {
     const { npc, last } = asked("den-long");
     npc.choose("leave");
@@ -556,6 +697,22 @@ describe("Endings", () => {
     expect(tell(["den-long"])).toContain("quên một đêm hội");
     expect(tell([...["hoang-hon", "ho-soi-trang", "den-long"], "ten-su-phu", "loi-the"], { survived: false })).toContain("thêm một Kẻ Vô Danh");
     expect(tell(world)).toContain("nắm tay áo");
+    expect(tell(world, { fires: 3 })).toContain("không kể lại được");
+    expect(tell(["ten-su-phu"], { fires: 3, mentorDefeated: true })).toContain("thắng vì ai");
+    // Nobody is left to stand there, or he knows very well for whom.
+    expect(tell([...world, "ten-su-phu", "loi-the"], { fires: 4 })).toBe(ENDINGS["no-self"].text);
+    expect(tell(["loi-the"], { fires: 3, mentorDefeated: true })).toContain("vẫn nhớ tên người");
+    expect(tell([...world, "ten-su-phu", "loi-the"], { fires: 4, survived: false })).toContain("Kẻ Vô Danh");
+    expect(tell(["nhat-thiem"], { fires: 2 })).toMatch(/^Ngươi quên/);
+    // What the boss could not say on his knees he cannot say on the last page either.
+    const gift = (burned: string[]) => {
+      const memory = new MemoryEngine();
+      for (const id of burned) memory.purge(id);
+      memory.give("ten-su-phu");
+      return endingText(memory, { ending: decideEnding(memory, true), survived: true, mentorDefeated: false, mentorKnew: false });
+    };
+    expect(gift([])).toBe(ENDINGS.given.text);
+    expect(gift(["loi-the"])).toContain("nửa cái tên");
     const killed = { mentorDefeated: true };
     const oathOnly = tell(["loi-the"], killed);
     const nameOnly = tell(["ten-su-phu"], killed);

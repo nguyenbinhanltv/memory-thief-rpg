@@ -132,11 +132,26 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
 };
 
 /**
+ * The blow that would end him does not: he goes down on his knees and asks for a name. Seconds he asks, seconds in
+ * which neither a mashed `J` nor a mashed `E` is an answer, when the master speaks up for him, and when he greets him.
+ */
+export const PLEA = { time: 7, deaf: 1.4, master: 2, again: 4.7, welcome: 3 } as const;
+
+/** Seconds until the one who was given a name gets up from his knees: the master has greeted him by then. */
+export const STANDS_UP = 3.6;
+
+/**
  * The boss cannot hold a name for long. After this much damage he melts away, comes back far off and reads
  * himself aloud: `gone` and `time` in seconds, `heal` what a finished reading gives back, `reach` how far he
  * goes, `edge` how close to the rim, `most` how often in one fight.
  */
 export const RECITE = { after: 300, gone: 0.45, time: 1.6, heal: 100, reach: 9, edge: 7.4, most: 4 };
+
+/**
+ * A memory of the ronin's own, thrown into the fire by hand, takes two of the nine letters out of the boss's name.
+ * No reading brings them back.
+ */
+export const ASH = { damage: 300, letters: 2 } as const;
 
 /** Damage and guard multipliers the boss gains once half its name is gone. */
 export const BOSS_PHASE_TWO = { at: 0.5, windup: 0.86, cooldown: 0.7 };
@@ -212,6 +227,19 @@ export function skillHint(id: SkillId, allegiance: Allegiance): string {
   if (id === "goi_ten" && allegiance !== "Ally") return "Không còn ngọn đèn nào đáp lại. Nó thì vẫn nghe thấy";
   return SKILLS[id].hint;
 }
+
+/** The one card a soldier's memory makes. All of them share it, so a second theft writes over the first man. */
+export const SOLDIER_CARD = "manh-thich-hon";
+/** How somebody walks who has been robbed, and how he walks home. `gone`: where the mountain path hides him. */
+export const WANDERS = { waits: 0.7, speed: 0.9, home: 1.5, gone: -7.9, fades: -6.3, patience: 12 } as const;
+/**
+ * Three of the six stone lanterns have room for somebody who does not know where to go. The two at the gate stand in the
+ * way down, and at the sixth the master keeps watch.
+ */
+export const LIGHTS: readonly Vec2[] = [68, 118, 202].map((degrees) => {
+  const a = (degrees * Math.PI) / 180;
+  return { x: 7.7 * Math.sin(a), z: -7.7 * Math.cos(a) };
+});
 
 /** Memory cards created by Parry-Extract. */
 export const STOLEN_CARDS: Partial<Record<SkillId, CardSeed>> = {

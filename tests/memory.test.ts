@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { STOLEN_CARDS } from "../src/game/combat/moves";
+import { PLAQUE, plaqueReads } from "../src/game/narrative/plaque";
 import { recall } from "../src/game/narrative/recall";
 import { ACTIVE_SLOTS, MemoryEngine, PASSIVE_SLOTS } from "../src/game/engine/MemoryEngine";
 import { worldLayers } from "../src/game/vfx/worldLayers";
@@ -105,6 +106,40 @@ describe("A loss that is only imagined", () => {
     expect(memory.state).toMatchObject({ purges: 1, byHand: 0 });
     memory.purge("nguyet-luan", true);
     expect(memory.state).toMatchObject({ purges: 2, byHand: 1 });
+  });
+});
+
+describe("The board over the gate", () => {
+  const OWN = ["nhat-thiem", "nguyet-luan", "hoang-hon", "ten-su-phu", "ho-soi-trang", "den-long", "loi-the"];
+
+  it("loses one letter with every memory, and leaves words behind", () => {
+    const memory = new MemoryEngine();
+    const read = [plaqueReads(memory.lost)];
+    for (const id of OWN) {
+      memory.purge(id);
+      read.push(plaqueReads(memory.lost));
+    }
+    expect(read).toEqual(["THANHVÂN", "THANVÂN", "THANVÂ", "THANÂ", "THAN", "HAN", "AN", ""]);
+    // As many letters as there are memories, and one.
+    expect(PLAQUE).toHaveLength(OWN.length + 1);
+  });
+
+  it("counts what was his: not what he stole, but what he gave away, and what he took back", () => {
+    const memory = new MemoryEngine();
+    memory.steal(STOLEN_CARDS.thich_hon!);
+    memory.purge("manh-thich-hon");
+    expect(memory.lost).toBe(0);
+    memory.purge("nhat-thiem");
+    // The burned card has lost even its place in the deck. The letter stays gone.
+    memory.steal(STOLEN_CARDS.van_danh!);
+    memory.steal(STOLEN_CARDS.thon_danh!);
+    expect(memory.find("nhat-thiem")).toBeNull();
+    expect(memory.lost).toBe(1);
+    memory.give("ten-su-phu");
+    expect(memory.lost).toBe(2);
+    memory.purge("loi-the");
+    memory.reclaim("loi-the");
+    expect(memory.lost).toBe(2);
   });
 });
 

@@ -1,11 +1,11 @@
-import { Color, MathUtils, PointLight, Vector3 } from "three";
-import type { Mesh, Object3D } from "three";
-import { HELD, MENTOR_STANCE, MOVE_CLIPS, PLAYER_CLIPS, SKILL_CLIPS } from "../anim/clips";
+import { Box3, Color, MathUtils, PointLight, Vector3 } from "three";
+import type { ColorRepresentation, Mesh, Object3D } from "three";
+import { HELD, LOST_STANCE, MENTOR_STANCE, MOVE_CLIPS, PLAYER_CLIPS, SKILL_CLIPS } from "../anim/clips";
 import type { BaseId, Clip, Pose } from "../anim/clips";
 import { Cloth } from "../anim/Cloth";
 import { Puppet } from "../anim/Puppet";
 import type { EnemyAI } from "../combat/EnemyAI";
-import { angleDelta } from "../combat/moves";
+import { angleDelta, ASH, STANDS_UP } from "../combat/moves";
 import type { EnemyKind } from "../combat/moves";
 import type { Player } from "../combat/Player";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
@@ -13,11 +13,12 @@ import type { InkMaterial, InkMaterials } from "../vfx/inkMaterial";
 import type { Allegiance, BladeId, Vec2 } from "../types";
 import { createDress, dress } from "./Assets";
 import type { AssetName, Assets, Dress } from "./Assets";
-import { deathTime, dissolve } from "./dissolve";
+import { deathTime, dissolve, mended } from "./dissolve";
 import { WITNESS } from "../narrative/witness";
 import { Eyes } from "./Eyes";
 import type { EyeParts } from "./Eyes";
 import { holds } from "./LastPicture";
+import { NameRing } from "./NameRing";
 import { tr } from "../../i18n";
 
 const SPECIES: Record<EnemyKind | "ronin", { asset: AssetName; base: BaseId; glow: [string, number]; blade: BladeId | null }> = {
@@ -40,7 +41,8 @@ class Actor {
   private readonly chestY: number;
   /** Every surface the hole goes through. */
   protected readonly torn: InkMaterial[];
-  private readonly sleeves: InkMaterial[];
+  /** Surfaces of their own: they share what happens to all of him, and not what happens to one part. */
+  private readonly parts: InkMaterial[] = [];
   private tornNow = 0;
 
   constructor(kind: EnemyKind | "ronin", assets: Assets, materials: InkMaterials, registry: DisposalRegistry, phase = 0) {
@@ -53,18 +55,24 @@ class Actor {
     dress(this.root, this.dress);
     // The hole goes through the trunk only.
     const { ink, steel } = this.dress;
-    this.sleeves = [materials.surface("ink", ink.ink), materials.surface("steel", steel.ink)];
+    const sleeves = [this.part(materials, ink), this.part(materials, steel)] as const;
     for (const arm of ["arm_upper_L", "arm_upper_R"]) {
       this.root.getObjectByName(arm)?.traverse((node) => {
         const mesh = node as Mesh;
-        if (mesh.material === ink) mesh.material = this.sleeves[0]!;
-        else if (mesh.material === steel) mesh.material = this.sleeves[1]!;
+        if (mesh.material === ink) mesh.material = sleeves[0];
+        else if (mesh.material === steel) mesh.material = sleeves[1];
       });
     }
     this.puppet = new Puppet(this.root, base, phase);
     this.chest = this.socket("torso");
     this.chestY = kind === "boss" ? 0.52 : 0.27;
     this.torn = [this.dress.ink, this.dress.steel];
+  }
+
+  protected part(materials: InkMaterials, body: InkMaterial): InkMaterial {
+    const surface = materials.surface(body === this.dress.steel ? "steel" : "ink", body.ink);
+    this.parts.push(surface);
+    return surface;
   }
 
   socket(name: string): Object3D {
@@ -93,7 +101,18 @@ class Actor {
     this.dress.glow.visible = glow > 0.05;
   }
 
-  setGlow(color: string, power: number): void {
+  /** The seams of what has closed again, and the light inside turning from one colour to another. */
+  protected mend(k: number, from: Color, to: Color): void {
+    for (const m of [this.dress.ink, this.dress.steel]) m.ink.uMend.value = k;
+    this.glowColor.lerpColors(from, to, k);
+  }
+
+  /** What the shader of his coat is told, for checks. */
+  get eroded(): number {
+    return this.dress.ink.ink.uErode.value;
+  }
+
+  setGlow(color: ColorRepresentation, power: number): void {
     this.dress.glow.color.set(color).multiplyScalar(power);
     this.glowColor.copy(this.dress.glow.color);
   }
@@ -132,7 +151,7 @@ class Actor {
 
   dispose(): void {
     this.root.removeFromParent();
-    for (const m of [this.dress.ink, this.dress.steel, ...this.sleeves]) {
+    for (const m of [this.dress.ink, this.dress.steel, ...this.parts]) {
       if (m.shadow) this.registry.release(m.shadow);
       this.registry.release(m);
     }
@@ -193,9 +212,13 @@ export class RoninView extends Actor {
     if (immediate) this.cloakGone = this.cloakTarget;
   }
 
-  /** What the shader of his coat is told, for checks. */
-  get eroded(): number {
-    return this.dress.ink.ink.uErode.value;
+  /** The blade in his hand and what is left of the cloak, for checks. */
+  get shown(): BladeId | null {
+    return [...this.blades].find(([, blade]) => blade.visible)?.[0] ?? null;
+  }
+
+  get cloakLeft(): number {
+    return 1 - this.cloakGone;
   }
 
   /** The last page of Vô Ngã: nobody is left to stand there. 0 = whole, 1 = nothing. */
@@ -257,17 +280,67 @@ export class RoninView extends Actor {
 
 export class EnemyView extends Actor {
   readonly enemy: EnemyAI;
-  private readonly halo: Object3D | undefined;
+  readonly ring: NameRing | null = null;
+  private readonly robe: InkMaterial | null = null;
+  private readonly scorched: InkMaterial | null = null;
+  /** He has been on his knees: he does not get up to die. */
+  private knelt = false;
+  private kneel = 0;
+  /** He stands between the lens and what has to be seen: he is brushed away until he does not. */
+  inTheWay = false;
+  private away = 0;
+  /** Pins the number of burned names, to look at them. */
+  scrub: number | null = null;
+  /** How many tablets the ronin's fires have taken. */
+  private burnt = 0;
+  /** Seconds since the ring let go of him. */
+  private fallen = 0;
+  /** The light inside him before and after somebody gave him a name, or gave him back what was his. */
+  private readonly cold: Color;
+  private readonly warm = new Color("#ffb45e").multiplyScalar(2.6);
 
   constructor(enemy: EnemyAI, scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry, phase: number, parts: EyeParts) {
     super(enemy.def.kind, assets, materials, registry, phase);
     this.enemy = enemy;
+    const [color, power] = SPECIES[enemy.def.kind].glow;
+    this.cold = new Color(color).multiplyScalar(power);
     if (enemy.def.kind === "mentor") new Eyes(this.socket("head"), parts).set(1);
-    this.halo = this.root.getObjectByName("halo") ?? undefined;
+    const halo = this.root.getObjectByName("halo");
+    if (halo) {
+      const { ink } = this.dress;
+      this.ring = new NameRing(halo);
+      this.robe = this.part(materials, ink);
+      this.scorched = this.part(materials, ink);
+      this.torn.push(this.robe);
+      const give = (mesh: Mesh, surface: InkMaterial) => {
+        if (mesh.material !== ink) return;
+        mesh.material = surface;
+        mesh.customDepthMaterial = surface.shadow;
+      };
+      give(this.socket("hips") as Mesh, this.robe);
+      halo.traverse((node) => give(node as Mesh, this.scorched!));
+    }
     scene.add(this.root);
     this.setErode(1);
     this.place(enemy.pos, enemy.pos, enemy.yaw, enemy.yaw, 1);
     this.puppet.settle(this.pose());
+  }
+
+  /** How low he is, where the ring of names hangs or lies, and how many of them have burned. For checks. */
+  get names() {
+    return this.ring && this.robe && this.scorched ? { fold: this.robe.ink.uFold.value, ring: this.ring.height, burnt: this.scorched.ink.uBurnt.value } : null;
+  }
+
+  /** How bright the seams are, for checks. */
+  get seams(): number {
+    return this.dress.ink.ink.uMend.value;
+  }
+
+  /** Lowest and highest point of the blade in his hand, for checks. */
+  get blade(): [number, number] {
+    this.root.updateWorldMatrix(true, true);
+    const { min, max } = new Box3().setFromObject(this.socket("weapon_grip"), true);
+    return [min.y, max.y];
   }
 
   get deathTime(): number {
@@ -279,13 +352,38 @@ export class EnemyView extends Actor {
     this.place(enemy.prev, enemy.pos, enemy.prevYaw, enemy.yaw, alpha);
     this.puppet.update(simDt, this.pose());
     const robbed = enemy.stolen.size;
-    this.tear(!robbed ? 0 : enemy.def.kind === "boss" ? 0.09 + 0.06 * robbed : 0.105, realDt);
-    if (this.halo) this.halo.rotation.z += simDt * (enemy.state === "spawn" || enemy.state === "fading" || enemy.state === "recite" ? 3.4 : enemy.attacking ? 1.5 : 0.35);
+    this.tear(!robbed || enemy.state === "pupil" ? 0 : enemy.def.kind === "boss" ? 0.09 + 0.06 * robbed : 0.105, realDt);
+    this.knelt ||= enemy.state === "begging";
+    const down = enemy.state === "begging" || (enemy.state === "pupil" && enemy.time < STANDS_UP) || (enemy.state === "dead" && this.knelt);
+    if (this.robe) {
+      this.kneel += ((down ? 1 : 0) - this.kneel) * (1 - Math.exp(-simDt * FOLDS));
+      this.robe.ink.uFold.value = this.kneel < 0.001 ? 0 : this.kneel;
+    }
+    if (this.ring && this.knelt) {
+      this.fallen = enemy.state === "begging" ? enemy.time : this.fallen + simDt;
+      this.ring.fall(this.fallen, this.root);
+      this.ring.show(this.root.visible);
+    } else this.ring?.spin(simDt * (enemy.state === "spawn" || enemy.state === "fading" || enemy.state === "recite" ? 3.4 : enemy.attacking ? 1.5 : 0.35));
     // Written in on arrival, scarred at half, erased on death.
-    const gone = dissolve(enemy);
-    if (gone) this.setErode(gone.body, gone.glow);
+    const mend = mended(enemy);
+    if (mend > 0) this.mend(mend, this.cold, this.warm);
+    this.away += ((this.inTheWay && enemy.state === "empty" ? 1 : 0) - this.away) * (1 - Math.exp(-realDt * 9));
+    if (this.away < 0.004) this.away = 0;
+    const still = dissolve(enemy);
+    const gone = still && this.away ? { body: Math.max(still.body, this.away > 0.99 ? 1 : this.away), glow: still.glow * (1 - this.away) } : still;
+    // On his knees the fire is low, so that his face is the brightest thing about him. It comes back to finish.
+    const low = this.kneel * (1 - mend);
+    if (gone) this.setErode(gone.body * (1 - 0.55 * low * (1 - gone.body)), gone.glow * (1 - 0.65 * low));
     else this.setErode(0);
+    // Whoever has a name of his own needs none of theirs.
+    this.burnt = Math.min(ASH.letters * enemy.ash, this.burnt + (simDt * ASH.letters) / NAME_BURNS);
+    if (this.scorched) this.scorched.ink.uBurnt.value = this.scrub ?? Math.max(this.burnt, NAMES * mend);
     this.fade(realDt);
+  }
+
+  override dispose(): void {
+    this.ring?.dispose();
+    super.dispose();
   }
 
   private pose() {
@@ -294,7 +392,9 @@ export class EnemyView extends Actor {
     if (enemy.state === "stagger") held = HELD.stagger;
     else if (enemy.state === "hurt") held = HELD.hurt;
     else if (enemy.state === "recite") held = HELD.read;
-    else if (enemy.state === "dead") held = enemy.def.kind === "boss" ? HELD.stagger : HELD.kneel;
+    else if (enemy.state === "begging") held = HELD.beg;
+    else if (enemy.state === "pupil") held = enemy.time < STANDS_UP ? HELD.beg : HELD.pupil;
+    else if (enemy.state === "dead") held = this.knelt ? HELD.bow : enemy.def.kind === "boss" ? HELD.stagger : HELD.kneel;
     // Circling enemies move sideways, closing ones forward.
     return {
       speed: enemy.speedNow,
@@ -303,10 +403,19 @@ export class EnemyView extends Actor {
       clip: enemy.move && !held ? MOVE_CLIPS[enemy.move.id] : null,
       phase: enemy.phase,
       held,
+      ...(enemy.state === "empty" && { stance: enemy.speedNow > 0.1 || enemy.time < 1 ? LOST_STANCE.walks : LOST_STANCE.stands, snap: 5 }),
+      ...(enemy.state === "home" && { stance: LOST_STANCE.home, snap: 5 }),
+      // No faster than his robe unfolds, or he hangs in the air over it.
+      ...(enemy.state === "pupil" && this.kneel > 0.01 && { snap: FOLDS }),
     };
   }
 }
 
+/** How fast the robe goes down and comes up again. */
+const FOLDS = 5;
+/** Tablets in his ring, and the seconds two of them take to burn. */
+const NAMES = 11;
+const NAME_BURNS = 1.4;
 /** The hand that was held out comes down. */
 const FORGETS: Pose = { hips: [0, -8, 0], torso: [-2, -4, 0], head: [-3, 12, 5], arm_upper_L: [-2, 0, 4], arm_lower_L: [-8, 0, 0] };
 
@@ -363,11 +472,11 @@ export class MentorView extends Actor {
   }
 
   /** `at` is moved toward `goal` here: a walk with no gameplay meaning. */
-  update(at: Vec2, goal: Vec2, look: Vec2, simDt: number, realDt: number, talking: boolean): void {
+  update(at: Vec2, goal: Vec2, look: Vec2, simDt: number, realDt: number, talking: boolean, pace = 1.9): void {
     const dx = goal.x - at.x;
     const dz = goal.z - at.z;
     const distance = Math.hypot(dx, dz);
-    this.speed = distance > 0.05 ? Math.min(1.9, distance * 2.5) : 0;
+    this.speed = distance > 0.05 ? Math.min(pace, distance * 2.5) : 0;
     if (distance > 0.05) {
       at.x += (dx / distance) * this.speed * simDt;
       at.z += (dz / distance) * this.speed * simDt;

@@ -2,25 +2,35 @@ import { MathUtils, PerspectiveCamera, Vector3 } from "three";
 import type { Vec2 } from "../types";
 import { angleDelta } from "../combat/moves";
 
-export type CameraMode = "follow" | "mentor" | "overview" | "duel" | "pond" | "title" | "ending" | "witness";
+export type CameraMode = "follow" | "mentor" | "overview" | "duel" | "pond" | "title" | "ending" | "witness" | "plea";
 
-/** Modes offered in the debug panel. "title" and "ending" belong to their screens. */
-export const CAMERA_MODES: Exclude<CameraMode, "title" | "ending" | "witness">[] = ["follow", "duel", "mentor", "overview", "pond"];
+/** Modes that belong to a screen or to a scene. Nobody can choose them. */
+export type StagedCamera = "title" | "ending" | "witness" | "plea";
+
+/** Modes offered in the debug panel. */
+export const CAMERA_MODES: Exclude<CameraMode, StagedCamera>[] = ["follow", "duel", "mentor", "overview", "pond"];
 
 export interface CameraSubject {
   player: Vec2;
   playerYaw: number;
+  /** Whoever was on his knees is getting up. */
+  rises?: boolean;
   /** Soft-locked enemy, or the Mentor during a conversation. */
   focus: Vec2 | null;
   focusHeight: number;
   /** How close the lens has come to the master's face, 0..1. */
   witness?: number;
+  /** Nobody to look at, but somewhere to go. */
+  toward?: Vec2 | null;
   /** Another living enemy. The picture has to hold both. */
   threat: Vec2 | null;
   mentor: Vec2;
   /** 0..1 while the boss is being written into the world: the camera goes low and looks up at it. */
   reveal: number;
 }
+
+/** How far round the lens goes to see both of them from the side. */
+const PLEA_SIDE = 1.35;
 
 const stageAt = new Vector3();
 const stageLook = new Vector3();
@@ -51,6 +61,12 @@ export class CameraRig {
   /** How much the second enemy counts, eased so that a death does not snap the view. */
   private crowd = 0;
   private readonly second = { x: 0, z: 0 };
+  /** Which side the lens has taken between the ronin and the one on his knees. It keeps it, whoever walks where. */
+  private beside = 0;
+  /** From the ronin to the one on his knees, as long as that picture lasts. */
+  private line = 0;
+  /** Metres in front of the lens in which no scenery may stand. */
+  clear = 0;
 
   /** 1 while a panel covers the lower part of the screen: the picture moves up to stay beside it. */
   lift = 0;
@@ -75,6 +91,8 @@ export class CameraRig {
   }
 
   turn(radians: number): void {
+    // The staged picture does not turn, so the keys must not either.
+    if (this.mode === "plea") return;
     this.orbit = MathUtils.clamp(this.orbit + radians, -Math.PI, Math.PI);
   }
 
@@ -95,7 +113,7 @@ export class CameraRig {
     this.raise();
     this.orbit = 0;
     this.zoom = 1;
-    this.trauma = this.kick = this.clock = this.crowd = 0;
+    this.trauma = this.kick = this.clock = this.crowd = this.beside = this.clear = 0;
     this.yaw = Math.PI;
     this.mode = "follow";
   }
@@ -127,12 +145,21 @@ export class CameraRig {
     const crowded = subject.threat && subject.focus ? 1 : 0;
     this.crowd = cut ? crowded : this.crowd + (crowded - this.crowd) * (1 - Math.exp(-simDt * 6));
     const before = this.wanted;
+    // Between two pictures of a man on his knees there is nothing to see but the way there.
+    const staged = this.mode === "plea" && this.beside === 0;
+    if (this.mode !== "plea" && this.beside) {
+      // They may have passed each other. Come back behind the ronin, or the other one stands in front of the lens.
+      if (this.mode === "follow" && Math.abs(angleDelta(this.line, this.yaw)) > 1) this.yaw = this.line + 0.4 * this.beside;
+      this.beside = 0;
+    }
     this.frame(simDt, subject, cut);
     // Halfway between two opposite views lies only ground or sky. When the wanted view turns round in one step, cut.
     const flip = Math.abs(angleDelta(before, this.wanted)) > 1.2;
-    const k = cut || flip ? 1 : 1 - Math.exp(-realDt * (this.mode === "follow" ? 6.5 : 4));
+    const k = cut || flip || staged ? 1 : 1 - Math.exp(-realDt * (this.mode === "follow" ? 6.5 : 4));
     this.at.lerp(this.wantAt, k);
     this.look.lerp(this.wantLook, k);
+    // While the lens still glides back it is nearer to them than it will be.
+    if (this.clear > 0) this.clear = Math.max(0.01, this.clear - Math.hypot(this.wantAt.x - this.at.x, this.wantAt.z - this.at.z));
 
     if (this.lifted !== this.lift) {
       this.lifted += (this.lift - this.lifted) * (cut || this.calm ? 1 : 1 - Math.exp(-realDt * 6));
@@ -173,6 +200,7 @@ export class CameraRig {
   }
 
   private frame(dt: number, s: CameraSubject, cut: boolean): void {
+    this.clear = 0;
     const { player, focus, mentor } = s;
     if (this.mode === "overview") {
       this.wantAt.set(13.5, 9.5, 16.5);
@@ -211,6 +239,22 @@ export class CameraRig {
       // Narrow windows push him less to the side, or his lamp goes out where nobody can see it.
       const side = 0.31 * MathUtils.clamp(this.camera.aspect / (16 / 9), 0.65, 1) * d;
       this.wantLook.set(mentor.x + fz * side, 1.62 + 0.12 * k, mentor.z - fx * side);
+      return;
+    }
+    if (this.mode === "plea" && focus) {
+      // From the side, low, both faces in it. `yaw` stays as it was, and so does the meaning of the keys.
+      const line = Math.atan2(focus.x - player.x, focus.z - player.z);
+      const middle = { x: (focus.x + player.x) / 2, z: (focus.z + player.z) / 2 };
+      // The master, who sees it, belongs in the background.
+      const depth = (angle: number) => (mentor.x - middle.x) * Math.sin(angle) + (mentor.z - middle.z) * Math.cos(angle);
+      this.beside ||= depth(line + PLEA_SIDE) > depth(line - PLEA_SIDE) ? 1 : -1;
+      const a = line + PLEA_SIDE * this.beside;
+      this.line = line;
+      // He is taller than the ronin when he stands up again.
+      const d = Math.max(s.rises ? 7.2 : 5.4, this.fit(middle, [player, focus], a).needed);
+      this.clear = d - 1.1 - 0.11 * Math.hypot(focus.x - player.x, focus.z - player.z);
+      this.wantAt.set(middle.x - Math.sin(a) * d, 1.3, middle.z - Math.cos(a) * d);
+      this.wantLook.set(middle.x, s.rises ? 1.75 : 0.8, middle.z);
       return;
     }
     if (this.mode === "mentor") {
@@ -257,6 +301,13 @@ export class CameraRig {
       this.wantLook.set(player.x + dx * share, 0.95 + s.focusHeight * 0.13, player.z + dz * share);
     } else {
       this.wantLook.set(player.x, 1.42, player.z);
+      if (s.toward) {
+        // Slowly enough to walk by, and not at all once he is nearly there.
+        const [dx, dz] = [s.toward.x - player.x, s.toward.z - player.z];
+        const off = angleDelta(this.yaw, Math.atan2(dx, dz));
+        this.yaw += off * (1 - Math.exp(-dt * (cut ? 1e3 : 0.8)));
+        this.orbit *= Math.exp(-dt * 0.4);
+      }
     }
     if (this.mode === "duel") {
       // Low side view for combat pictures.

@@ -26,9 +26,13 @@ export interface MemoryCard {
   readonly blade?: BladeId;
   /** Taken from a soldier: which one he was, so that his sentence stays his. */
   readonly voice?: number;
+  /** Handed over, not burned. */
+  readonly given?: true;
+  /** And it was whole when he gave it. */
+  readonly whole?: boolean;
 }
 
-export type LogKind = "stolen" | "purged" | "decayed" | "anchored" | "released";
+export type LogKind = "given" | "stolen" | "purged" | "decayed" | "anchored" | "released" | "returned";
 
 export interface LogEntry {
   readonly seq: number;
@@ -72,7 +76,11 @@ export interface MemoryEvents {
   steal: { card: MemoryCard; slot: number; replaced: MemoryCard | null };
   pin: { card: MemoryCard; pinned: boolean };
   reclaim: { card: MemoryCard };
+  give: { card: MemoryCard; previous: Decay };
 }
+
+/** What has become of a card, in one or two words. */
+export const stateLabel = (card: MemoryCard): string => (card.given ? "Đã trao" : DECAY_LABEL[card.decay]);
 
 export type CardSeed = Omit<MemoryCard, "decay" | "pinned" | "origin">;
 
@@ -137,6 +145,7 @@ export const STARTING_PASSIVE: readonly (CardSeed | null)[] = [
 const countOf = (domain: Domain) =>
   [...STARTING_ACTIVE, ...STARTING_PASSIVE].filter((seed) => seed?.domain === domain).length;
 
+const OWN = [...STARTING_ACTIVE, ...STARTING_PASSIVE].flatMap((card) => (card ? [card.id] : []));
 const STARTING_COUNT: Record<Domain, number> = {
   Combat: countOf("Combat"),
   World: countOf("World"),
@@ -203,6 +212,11 @@ export class MemoryEngine {
   domainStrength(domain: Domain): number {
     const own = this.cards().filter((card) => card.domain === domain && card.origin === "own");
     return own.reduce((sum, card) => sum + this.strength(card), 0) / STARTING_COUNT[domain];
+  }
+
+  /** How many of the memories the ronin came with are gone, burned or given away. One taken back counts as his again. */
+  get lost(): number {
+    return OWN.filter((id) => (this.find(id)?.decay ?? "Voided") === "Voided").length;
   }
 
   allVoided(domain: Domain): boolean {
@@ -309,7 +323,7 @@ export class MemoryEngine {
 
   /** A burned Bond that still lives in someone else's head. His name comes before the oath. */
   lostBond(): MemoryCard | null {
-    const lost = this.cards().filter((card) => card.domain === "Bond" && card.decay === "Voided");
+    const lost = this.cards().filter((card) => card.domain === "Bond" && card.decay === "Voided" && !card.given);
     return lost.find((card) => card.bond === "name") ?? lost[0] ?? null;
   }
 
@@ -324,6 +338,41 @@ export class MemoryEngine {
     this.set({ log });
     this.events.emit("reclaim", { card: back });
     return back;
+  }
+
+  /**
+   * Hand a memory over. It is as gone as a burned one, but nothing burned: nothing fades with it, it is no fall to
+   * be counted, and an anchor that held it comes back to the hand.
+   */
+  give(id: string): MemoryCard | null {
+    const card = this.find(id);
+    if (!card || card.decay === "Voided") return null;
+    const log = [...this.current.log];
+    this.map((c) => (c.id === id ? { ...c, decay: "Voided", pinned: false, given: true, whole: card.decay === "Intact" } : c));
+    const gone = this.find(id)!;
+    this.write(log, "given", gone, "Trao cho Tuyết Hành");
+    this.set({ log, anchors: this.current.anchors + (card.pinned ? 1 : 0) });
+    this.events.emit("give", { card: gone, previous: card.decay });
+    return gone;
+  }
+
+  /** Put a stolen move back into the hand it was taken from. Nothing burned, so an anchor on it comes back too. */
+  putBack(id: string): MemoryCard | null {
+    const card = this.current.active.find((c) => c?.id === id);
+    if (!card || card.origin !== "stolen" || card.decay === "Voided") return null;
+    const log = [...this.current.log];
+    this.write(log, "returned", card, "Trả lại người lính");
+    this.set({
+      active: this.current.active.map((c) => (c?.id === id ? null : c)),
+      anchors: this.current.anchors + (card.pinned ? 1 : 0),
+      log,
+    });
+    return card;
+  }
+
+  /** Has the ronin given a name away in this run? */
+  get gave(): boolean {
+    return this.current.log.some((entry) => entry.kind === "given");
   }
 
   /** How often a card has been burned in this run. The log knows, even when the card lost its slot since. */
@@ -369,15 +418,17 @@ export class MemoryEngine {
 
   exportMarkdown(extra: string[] = []): string {
     const icon: Record<LogKind, string> = {
+      given: "Trao",
       stolen: "Đoạt",
       purged: "Đốt",
       decayed: "Phai",
       anchored: "Neo",
       released: "Gỡ",
+      returned: "Trả",
     };
     const row = (card: MemoryCard | null, i: number) =>
       card
-        ? tr`| ${i + 1} | ${card.name} | ${DOMAIN_LABEL[card.domain]} | ${DECAY_LABEL[card.decay]}${card.pinned ? " (neo)" : ""} |`
+        ? tr`| ${i + 1} | ${card.name} | ${DOMAIN_LABEL[card.domain]} | ${stateLabel(card)}${card.pinned ? " (neo)" : ""} |`
         : tr`| ${i + 1} | (trống) | | |`;
     return [
       "# Kẻ Đánh Cắp Ký Ức: Sổ Ký Ức",

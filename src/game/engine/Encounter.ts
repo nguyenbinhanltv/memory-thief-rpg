@@ -1,14 +1,20 @@
 import type { CombatSystem } from "../combat/CombatSystem";
+import { PLEA } from "../combat/moves";
 import type { EnemyAI } from "../combat/EnemyAI";
 import { decideEnding, endingText } from "../narrative/endings";
 import type { RunSummary } from "../narrative/endings";
 import type { NPCSystem, Stage } from "../narrative/NPCSystem";
 import type { Vec2 } from "../types";
+import { around } from "./around";
 import { Emitter } from "./Emitter";
 import type { MemoryEngine } from "./MemoryEngine";
 
 export interface EncounterEvents {
   stage: Stage;
+  /** The gate stands open, or somebody has a reason to stay after all. */
+  way: boolean;
+  /** Something under the gate has said the ronin's name, for the first, second or third time. */
+  calls: number;
   ended: RunSummary;
 }
 
@@ -19,13 +25,30 @@ export interface SpawnPoints {
   grunts: [Vec2, Vec2];
 }
 
-/** Seconds between the last blow and the ending screen. */
-export const FAREWELL = 9;
+/** Seconds a player who goes nowhere is left alone with what is left. Then the story closes without him. */
+export const FAREWELL = 25;
+/**
+ * The way down: between the two northern stone lanterns, where the stone ends in front of the gate. `stand`: seconds
+ * somebody has to mean it, `linger`: and somebody who was already standing there when it opened,
+ * `wait`: and somebody who has overtaken the master and his lamp. `ahead`: where the master waits with his lamp, `behind`: his other pupil.
+ */
+export const WAY = { z: -7.6, half: 2.6, stand: 0.5, linger: 4, wait: 6, ahead: { x: 1.3, z: -6.9 }, behind: { x: -2.3, z: -5.7 }, near: 3.5 } as const;
 /** Nobody speaks for this long after the boss's last words. */
 export const EULOGY = 3.6;
 /** The master waits this long after the last soldier, and the boss a while longer. */
 const BREATH = 1.8;
-const BOSS_COMES = 5.2;
+const BOSS_COMES = 8.9;
+/** When it calls, in the same silence, and not before the master has said not to answer. From the second call on there may be an answer, but not from a key that was still being mashed. */
+export const CALLS = [4.9, 6.3, 7.7] as const;
+export const CALL_DEAF = 0.8;
+/** Seconds a soldier has for the rest of his sentence. Nothing calls, comes or can be answered while he speaks, nor while the master says his word about it. */
+const GIFT = 4.2;
+/** Whoever was busy with a soldier gets this long to answer before the boss is there. */
+const ANSWERS_WITHIN = 2;
+/** Whoever walks on towards the gate in this silence has given his answer too. */
+const NORTH = -3;
+/** The first word about a burned evening is about the ronin. This much later he looks down. */
+const LOOKS = 6;
 /** Long enough to read and hear a line of his before the next one may follow. */
 const HEARD = 3.2;
 /** How much later the second soldier of a pair arrives, when he does. */
@@ -54,6 +77,34 @@ export class Encounter {
   private eulogy = 0;
   /** He had something else to say first. His word for the dead is still to come. */
   private owed = false;
+  /** Nothing holds the ronin here any more: whoever walks to the gate goes down the mountain. */
+  way = false;
+  /** He was not standing there already when it opened, or he has left the spot since. */
+  private free = false;
+  private stood = 0;
+  private spot: Vec2 = { x: 0, z: 0 };
+  /** The master has had his word at the gate. */
+  private led = false;
+  /** Seconds until the master looks at the water: the evening has burned, and it is still down there. */
+  private look: number | null = null;
+  /** What he still wants to say about a soldier. Each of the two only once. */
+  private due: "emptied" | "returned" | "unanswered" | null = null;
+  private readonly spoken = new Set<string>();
+  /** How often it has called, and the seconds since the second time. */
+  calls = 0;
+  private since = 0;
+  private gift = 0;
+  /** The ronin has stood on this side of the courtyard since the last soldier. */
+  private south = false;
+  /** When he warned that the halved boss swallows memories, and whether something else took the place of it before it was read. */
+  private warned = -99;
+  private unread = false;
+  /** Once more is enough. */
+  private repeated = false;
+  /** Seconds the boss has been asking for a name. */
+  private asked = 0;
+  /** Seconds until the master greets the pupil who has come back. */
+  private welcome = 0;
   /** Seconds until the late one of the pair arrives. */
   private straggler: number | null = null;
   /** The master has seen the boss use one of his lessons. */
@@ -72,8 +123,29 @@ export class Encounter {
     combat.events.on("enemyHit", ({ enemy, killed }) => {
       if (killed && enemy === this.boss) npc.hushed = combat.enemies.every((e) => !e.alive);
     });
+    combat.events.on("begging", () => (npc.pleading = true));
+    combat.events.on("extract", ({ enemy }) => enemy.def.kind === "grunt" && (this.due = "emptied"));
+    combat.events.on("returned", () => {
+      this.due = "returned";
+      // The soldier speaks first.
+      this.sinceLine = 0;
+      this.gift = GIFT;
+      this.since = 0;
+      if (this.calls >= 2) this.rest = Math.min(this.rest, BOSS_COMES - ANSWERS_WITHIN);
+      // Time for him to walk home.
+      if (this.stage === "aftermath") this.rest = 0;
+    });
     combat.events.on("frayed", ({ on }) => on && npc.bark("frayed"));
-    npc.events.on("line", () => (this.sinceLine = 0));
+    npc.events.on("line", ({ id }) => {
+      this.sinceLine = 0;
+      if (id.startsWith("half-")) {
+        this.warned = this.time;
+        this.unread = false;
+      } else if (this.time - this.warned < HEARD && !this.repeated) this.unread = this.repeated = true;
+    });
+    memory.events.on("purge", ({ card }) => {
+      if (card.layer === "twilight") this.look = LOOKS;
+    });
     combat.events.on("halved", () => npc.bark("bossHalf"));
     combat.events.on("recite", ({ enemy, how }) => {
       if (how === "start" && enemy.readings === 1) npc.bark("recite");
@@ -88,6 +160,11 @@ export class Encounter {
     });
   }
 
+  /** The master is about to greet the other pupil. */
+  get welcoming(): boolean {
+    return this.welcome > 0;
+  }
+
   get hushed(): boolean {
     return this.eulogy > 0 && this.combat.enemies.every((e) => !e.alive);
   }
@@ -98,6 +175,9 @@ export class Encounter {
     this.sinceLine += dt;
     // Nobody changes sides or draws a staff over a dying man.
     if (this.eulogy <= 0) this.npc.update(dt);
+    this.lookDown(dt);
+    this.remark();
+    this.combat.bystander = this.mentorFoe?.alive || this.npc.state.defeated ? null : this.mentorAt;
     const { player, enemies } = this.combat;
     const quiet = enemies.every((e) => !e.alive);
     // Nothing arrives and nothing ends while somebody is talking.
@@ -122,17 +202,33 @@ export class Encounter {
         }
         // He may still be talking about what burned to win. The next word waits for that, and the boss with it.
         const talks = this.wave === 2 && this.rest < BREATH && this.rest + calm >= BREATH && this.sinceLine < HEARD;
-        const still = talks ? 0 : calm;
-        if ((this.rest += still) > (this.wave === 1 ? 1.6 : BOSS_COMES)) {
-          if (this.wave === 1) this.spawnWave(2);
-          else this.startBoss();
-        } else if (this.wave === 2 && still > 0 && this.rest >= BREATH && this.rest - still < BREATH) this.npc.bark("waveClear");
+        this.gift = Math.max(0, this.gift - calm);
+        const still = talks || this.gift > 0 ? 0 : calm;
+        this.rest += still;
+        if (this.wave === 2) this.listen(still, player.pos.z);
+        else if (this.rest > 1.6) this.spawnWave(2);
         break;
       }
       case "boss":
-        if (this.boss && !this.boss.alive) {
+        if (this.unread && this.sinceLine >= HEARD && this.boss?.alive && this.boss.state !== "begging") this.npc.bark("bossHalf");
+        if (this.boss?.state === "begging") {
+          const before = this.asked;
+          this.asked += dt;
+          if (before < PLEA.master && this.asked >= PLEA.master) this.npc.bark("plea");
+        }
+        if (this.boss?.state === "pupil") {
+          // Nobody has died. There is nothing to be silent about.
+          this.npc.pleading = false;
           this.stage = "aftermath";
           this.rest = 0;
+          this.welcome = PLEA.welcome;
+          this.npc.setStage("aftermath");
+          this.events.emit("stage", this.stage);
+        } else if (this.boss && !this.boss.alive) {
+          this.stage = "aftermath";
+          this.rest = 0;
+          this.npc.plea = this.combat.answer;
+          this.npc.pleading = false;
           this.eulogy = EULOGY;
           this.npc.hushed = this.hushed;
           this.events.emit("stage", this.stage);
@@ -140,6 +236,7 @@ export class Encounter {
         break;
       case "aftermath":
         this.mentorDown();
+        if (this.welcome > 0 && (this.welcome -= dt) <= 0) this.npc.bark("given");
         if (this.eulogy > 0) {
           // Recognised, or emptied, in the meantime? Those words are worth more than any about the dead.
           const reunion = (this.npc.state.known || this.npc.state.hollow) && this.sinceLine < HEARD + 1;
@@ -153,16 +250,76 @@ export class Encounter {
           this.owed = false;
           this.npc.bark("bossDown");
         }
-        // A Stranger who is still deciding holds the story open, and so does an enemy who still stands.
-        if (this.npc.state.turning !== null || (this.npc.state.allegiance === "Hostile" && !this.npc.state.defeated)) this.rest = 0;
-        // A question left open by a second tap of `E` leaves time to ask for it again.
-        else if (this.npc.asking) this.rest = Math.min(this.rest, FAREWELL - 4);
-        // Time to walk over and talk. After a talk the story closes shortly.
-        else if (this.npc.inConversation) this.rest = Math.max(this.rest, FAREWELL - 1.5);
-        else if ((this.rest += calm) > (this.npc.state.defeated ? FAREWELL - 4 : FAREWELL) && !this.combat.burning) this.finish(true);
+        this.goDown(dt, calm, quiet);
         break;
     }
     if (this.stage === "boss") this.mentorDown();
+  }
+
+  private lookDown(dt: number): void {
+    if (this.look === null || this.npc.inConversation || this.npc.hushed || this.npc.pleading || this.welcome > 0) return;
+    if ((this.look = Math.max(0, this.look - dt)) > 0 || this.sinceLine < HEARD) return;
+    this.look = null;
+    this.npc.bark("water");
+  }
+
+  /** A word about the soldier, once whatever came first has been read. */
+  private remark(): void {
+    const { due } = this;
+    // What he says about the theft itself waits for the soldier, and this waits for that.
+    if (!due || this.sinceLine <= (due === "emptied" ? HEARD + 1.9 : HEARD) || this.npc.inConversation || this.npc.hushed || this.npc.pleading) return;
+    this.due = null;
+    if (this.spoken.has(due)) return;
+    this.spoken.add(due);
+    if (this.npc.bark(due) && due === "returned" && this.stage === "wave") this.gift = Math.max(this.gift, HEARD);
+  }
+
+  /** Nobody is thrown out of the story. It ends where the ronin walks out of it. */
+  private goDown(dt: number, calm: number, quiet: boolean): void {
+    const { state } = this.npc;
+    // A Stranger who is still deciding holds the story open, and so does an enemy who still stands.
+    if (!quiet || state.turning !== null || (state.allegiance === "Hostile" && !state.defeated)) {
+      this.rest = 0;
+      return this.open(false);
+    }
+    const { pos } = this.combat.player;
+    // Measured on the ground: whoever leans against something solid is not walking.
+    const walked = Math.hypot(pos.x - this.spot.x, pos.z - this.spot.z) > 0.5 * dt;
+    this.spot = { ...pos };
+    const there = pos.z < WAY.z && Math.abs(pos.x) < WAY.half;
+    if (!this.way && this.welcome <= 0 && !this.owed && this.sinceLine > HEARD) {
+      this.free = !there;
+      this.open(true);
+    }
+    if (!there) this.free = true;
+    if (this.way) this.lead(dt, pos, there);
+    this.stood = there && this.way && calm > 0 ? this.stood + dt : 0;
+    // Time does not run out for somebody who is on his feet, or has just been talking.
+    if (this.npc.inConversation) this.rest = Math.min(this.rest, FAREWELL - 8);
+    this.rest = walked ? 0 : this.rest + calm;
+    // The last thing he says up here is heard to its end, and nobody goes down before the lantern has got there.
+    const heard = this.sinceLine > HEARD - 0.8;
+    const comes = !this.led && state.allegiance === "Ally" && !state.defeated;
+    const enough = comes ? WAY.wait : this.free ? WAY.stand : WAY.linger;
+    if ((this.stood > enough || this.rest > FAREWELL) && heard && !this.combat.burning && calm > 0) this.finish(true);
+  }
+
+  /** The master goes ahead with the lamp, and his other pupil comes after. */
+  private lead(dt: number, pos: Vec2, there: boolean): void {
+    const { mentorAt, npc, boss } = this;
+    if (boss?.state === "pupil" && !npc.inConversation) boss.follow(around(boss.pos, WAY.behind, [[pos, boss.def.radius + 0.7]]), pos, dt);
+    if (this.led || npc.inConversation || npc.state.allegiance !== "Ally" || npc.state.defeated) return;
+    if (Math.hypot(mentorAt.x - WAY.ahead.x, mentorAt.z - WAY.ahead.z) > 1.3) return;
+    // Whoever already stands in the gate always gets his word.
+    if (!there && Math.hypot(mentorAt.x - pos.x, mentorAt.z - pos.z) > WAY.near) return;
+    this.led = true;
+    npc.bark("way");
+  }
+
+  private open(way: boolean): void {
+    if (way === this.way) return;
+    this.way = way;
+    this.events.emit("way", way);
   }
 
   begin(): void {
@@ -171,10 +328,43 @@ export class Encounter {
     this.spawnWave(1);
   }
 
-  startBoss(): void {
+  /** The silence after the last soldier. It is not empty. */
+  private listen(still: number, z: number): void {
+    if (still <= 0) return;
+    const { rest } = this;
+    const passed = (at: number) => rest >= at && rest - still < at;
+    if (passed(BREATH)) this.npc.bark("waveClear");
+    if (this.calls >= 2) this.since += still;
+    if (this.calls < CALLS.length && passed(CALLS[this.calls]!)) {
+      this.calls += 1;
+      this.events.emit("calls", this.calls);
+    }
+    if (rest >= BREATH && z > NORTH) this.south = true;
+    const goes = this.south && z < NORTH;
+    if (rest > BOSS_COMES || goes) this.startBoss(this.calls > 0 ? "silence" : undefined);
+  }
+
+  /** It has called twice, and nobody has said yes yet. */
+  get calling(): boolean {
+    return this.stage === "wave" && this.calls >= 2 && this.gift <= 0;
+  }
+
+  /** [E] while it calls. The master has said not to. */
+  answer(): boolean {
+    if (!this.calling || this.since < CALL_DEAF || this.npc.inConversation) return false;
+    this.startBoss("answer");
+    return true;
+  }
+
+  /** Without a word it is simply there. `heard`: what the ronin did when it called him. */
+  startBoss(heard?: "silence" | "answer"): void {
     if (this.stage === "boss") return;
     this.boss = this.combat.spawn("boss", this.points.boss);
-    this.npc.bark("bossIntro");
+    this.combat.answered = this.npc.answered = heard === "answer";
+    // It has come for somebody who said nothing. It has to look for him first.
+    this.boss.unsure = heard === "silence";
+    if (heard === "silence") this.due ??= "unanswered";
+    if (heard !== "answer" || !this.npc.bark("answered")) this.npc.bark("bossIntro");
     this.enter("boss");
   }
 
@@ -187,12 +377,15 @@ export class Encounter {
       mentorDefeated: this.npc.state.defeated,
       mentorKnew: this.npc.recognised,
       told: this.npc.told,
+      fires: this.boss?.ash ?? 0,
+      soldiers: this.combat.sentHome ? ("home" as const) : this.combat.abandoned > 1 ? ("several" as const) : this.combat.abandoned ? ("lost" as const) : undefined,
     };
     this.events.emit("ended", {
       ...outcome,
       text: endingText(this.memory, outcome),
       time: this.time,
       mentor: this.npc.state.allegiance,
+      named: this.npc.answered && this.boss?.alive === false,
     });
   }
 
@@ -201,6 +394,15 @@ export class Encounter {
     this.deal = deal;
     this.eulogy = 0;
     this.owed = false;
+    this.asked = this.welcome = 0;
+    this.way = this.free = this.led = false;
+    this.stood = 0;
+    this.look = this.due = null;
+    this.spoken.clear();
+    this.calls = this.since = this.gift = 0;
+    this.south = false;
+    this.unread = this.repeated = false;
+    this.warned = -99;
     this.sinceLine = 99;
     this.straggler = null;
     this.lessonLost = false;

@@ -2,13 +2,12 @@ import { language, speakIn, t, tr } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { Game } from "../game/Game";
 import { skillHint } from "../game/combat/moves";
-import { formatTime } from "../game/engine/MemoryEngine";
+import { formatTime, stateLabel } from "../game/engine/MemoryEngine";
 import type { MemoryCard } from "../game/engine/MemoryEngine";
 import { ENDINGS } from "../game/narrative/endings";
 import type { EndingId, RunSummary } from "../game/narrative/endings";
 import { recall } from "../game/narrative/recall";
 import { lastEnding, seenEndings } from "../game/narrative/seenEndings";
-import { DECAY_LABEL } from "../game/types";
 import type { UiState } from "../game/UiBridge";
 import { AllegianceBadge } from "./DialogueBox";
 import { framed, leaveFrame } from "../game/frame";
@@ -165,11 +164,11 @@ function CarriedMemories({ game, state }: { game: Game; state: UiState }) {
           const burned = card.decay === "Voided";
           const held = state.swallowed.includes(card.id);
           return (
-            <li key={card.id} data-decay={card.decay} data-pinned={card.pinned || undefined}>
+            <li key={card.id} data-decay={card.decay} data-given={card.given} data-pinned={card.pinned || undefined}>
               {key ? <kbd>{key}</kbd> : <span className="dot" aria-hidden="true" />}
               <Glyph id={card.id} />
               <div>
-                <strong>{t(card.name)}</strong> <small>{t(held ? "Bị nuốt" : DECAY_LABEL[card.decay])}</small>
+                <strong>{t(card.name)}</strong> <small>{t(held ? "Bị nuốt" : stateLabel(card))}</small>
                 <p>{t(card.skill && !burned ? skillHint(card.skill, state.npc.allegiance) : recall(card))}</p>
                 {card.skill && !burned && (card.origin === "stolen" || card.decay !== "Intact") && <p className="words">{t(recall(card))}</p>}
               </div>
@@ -248,16 +247,18 @@ export function EndingScreen({ game, state, summary }: { game: Game; state: UiSt
       <p className="lede">{t(summary.text)}</p>
       <ul className="remains">
         {cards.map((card) => (
-          <li key={card.id} data-decay={card.decay}>
+          <li key={card.id} data-decay={card.decay} data-given={card.given}>
             <Glyph id={card.id} />
             <span>{t(card.name)}</span>
-            <small>{t(DECAY_LABEL[card.decay])}</small>
+            <small>{t(stateLabel(card))}</small>
           </li>
         ))}
       </ul>
       <p className="facts">
         {tr`Thời gian ${formatTime(summary.time)}, đốt ${state.memory.purges} lần. ${state.speaker}:`} <AllegianceBadge value={summary.mentor} />
         {summary.mentorDefeated ? t(" đã ngã xuống") : ""}
+        {/* Nobody is left to carry it on the page of Vô Ngã. */}
+        {summary.named && summary.ending !== "no-self" && <>. {t("Tên ngươi: Vãn Quy")}</>}
       </p>
       {state.firstTime && <p className="first-time">{t("Lần đầu ngươi đi tới kết cục này.")}</p>}
       <EndingsSeen latest={summary.ending} />

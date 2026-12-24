@@ -134,6 +134,25 @@ const SCENES = {
     m.extract();
     m.step(110);
   },
+  "soldier-empty"(m) {
+    m.place(0, 0, Math.PI);
+    m.begin();
+    m.step(100);
+    m.force("g_lunge");
+    while ((m.snapshot().enemies[0].strikeIn ?? 1) > 0.13) m.advance(1);
+    m.parry();
+    for (let i = 0; i < 30 && !m.snapshot().extract; i++) m.advance(1);
+    m.extract();
+    m.step(4);
+    m.boss();
+    m.step(120);
+    for (let i = 0; i < 700; i++) m.rest(), m.place(-3, 3, 0), m.advance(1);
+    m.hurt(5000);
+    for (let i = 0; i < 900 && !m.snapshot().way; i++) m.advance(1);
+    const { x, z } = m.snapshot().enemies.find((e) => e.state === "empty");
+    m.place(x * 0.72, z * 0.72, Math.atan2(x, z));
+    m.step(90);
+  },
   "ink-steps"(m) {
     m.step(20);
     for (const c of ["hoang-hon", "ho-soi-trang", "den-long"]) m.forcePurge("World", c);
@@ -184,8 +203,61 @@ const SCENES = {
     m.step(170);
     m.step(30);
     m.hurt(1499);
-    while (m.snapshot().enemies[0].hp > 0) m.attack(), m.advance(1);
+    // He asks for a name and is left alone until he remembers his own.
+    while (m.snapshot().enemies[0].hp > 0) {
+      if (m.snapshot().plea === null) m.attack();
+      m.advance(1);
+    }
     m.step(60);
+  },
+  "water-remembers"(m) {
+    m.step(30);
+    m.forcePurge("World", "hoang-hon");
+    m.setCamera("overview");
+    m.step(400);
+  },
+  "water-pools"(m) {
+    m.step(30);
+    m.forcePurge("World", "hoang-hon");
+    m.forcePurge("World", "den-long");
+    m.setCamera("overview");
+    m.step(400);
+  },
+  "way-down"(m) {
+    m.step(30);
+    m.boss();
+    m.step(150);
+    m.place(2, 1, 0);
+    m.hurt(5000);
+    for (let i = 0; i < 900 && !m.snapshot().way; i++) m.advance(1);
+    for (let i = 0; i < 420; i++) m.place(-6.5, -2, Math.PI), m.step(1);
+  },
+  "letters-burnt"(m) {
+    m.step(30);
+    m.boss();
+    m.step(150);
+    for (const id of ["hoang-hon", "nhat-thiem"]) m.forcePurge(id === "hoang-hon" ? "World" : "Combat", id, true);
+    for (let i = 0; i < 200; i++) m.rest(), m.place(0.6, 2.4, Math.PI), m.step(1);
+  },
+  "boss-begging"(m) {
+    m.step(30);
+    m.place(0.6, -1.2, Math.PI);
+    m.boss();
+    m.step(200);
+    m.hurt(1499);
+    while (m.snapshot().plea === null) m.attack(), m.advance(1);
+    m.step(170);
+  },
+  "boss-given"(m) {
+    m.step(30);
+    m.place(0.6, -1.2, Math.PI);
+    m.boss();
+    m.step(200);
+    m.hurt(1499);
+    while (m.snapshot().plea === null) m.attack(), m.advance(1);
+    while (m.snapshot().plea < 2) m.advance(1);
+    m.extract();
+    m.step(260);
   },
   "bond-stranger"(m) {
     m.step(30);

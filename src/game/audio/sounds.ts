@@ -83,6 +83,14 @@ export const SOUNDS = {
     breath(v, { from: 3600, to: 500, life: 1.1, gain: 0.2, attack: 0.05, q: 0.9 });
     crackle(v, 9, 0.9, 0.16, 0.1);
   },
+  /** Eleven wooden names on a bronze ring, let go over stone: the blow, the hop, and the ring that will not lie still. */
+  names: (v: Voice) => {
+    for (const [delay, gain] of [[0, 0.5], [0.34, 0.26], [0.47, 0.17], [0.56, 0.12], [0.62, 0.08]] as const) {
+      metal(v, 392, [1, 2.32, 4.1], 0.7, gain * 0.5, delay);
+      breath(v, { from: 1500, to: 620, life: 0.06, gain, attack: 0.001, delay, q: 2.2 });
+      tone(v, { from: 230, to: 150, life: 0.07, gain: gain * 0.7, delay, type: "triangle" });
+    }
+  },
   /** All the names leave at once. */
   bossFalls: (v: Voice) => {
     metal(v, 73, GONG, 4, 0.42);

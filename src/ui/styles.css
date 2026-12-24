@@ -122,6 +122,8 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 /* His voice goes along the letters that are left. `written` stays in the list, or it would start again afterwards. */
 .foe[data-reading] .foe-name .word > span:not([data-erased]) { animation: written 0.9s backwards, read 0.5s calc(var(--read) * 1.3s) both; }
 .foe-name [data-erased] { opacity: 0.13; filter: blur(3px); translate: 0 5px; }
+/* Burned, and not only worn: charcoal, and it stays where it was. */
+.foe-name [data-charred] { opacity: 0.85; filter: none; translate: none; color: #3a3431; -webkit-text-stroke-color: rgb(158 59 46 / 0.55); transition: color 1.4s, opacity 0.9s, filter 0.9s; }
 .foe-hint {
   display: inline-block;
   margin-top: 0.2rem;
@@ -150,6 +152,31 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 .extract kbd { position: absolute; top: 23px; font-size: 24px; border: 0; }
 .extract p { padding: 0.15rem 0.7rem; background: var(--panel); border-radius: 3px; font-weight: 600; white-space: nowrap; }
 .extract[data-empty] { opacity: 0.75; }
+/* The picture is his. The cards leave it, and the two answers take their place, clear of both of them. */
+.hud:has(.plea):not(:has(.prices)) .deck { position: absolute; visibility: hidden; }
+.hud:has(.plea):not(:has(.prices)) .lower { bottom: 144px; }
+/* The hand is open. A wide window has room for the prices beside his question. Elsewhere, and where the cards are the
+   buttons, the question makes way for them: `E` and `J`, or the lit button, still answer. */
+[data-touch] .hud:has(.prices) .cue.plea { visibility: hidden; }
+@media (max-width: 1000px) { .hud:has(.prices) .cue.plea { visibility: hidden; } }
+@media (min-width: 1001px) {
+  :root:not([data-touch]) .hud:has(.plea) .deck { position: absolute; visibility: hidden; }
+  :root:not([data-touch]) .hud:has(.plea) .lower { bottom: 144px; }
+}
+/* A click between the two answers is not one of them. */
+.cue.plea { top: auto; bottom: 36px; gap: 0.5rem; pointer-events: auto; }
+.plea svg { width: 54px; }
+.plea .time { stroke: var(--lamp); }
+/* As long as he is deaf to a mashed key. */
+.plea ul { display: grid; grid-auto-flow: column; gap: 0.5rem; padding: 0; list-style: none; transition: opacity 0.35s; }
+.plea[data-deaf] ul { opacity: 0.3; }
+@media (max-width: 560px) {
+  .plea ul { grid-auto-flow: row; }
+  .hud:has(.plea):not(:has(.prices)) .lower { bottom: 190px; }
+}
+.plea button { padding: 0.35rem 0.9rem; font-weight: 600; white-space: nowrap; background: var(--panel); }
+.plea kbd { position: static; margin-right: 0.35rem; font-size: 14px; border: 1px solid var(--line); }
+
 
 .toast {
   pointer-events: none;
@@ -176,6 +203,8 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 .toast[data-below] { top: 162px; }
 .toast[data-voice] { color: var(--paper-2); font: 600 19px/1.4 var(--text); text-wrap: balance; animation-duration: 4.2s; }
 .toast[data-voice="boss"] { color: #c9c1ff; }
+/* Nobody's name stands up there yet: what calls does not lie on the board over the gate. */
+.toast[data-high] { top: 20px; }
 
 @keyframes cue-in { from { opacity: 0; scale: 1.25; } }
 @keyframes read { 0% { opacity: 0.35; } 40% { opacity: 1; color: #c9c1ff; translate: 0 -3px; } 100% { opacity: 1; } }
@@ -191,6 +220,9 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 }
 .talk-prompt { padding: 0.35rem 0.9rem; background: var(--panel); border-radius: 4px; }
 .talk-prompt kbd { margin-right: 0.35rem; }
+/* Dim for as long as a key that was still being mashed is no answer. */
+.talk-prompt.calling { color: #cfc6ff; animation: heard 0.8s; }
+@keyframes heard { from, 85% { opacity: 0.3; } }
 
 /* ---------------------------------------------------------------- dialogue */
 
@@ -318,6 +350,13 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 .card[data-decay="Voided"] .card-name { text-decoration: line-through; }
 .card[data-decay="Voided"] .decay { translate: 0 -76px; }
 .card[data-small][data-decay="Voided"] .decay { translate: 0 -62px; }
+/* Given away: nothing burned. An empty frame, and somebody else has what was in it. */
+.card[data-given][data-decay="Voided"] { background: rgb(15 17 16 / 0.7); border: 1px dotted var(--lamp); clip-path: none; }
+.card[data-given][data-decay="Voided"]::before { content: none; }
+.card[data-given][data-decay="Voided"] .card-name { text-decoration: none; opacity: 0.55; }
+.card[data-given][data-decay="Voided"] .decay { translate: none; color: var(--lamp); }
+:is(.carried, .remains) [data-given][data-decay] :is(strong, span) { text-decoration: none; }
+:is(.carried, .remains) [data-given][data-decay] small { color: var(--lamp); }
 @keyframes burn {
   0% { clip-path: polygon(0 0, 100% 0, 100% 100%, 93% 100%, 88% 100%, 79% 100%, 70% 100%, 61% 100%, 52% 100%, 43% 100%, 34% 100%, 24% 100%, 15% 100%, 8% 100%, 0 100%); background: var(--lamp); }
   35% { background: var(--seal-deep); }
@@ -386,27 +425,32 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
     inset: auto 0 0;
     margin: 0 auto 12px;
     width: min(1240px, calc(100vw - 32px));
-    max-height: 48dvh;
+    max-height: calc(100dvh - 24px);
     padding: 1rem 1.4rem;
     background: rgb(22 25 24 / 0.92);
   }
   .purge::backdrop { background: none; }
-  .purge form { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.7rem 1.6rem; }
+  /* The button has a column of its own and the cards one row, whatever is chosen: nothing moves under the pointer. */
+  .purge form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(190px, 230px); align-items: center; gap: 0.6rem 1.6rem; }
   .purge header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 1rem; }
   .purge h1 { font-size: 30px; }
-  .purge fieldset { margin: 0.3rem 0 0; gap: 8px; }
-  .purge .card { height: 122px; }
+  .purge fieldset { flex-wrap: nowrap; margin: 0.3rem 0 0; gap: 8px; }
+  .purge .card { flex: 0 1 98px; min-width: 0; height: 122px; }
   .purge .price { display: contents; }
   .price .primary { grid-area: 2 / 2; }
   /* The sentence and the tip share a line. */
-  .price blockquote { grid-area: 3 / 1 / 4 / -1; max-width: 50%; }
-  .purge .tip { grid-area: 3 / 1 / 4 / -1; justify-self: end; max-width: 48%; margin: 0; font-size: 13px; text-align: right; text-wrap: balance; }
-  .price dl { grid-column: 1 / -1; grid-template-columns: 1.35fr 1fr 1.25fr; gap: 0.4rem 1.6rem; margin: 0; font-size: 14px; line-height: 1.36; min-height: 7.4em; align-content: start; }
+  .price blockquote { grid-area: 3 / 1 / 4 / -1; max-width: 62%; font-size: 17px; }
+  .purge .tip { grid-area: 3 / 1 / 4 / -1; justify-self: end; max-width: 36%; margin: 0; font-size: 13px; text-align: right; text-wrap: balance; }
+  .price dl { grid-column: 1 / -1; grid-template-columns: 1.15fr 1.25fr 1.2fr; gap: 0.4rem 1.6rem; margin: 0; font-size: 13.5px; line-height: 1.34; min-height: 8.6em; align-content: start; }
   .price dd { margin-bottom: 0.1rem; }
 }
 @media (min-width: 1160px) and (min-height: 640px) and (max-height: 740px) {
-  .purge { max-height: 54dvh; }
+  .purge { padding: 0.7rem 1.4rem; }
+  .purge form { row-gap: 0.4rem; }
+  .purge h1 { font-size: 25px; }
+  .purge .card { height: 106px; }
   .purge .tip { display: none; }
+  .price blockquote { max-width: none; }
 }
 
 /* ---------------------------------------------------------------- drawer, perf */
@@ -509,11 +553,20 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 
 .ending { background: linear-gradient(90deg, rgb(16 19 18 / 0.95), rgb(16 19 18 / 0.82) 50%, rgb(16 19 18 / 0.05) 74%); }
 .ending h1:focus { outline: 0; box-shadow: none; }
-.ending h1 { font-size: clamp(44px, 8vw, 100px); }
+.ending h1 { font-size: clamp(44px, 6vw, 86px); }
 .ending[data-ending="no-self"] { background: linear-gradient(90deg, rgb(240 234 223 / 0.96), rgb(240 234 223 / 0.84) 50%, rgb(240 234 223 / 0.04) 74%); color: var(--ink-2); }
 .ending[data-ending="no-self"] button:not(.primary) { color: var(--paper); }
 .ending[data-ending="no-self"] .primary { background: var(--ink-2); border-color: var(--ink-2); color: var(--paper); }
 .ending .subtitle { font-size: 18px; margin-top: -0.9rem; }
+/* A phone on its side: his words stand where the hint stood, above both faces. The panel says the same as the hint. */
+@media (max-width: 1000px) and (max-height: 420px) {
+  .hud[data-kneels]:has(.toast[data-voice="boss"]) .foe-hint { display: none; }
+  .hud[data-kneels] .toast[data-voice="boss"] { top: min(60px, 16dvh); }
+}
+/* A tablet: what a soldier says stands beside the panel and not on its corner. */
+@media (min-width: 1001px) and (max-width: 1100px) { .toast:not([data-voice="boss"]) { left: calc(50% + 150px); } }
+/* A laptop: the last button keeps its distance to the edge. */
+@media (max-height: 740px) and (min-width: 761px) { .ending { gap: 0.8rem; } .ending h1 { font-size: clamp(44px, 6vw, 72px); } }
 .remains { max-width: min(660px, 56vw); display: flex; flex-wrap: wrap; gap: 0.6rem 1.3rem; list-style: none; padding: 0; }
 .remains li { display: grid; justify-items: center; width: 92px; text-align: center; font-size: 12.5px; line-height: 1.3; }
 .remains .glyph { width: 42px; height: 42px; }
@@ -590,6 +643,7 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
   .foe-hint { margin-top: 12px; font-size: 11.5px; }
   .toast, .toast[data-voice] { top: 82px; padding: 0.25rem 0.8rem; font-size: 15px; }
   .toast[data-below] { top: 116px; }
+  .toast[data-high] { top: 10px; }
   .cue { top: 36%; }
   .extract svg { width: 64px; height: 64px; }
   .deck { flex-direction: row; align-items: end; justify-content: center; gap: 10px; }
@@ -616,3 +670,12 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
   .toast { animation: toast 2.8s forwards !important; }
   .toast[data-voice] { animation-duration: 4.2s !important; }
 }
+
+/* "Combat" is longer than "Chiến": the number of the key stays readable beside it. */
+@media (max-width: 760px), (max-height: 700px) { .deck .card .domain { font-size: 9px; line-height: 14px; padding: 0 0.15rem; } }
+@media (max-width: 1000px) and (max-height: 520px) {
+  .deck .card > kbd { top: 3px; left: 3px; font-size: 9.5px; }
+  .deck .card .domain { font-size: 8.5px; padding: 0 0.1rem; }
+}
+/* In a narrow window the call stands beside the panel and under the buttons. */
+@media (max-width: 640px) and (min-height: 521px) { .toast[data-high] { left: calc(50% + 109px); top: 56px; max-width: calc(100% - 234px); } }

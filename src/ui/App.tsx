@@ -1,4 +1,4 @@
-import { tr } from "../i18n";
+import { t, tr } from "../i18n";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Game } from "../game/Game";
 import { createDebugApi } from "../game/snapshot";
@@ -7,7 +7,7 @@ import { DialogueBox } from "./DialogueBox";
 import { EndingScreen, FailureScreen, LoadingScreen, PauseMenu, TitleScreen } from "./Screens";
 import { RotateScreen, TouchControls } from "./TouchControls";
 import { useMedia } from "./useMedia";
-import { BurnPrices, ExtractPrompt, FoeName, ParryCue, StatusPanel, Toast, TopBar } from "./Hud";
+import { BurnPrices, ExtractPrompt, FoeName, ParryCue, PleaPrompt, StatusPanel, Toast, TopBar } from "./Hud";
 import { MemoryDeck } from "./MemoryDeck";
 import { MemoryLog } from "./MemoryLog";
 import { PerfOverlay } from "./PerfOverlay";
@@ -86,14 +86,25 @@ interface PlayHudProps {
 
 function PlayHud({ game, state, touch, hidden, covered }: PlayHudProps) {
   return (
-    <div className="hud" inert={hidden || covered} data-dim={hidden || undefined} data-witness={state.witness || undefined}>
+    <div className="hud" inert={hidden || covered} data-dim={hidden || undefined} data-witness={state.witness || undefined} data-kneels={state.kneels || undefined}>
       <StatusPanel state={state} />
       <FoeName foe={state.foe} />
       <TopBar game={game} muted={state.sound.muted} />
       {state.parryCue !== null && !state.extract && <ParryCue key={state.parryCue.key} lesson={state.parryCue.lesson} />}
       {state.extract && <ExtractPrompt key={state.extract.key} game={game} extract={state.extract} />}
-      {state.voice && <Toast key={state.voice.key} text={state.voice.text} voice={state.voice.who} />}
+      {state.plea && <PleaPrompt key={state.plea.key} game={game} />}
+      {state.voice && <Toast key={state.voice.key} text={state.voice.text} voice={state.voice.who} high={state.voice.who === "boss" && !state.foe} />}
       <div className="lower">
+        {state.calling && state.line?.mode !== "talk" && (
+          <p className="talk-prompt calling">
+            <kbd>E</kbd> {t("Thưa: “Dạ, con đây.”")}
+          </p>
+        )}
+        {state.canReturn && state.line?.mode !== "talk" && (
+          <p className="talk-prompt">
+            <kbd>E</kbd> {t("Trả lại đòn cho người lính")}
+          </p>
+        )}
         {state.canTalk && state.line?.mode !== "talk" && (
           <p className="talk-prompt">
             <kbd>E</kbd> {tr`Nói chuyện với ${state.speaker}`}

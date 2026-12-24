@@ -8,6 +8,7 @@ import {
   Fog,
   Group,
   HemisphereLight,
+  MathUtils,
   Mesh,
   Points,
   PointLight,
@@ -19,12 +20,14 @@ import type { MeshBasicMaterial, Scene } from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
 import { NOISE_GLSL } from "../vfx/inkErosionShader";
-import { INK_FRONT_GLSL, inkDream, inkOrigin, inkSky, SKY_REACH } from "../vfx/inkFront";
+import { INK_FRONT_GLSL, inkDream, inkOrigin, inkPond, inkSky, POND_KEEPS_GLSL, SKY_REACH } from "../vfx/inkFront";
 import { inkShared } from "../vfx/inkMaterial";
 import type { InkMaterials } from "../vfx/inkMaterial";
 import type { WorldMemoryPass } from "../vfx/worldMemoryPass";
 import { dress } from "./Assets";
 import type { Assets, Dress } from "./Assets";
+import { Blossoms } from "./Blossoms";
+import { GatePlaque } from "./GatePlaque";
 
 const skyVertex = /* glsl */ `
 varying vec3 vDir;
@@ -37,6 +40,7 @@ void main() {
 
 const skyFragment = /* glsl */ `
 uniform float uInk, uTime;
+uniform float uWaits;  // how well the pond is remembered: it mirrors the moon, and whoever sits there
 uniform vec3 uFog;
 varying vec3 vDir;
 ${NOISE_GLSL}
@@ -44,6 +48,31 @@ ${INK_FRONT_GLSL}
 // Sampled on a circle, not on the angle, so the horizon has no seam behind the player.
 float ridge(vec2 q, float scale, float seed) {
   return ink_fbm(q * scale + seed) * 0.72 + ink_noise(q * scale * 5.0 + seed) * 0.10;
+}
+float drawn_line(vec2 p, vec2 a, vec2 b, float w0, float w1) {
+  vec2 ab = b - a;
+  float t = clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);
+  return length(p - a - ab * t) - mix(w0, w1, t);
+}
+// The banyan on the moon and the man under it. p: -1..1 across the disc. x: the tree, y: the man.
+vec2 moon_story(vec2 p) {
+  float fray = (ink_fbm(p * 9.0 + 2.0) - 0.467) * 0.16;
+  float ground = p.y + 0.30 + 0.07 * p.x - 0.05 * sin(p.x * 5.0) + fray * 0.5;
+  float tree = max(ground, length(p * vec2(0.75, 1.0) - vec2(0.02, -0.62)) - 0.62);
+  tree = min(tree, drawn_line(p, vec2(-0.20, -0.34), vec2(-0.10, 0.16), 0.105, 0.055));
+  tree = min(tree, drawn_line(p, vec2(-0.12, 0.06), vec2(0.22, 0.30), 0.050, 0.022));
+  tree = min(tree, drawn_line(p, vec2(-0.12, 0.10), vec2(-0.40, 0.34), 0.045, 0.020));
+  tree = min(tree, drawn_line(p, vec2(0.12, 0.24), vec2(0.10, -0.30), 0.010, 0.016));
+  tree = min(tree, drawn_line(p, vec2(-0.36, 0.26), vec2(-0.37, -0.28), 0.010, 0.016));
+  float leaves = min(length((p - vec2(-0.12, 0.44)) * vec2(0.86, 1.25)) - 0.36, length((p - vec2(0.24, 0.36)) * vec2(1.0, 1.3)) - 0.23);
+  leaves = min(leaves, length((p - vec2(-0.44, 0.36)) * vec2(1.0, 1.3)) - 0.20);
+  tree = min(tree, leaves + fray * 1.5);
+  float man = length(p - vec2(0.335, -0.085)) - 0.050;
+  man = min(man, drawn_line(p, vec2(0.345, -0.155), vec2(0.36, -0.290), 0.045, 0.075));
+  man = min(man, drawn_line(p, vec2(0.36, -0.300), vec2(0.235, -0.220), 0.045, 0.036));
+  man = min(man, drawn_line(p, vec2(0.235, -0.215), vec2(0.215, -0.335), 0.034, 0.030));
+  man = min(man, drawn_line(p, vec2(0.33, -0.115), vec2(0.255, -0.190), 0.022, 0.022));
+  return smoothstep(0.018, -0.018, vec2(tree, man));
 }
 void main() {
   vec3 d = normalize(vDir);
@@ -67,10 +96,16 @@ void main() {
   float m = distance(d, moonDir);
   float disc = smoothstep(0.093, 0.089, m);
   float craters = ink_fbm(d.xy * 26.0 + 3.0);
-  vec3 moon = mix(vec3(1.55, 1.38, 1.12), vec3(1.05, 0.90, 0.80), smoothstep(0.42, 0.72, craters));
+  // A lamp behind paper, and not a hole in the sky: there is somebody on it.
+  vec3 moon = mix(vec3(1.20, 1.02, 0.75), vec3(0.98, 0.81, 0.60), smoothstep(0.42, 0.72, craters)) * (1.0 - 0.14 * smoothstep(0.55, 1.0, m / 0.091));
+  vec3 aside = normalize(cross(moonDir, vec3(0.0, 1.0, 0.0)));
+  vec2 told = m < 0.10 ? moon_story(vec2(dot(d - moonDir, aside), dot(d - moonDir, cross(aside, moonDir))) / 0.091) : vec2(0.0);
+  moon *= mix(vec3(1.0), vec3(0.52, 0.48, 0.56), told.x);
+  moon *= mix(vec3(1.0), vec3(0.26, 0.23, 0.32), told.y * uWaits);
   moon = mix(moon, vec3(0.60, 0.075, 0.05), ink);
   color = mix(color, moon, disc);
-  color += vec3(0.62, 0.40, 0.28) * exp(-m * 5.5) * 0.55 * (1.0 - ink);
+  color += vec3(0.62, 0.40, 0.28) * exp(-m * 5.5) * 0.55 * (1.0 - ink) * (1.0 - 0.75 * disc);
+  color += vec3(0.30, 0.20, 0.13) * exp(-max(m - 0.091, 0.0) * 34.0) * (1.0 - disc) * (1.0 - ink);
 
   // Cloud bands: broad horizontal strokes
   float band = ink_fbm(vec2(q.x * 2.2 + uTime * 0.004, h * 15.0 + q.y * 1.6));
@@ -93,6 +128,9 @@ void main() {
 }
 `;
 
+/** The mist of the evening the ronin came back. */
+const DUSK = new Color("#4a3f5e");
+
 const pondVertex = /* glsl */ `
 uniform mat4 textureMatrix;
 varying vec4 vMirror;
@@ -114,14 +152,20 @@ varying vec4 vMirror;
 varying vec3 vWorld;
 ${NOISE_GLSL}
 ${INK_FRONT_GLSL}
+${POND_KEEPS_GLSL}
 void main() {
   float ink = uInk > 0.0 ? ink_front(vWorld, uInk) : 0.0;
+  // What burned up there is still down here, for as long as the pond itself is remembered.
+  float keeps = uInk > 0.0 ? pond_keeps(vWorld) : 0.0;
+  ink = min(ink, 1.0 - keeps);
   float dist = length(vWorld - cameraPosition);
   vec3 view = normalize(cameraPosition - vWorld);
   vec2 q = vWorld.xz * 0.55;
   float n1 = ink_fbm(q + vec2(uTime * 0.05, uTime * 0.03));
   float n2 = ink_fbm(q * 2.3 - vec2(uTime * 0.07, 0.0));
   vec2 ripple = (vec2(n1, n2) - 0.47) * 0.034 * smoothstep(60.0, 8.0, dist);
+  // At the stone a coloured reflection would come apart into snakes.
+  ripple *= mix(1.0, smoothstep(0.0, 2.5, length(vWorld.xz) - 11.6), keeps);
   float fresnel = 0.42 + 0.58 * pow(1.0 - clamp(view.y, 0.0, 1.0), 2.6);
 
   vec3 deep = mix(vec3(0.020, 0.030, 0.062), vec3(0.58, 0.545, 0.48), ink);
@@ -144,17 +188,17 @@ void main() {
     dry = mix(dry, vec3(0.050, 0.055, 0.053), ring * drawn);
     haze = drawn;
   }
-  vec3 c = mix(dry, lit, uMirror);
+  vec3 c = mix(dry, lit, max(uMirror, keeps));
   float glint = smoothstep(0.62, 0.72, n2) * smoothstep(34.0, 6.0, dist) * 0.05 * uMirror * (1.0 - ink);
   c += glint;
   // Mist hides water. It would also hide a drawing of water, so it stands further off on paper.
-  c = mix(c, uFog, smoothstep(mix(20.0, 34.0, haze), mix(56.0, 84.0, haze), dist));
+  c = mix(c, mix(uFog, vec3(${DUSK.r.toFixed(4)}, ${DUSK.g.toFixed(4)}, ${DUSK.b.toFixed(4)}), keeps), smoothstep(mix(20.0, 34.0, haze), mix(56.0, 84.0, haze), dist));
   gl_FragColor = vec4(c, 1.0);
 }
 `;
 
 const petalVertex = /* glsl */ `
-uniform float uTime, uPixelHeight;
+uniform float uTime, uPixelHeight, uInk;
 attribute vec4 aSeed;
 varying float vGrow;
 varying float vTone;
@@ -173,6 +217,8 @@ void main() {
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
   gl_PointSize = uPixelHeight * 0.085 * (0.6 + 0.8 * aSeed.z) * vGrow / max(1.0, -mv.z);
+  // On paper a petal of two pixels is dirt on the lens.
+  if (uInk > 0.5 && gl_PointSize < 3.0) vGrow = 0.0;
 }
 `;
 
@@ -189,12 +235,20 @@ void main() {
   c.y *= 1.7 + 1.1 * abs(sin(vSpin * 0.7));
   if (dot(c, c) > 0.8) discard;
   vec3 pink = mix(vec3(0.80, 0.32, 0.42), vec3(1.0, 0.70, 0.72), vTone);
-  gl_FragColor = vec4(mix(pink, vec3(0.03), uInk), 0.92);
+  // Drawn with a dry brush, and one in seven with the seal.
+  vec3 drawn = mix(vec3(0.45), vec3(0.62, 0.055, 0.035), step(0.85, vTone));
+  gl_FragColor = vec4(mix(pink, drawn, uInk), 0.92);
 }
 `;
 
+/** How many of them line the way down, two by two. */
+const LANE = 36;
+/** Seconds until the last pair of them is there. */
+const LANE_TIME = 6;
+
 const lampVertex = /* glsl */ `
-uniform float uTime, uPixelHeight, uLit;
+#define LANE ${LANE.toFixed(1)}
+uniform float uTime, uPixelHeight, uLit, uLane;
 attribute vec4 aSeed;   // angle, ring, tone, turn in which it goes out
 varying float vLit;
 varying float vTone;
@@ -211,6 +265,18 @@ void main() {
   vLit += 0.9 * smoothstep(0.05, 0.0, abs(uLit - aSeed.w - 0.02)) * step(uLit, 0.985);
   vTone = aSeed.z;
   vFar = smoothstep(46.0, 40.0, r) * smoothstep(13.2, 14.4, r);
+  float id = float(gl_VertexID);
+  if (uLane > 0.0 && id < LANE) {
+    // The way down is open. Pair after pair they are gone where they were, and there on both sides of it.
+    float pair = floor(id * 0.5);
+    float s = clamp(uLane * 1.6 - pair / (LANE * 0.5) * 1.2, 0.0, 0.4) / 0.4;
+    float side = mod(id, 2.0) * 2.0 - 1.0;
+    if (s > 0.5) {
+      p = vec3(side * (1.35 + 0.10 * pair) + 0.10 * sin(uTime * 0.6 + aSeed.x * 40.0), p.y, -15.2 - pair * 1.15);
+      vFar = 1.0;
+    }
+    vFar *= abs(2.0 * s - 1.0);
+  }
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
   gl_PointSize = uPixelHeight * 0.95 * (0.75 + 0.5 * aSeed.z) * vFar / max(1.0, -mv.z);
@@ -247,8 +313,10 @@ const REFLECTION_SIZE = 768;
 /** The courtyard, its light and everything the World memories keep alive in it. */
 export class Arena {
   readonly group = new Group();
+  readonly plaque: GatePlaque;
+  readonly blossoms: Blossoms;
   readonly sockets = new Map<string, Vector3>();
-  readonly fog = new Fog("#4a3f5e", 24, 74);
+  readonly fog = new Fog(DUSK.clone(), 24, 74);
   private readonly sun = new DirectionalLight("#ffc9a0", 2.7);
   private readonly sky = new HemisphereLight("#8f96d6", "#4a3c50", 1.9);
   private readonly lamps: PointLight[] = [];
@@ -258,7 +326,9 @@ export class Arena {
   private readonly mirrorRender: Mesh["onBeforeRender"];
   /** Strength of the festival memory: which of the floating lanterns still burn. */
   private readonly lit = { value: 1 };
-  private watched = 0;
+  private readonly mist = DUSK.clone();
+  /** 0..1: the lanterns that line the way down the mountain. */
+  private readonly lane = { value: 0 };
   private readonly uniforms = {
     uInk: inkShared.uInk,
     uTime: inkShared.uTime,
@@ -267,6 +337,7 @@ export class Arena {
     uInkOrigin: inkOrigin,
     uInkSky: inkSky,
     uInkDream: inkDream,
+    uWaits: { value: 1 },
   };
 
   constructor(scene: Scene, assets: Assets, materials: InkMaterials, registry: DisposalRegistry, reflection = REFLECTION_SIZE) {
@@ -313,6 +384,8 @@ export class Arena {
           uFog: { value: new Color() },
           uInkOrigin: { value: null },
           uInkSky: { value: 0 },
+          uInkDream: { value: 0 },
+          uInkPond: { value: null },
         },
         vertexShader: pondVertex,
         fragmentShader: pondFragment,
@@ -327,13 +400,21 @@ export class Arena {
     pondUniforms.uFog = this.uniforms.uFog;
     pondUniforms.uInkOrigin = this.uniforms.uInkOrigin;
     pondUniforms.uInkSky = this.uniforms.uInkSky;
+    pondUniforms.uInkDream = this.uniforms.uInkDream;
+    pondUniforms.uInkPond = inkPond;
+    inkPond.value.set(y, 1);
     // Points are sized in pixels, and the mirror has fewer of them.
     const draw = this.pond.onBeforeRender;
     this.mirrorRender = (...args) => {
       const { uPixelHeight } = inkShared;
       const full = uPixelHeight.value;
       uPixelHeight.value = Math.round(reflection * 0.6);
+      const { uInk } = inkShared;
+      const [ink, sky] = [uInk.value, inkSky.value];
+      // The mirror is drawn as if nothing had burned. How much of that the water keeps is decided where it is painted.
+      if (ink > 0) this.evening(0, 0, DUSK);
       draw.apply(this.pond, args);
+      if (ink > 0) this.evening(ink, sky, this.mist);
       uPixelHeight.value = full;
     };
     registry.track(this.pond);
@@ -373,6 +454,8 @@ export class Arena {
     }
 
     this.group.add(model, this.pond, dome, this.sun, this.sun.target, this.sky, ...this.lamps, this.petals(registry), this.festival(registry, y));
+    this.plaque = new GatePlaque(this.group, registry);
+    this.blossoms = new Blossoms(this.group, model.getObjectByName("blossoms") as Mesh, this.uniforms, registry);
     scene.add(this.group);
     scene.fog = this.fog;
   }
@@ -385,31 +468,52 @@ export class Arena {
   /** A new run: the water shows what is remembered now, without watching it go. */
   reset(pass: WorldMemoryPass): void {
     this.lit.value = pass.current.lantern;
-    this.watched = 0;
+    this.lane.value = 0;
   }
 
-  update(pass: WorldMemoryPass, time: number): void {
+  /** How far the way down is lined with lanterns, for checks. */
+  get lined(): number {
+    return this.lane.value;
+  }
+
+  /** How many of the lights on the pond still burn, 0..1. */
+  get lights(): number {
+    return this.lit.value;
+  }
+
+  /** The lights go out in real time: behind the purge dialog the clock of the world stands still. */
+  update(pass: WorldMemoryPass, time: number, realDt: number, way = false): void {
+    this.lane.value = MathUtils.clamp(this.lane.value + (way ? realDt : -realDt) / LANE_TIME, 0, 1);
     const { ink, lantern, reflection } = pass.current;
     inkShared.uTime.value = time;
-    this.uniforms.uFog.value.copy(pass.fogColor);
-    this.fog.color.copy(pass.fogColor);
+    this.mist.copy(pass.fogColor);
+    inkPond.value.y = reflection;
     const flicker = 0.92 + 0.08 * Math.sin(time * 9.1) * Math.sin(time * 5.3);
     // Dead lanterns are grey paper, not black holes.
     this.cores.color.copy(this.coreColor).multiplyScalar(lantern * flicker).addScalar(0.05 + 0.35 * ink);
     // The stone lamps dim with the memory. Out on the water it takes longer, one flame after another.
-    this.lit.value = Math.max(lantern, this.lit.value - Math.max(0, time - this.watched) * 0.2);
-    this.watched = time;
+    this.lit.value = Math.max(lantern, this.lit.value - realDt * 0.2);
     this.lamps.forEach((lamp, i) => {
       lamp.intensity = 13 * lantern * (0.9 + 0.1 * Math.sin(time * 7 + i * 2.4));
     });
+    this.evening(ink, inkSky.value, this.mist);
+    this.pondMaterial.uniforms.uMirror!.value = reflection;
+    this.uniforms.uWaits.value = reflection;
+    this.pond.onBeforeRender = reflection > 0.01 ? this.mirrorRender : NO_RENDER;
+  }
+
+  /** Light, air and ink of the evening he came back (0), or of what is left when it has burned (1). */
+  private evening(ink: number, sky: number, mist: Color): void {
+    inkShared.uInk.value = ink;
+    inkSky.value = sky;
+    this.uniforms.uFog.value.copy(mist);
+    this.fog.color.copy(mist);
     this.sun.color.set("#ffc9a0").lerp(WHITE, ink);
     this.sun.intensity = 2.7 + 0.7 * ink;
     this.sky.color.set("#8f96d6").lerp(PAPER, ink);
     this.sky.groundColor.set("#4a3c50").lerp(GREY, ink);
     this.sky.intensity = 1.9 + 0.5 * ink;
     inkShared.uRim.value.set("#8fa6d8").lerp(WHITE, ink);
-    this.pondMaterial.uniforms.uMirror!.value = reflection;
-    this.pond.onBeforeRender = reflection > 0.01 ? this.mirrorRender : NO_RENDER;
   }
 
   private get pondMaterial(): ShaderMaterial {
@@ -431,7 +535,7 @@ export class Arena {
     geometry.setAttribute("aSeed", new Float32BufferAttribute(seed, 4));
     const material = new ShaderMaterial({
       name: "ink-water-lamps",
-      uniforms: { ...this.uniforms, uLit: this.lit },
+      uniforms: { ...this.uniforms, uLit: this.lit, uLane: this.lane },
       vertexShader: lampVertex,
       fragmentShader: lampFragment,
       transparent: true,

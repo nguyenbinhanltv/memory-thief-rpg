@@ -19,6 +19,21 @@ const LONGEST_BARK = 5;
 /** While the picture is his face: the lamp goes out, he looks, and only then he speaks. */
 const { dark: DARK, word: WORD } = WITNESS;
 
+/**
+ * How long the master holds a line back: whoever speaks last silences everybody else. `left`: what is still being said.
+ * `homeward`: a soldier has just begun the half of his sentence that he could not finish for a long time.
+ */
+export function waitsFor(id: string, left: number, { forgetting = false, homeward = false } = {}): number {
+  // Only his own face when he recognises somebody is worth more.
+  if (homeward && !id.startsWith("known")) return Math.min(3.1, left);
+  if (id.startsWith("steal-")) return Math.min(2.4, left);
+  // The call, the pupil who heard it too, and then the master.
+  if (id.startsWith("both-")) return CALL + 0.85;
+  if (id.startsWith("called-")) return CALL;
+  if (/^(hollow-)?down/.test(id)) return 1.2;
+  return forgetting ? WORD : 0;
+}
+
 /** Which event makes which sound. Nothing here can change the game. */
 export function wireSound(sound: Soundscape, { combat, memory, npc, encounter }: Sources, forgetting: () => boolean): void {
   const c = combat.events;
@@ -39,6 +54,11 @@ export function wireSound(sound: Soundscape, { combat, memory, npc, encounter }:
   c.on("extractFailed", () => sound.play("nothing"));
   c.on("reclaim", () => sound.play("extract"));
   c.on("lowered", () => sound.play("home"));
+  let homeward = false;
+  c.on("home", () => {
+    sound.play("home");
+    homeward = true;
+  });
   c.on("denied", ({ reason }) => sound.play(reason === "burned" ? "dry" : "nothing"));
   c.on("swallow", () => sound.play("swallow"));
   c.on("recalled", () => sound.play("swallow"));
@@ -56,7 +76,8 @@ export function wireSound(sound: Soundscape, { combat, memory, npc, encounter }:
     const range = allegiance === "Ally" ? 1 : 0.3 + 0.7 * memory.bondStrength("name");
     // One after the other: the call, the pupil who heard it too, the master. And over the dead, the one note first.
     // He lets the soldier finish: what was taken is said first, and then what he thinks of it.
-    const wait = id.startsWith("steal-") ? Math.min(2.4, sound.left) : id.startsWith("both-") ? CALL + 0.85 : id.startsWith("called-") ? CALL : /^(hollow-)?down/.test(id) ? 1.2 : forgetting() ? WORD : 0;
+    const wait = waitsFor(id, sound.left, { forgetting: forgetting(), homeward });
+    homeward = false;
     sound.say(text, { ...THROATS.master, range }, mode === "bark" ? LONGEST_BARK - wait : undefined, wait);
   });
   npc.events.on("allegiance", ({ to }) => {

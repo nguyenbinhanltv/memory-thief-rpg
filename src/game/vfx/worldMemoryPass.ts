@@ -18,7 +18,7 @@ import {
 import type { PerspectiveCamera, Texture, WebGLRenderer } from "three";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
 import { erosionShared, NOISE_GLSL } from "./inkErosionShader";
-import { INK_FRONT_GLSL, inkDream, inkOrigin, inkSky, SKY_REACH } from "./inkFront";
+import { INK_FRONT_GLSL, inkDream, inkOrigin, inkPond, inkSky, POND_KEEPS_GLSL, SKY_REACH } from "./inkFront";
 import { inkShared } from "./inkMaterial";
 import { FULL_WORLD } from "./worldLayers";
 import type { WorldLayers } from "./worldLayers";
@@ -84,11 +84,13 @@ uniform sampler2D tColor, tDepth, tGlow, tGlowWide;
 uniform vec2 uTexel;
 uniform float uNear, uFar, uPixel, uTime;
 uniform float uSaturation, uInk, uWound, uFocus;
+uniform float uRonin, uHalf;  // metres from the lens to the ronin, and the tangent of half the angle it sees
 uniform mat4 uClipToWorld;
 uniform vec3 uEye;
 varying vec2 vUv;
 ${NOISE_GLSL}
 ${INK_FRONT_GLSL}
+${POND_KEEPS_GLSL}
 const vec3 PAPER = vec3(0.871, 0.823, 0.737);   // #F0EADF, linear
 const vec3 INK = vec3(0.0194, 0.0232, 0.0222);  // #262A29, linear
 
@@ -122,8 +124,15 @@ void main() {
   // it back: warm bloom keeps its own colour, and goes with the lanterns when that card burns.
   vec3 at = worldAt(vUv);
   float ink = uInk > 0.0 ? ink_front(at, uInk) : 0.0;
+  // The water has its own memory of the evening, and keeps its colours as long as that lasts.
+  float keeps = uInk > 0.0 && abs(at.y - uInkPond.x) < 0.06 && length(at.xz) > 11.3 ? pond_keeps(at) : 0.0;
+  ink = min(ink, 1.0 - keeps);
   float wet = 4.0 * ink * (1.0 - ink) * (1.0 - ink_far(at));
+  wet *= 1.0 - smoothstep(0.02, 0.2, keeps) * smoothstep(16.0, 26.0, length(at - uEye));
   float warm = smoothstep(0.02, 0.26, glow.r - glow.b) * step(0.001, uInk);
+  // So does gold, which is too thin to bloom. Embers have far less green in them, and stay seal red.
+  float gold = smoothstep(0.70, 1.00, hdr.r - hdr.b) * smoothstep(0.28, 0.36, (hdr.g - hdr.b) / max(hdr.r - hdr.b, 1e-3)) * step(0.001, uInk);
+  warm = max(warm, gold);
   ink *= 1.0 - warm;
   hdr += glow * mix(1.0, 0.25, ink);
   vec3 color = filmic(hdr * 1.12);
@@ -141,6 +150,11 @@ void main() {
     line = max(line, smoothstep(0.024, 0.10, crease(vUv, d, o * 2.0) * brush) * press * ink);
   }
   line *= 1.0 - smoothstep(26.0, 58.0, d);
+  if (at.y < 0.08 && length(at.xz) < 11.4) {
+    // A joint in the paving is two centimetres wide. Where that is less than a pixel it would come out as dots.
+    float wide = 0.022 / (d * 2.0 * uHalf * uTexel.y) * normalize(uEye - at).y;
+    line *= smoothstep(0.12, 0.42, wide);
+  }
   // Light painted over a line hides it. On paper the strokes are ink, so every line stays.
   line *= 1.0 - smoothstep(0.55, 0.95, max(hdr.r, max(hdr.g, hdr.b))) * (1.0 - ink);
   // So does any stroke of paint in front of it: alpha is what the strokes left uncovered.
@@ -150,7 +164,7 @@ void main() {
 
   // Drain the colour. Cinnabar holds on a little longer: it is the seal red that marks danger.
   float cinnabar = smoothstep(mix(0.22, 0.16, ink), mix(0.55, 0.40, ink), color.r - max(color.g, color.b));
-  vec3 drained = mix(vec3(luma), color, max(max(uSaturation, warm), cinnabar * 0.72));
+  vec3 drained = mix(vec3(luma), color, max(max(uSaturation, max(warm, keeps)), cinnabar * 0.72));
 
   // Ink on parchment: tones pulled apart, with the wash edge broken by paper fibre.
   float fibre = ink_fbm(vUv / uTexel * 0.012 / uPixel) - 0.5;
@@ -161,6 +175,15 @@ void main() {
   float orange = (hdr.g - hdr.b) / max(hdr.r - hdr.b, 1e-3);
   float seal = cinnabar * (1.0 - smoothstep(0.14, 0.24, orange));
   painted = mix(painted, vec3(0.42, 0.055, 0.034), seal * 0.95);
+  // Near is wet and far is water. Whoever fights is painted with a full brush, and what stands behind him
+  // with what is left in it. Its foot is in the mist. Measured from the ronin: the lens may be anywhere.
+  float air = ink > 0.0 ? smoothstep(uRonin + 5.0, uRonin + 20.0, d) * (1.0 - ink_far(at)) : 0.0;
+  float low = smoothstep(3.2, -0.2, at.y + 1.6 * (ink_fbm(at.xz * 0.13 + vec2(uTime * 0.02, 0.0)) - 0.47));
+  float mist = air * (0.22 + 0.40 * low) * (1.0 - seal);
+  // The water is a drawing of its own, and thin enough.
+  mist *= mix(1.0, 0.3, step(at.y, -0.3));
+  painted = mix(painted, PAPER * 0.985, mist);
+  line *= 1.0 - 0.75 * mist * ink;
   color = mix(drained, painted, ink);
   // The edge of a wash dries darker than the wash.
   color = mix(color, INK, wet * 0.42);
@@ -254,11 +277,14 @@ export class WorldMemoryPass {
           uInk: { value: 0 },
           uWound: { value: 0 },
           uFocus: { value: 0 },
+          uRonin: { value: 8 },
+          uHalf: { value: 0.4 },
           uClipToWorld: { value: new Matrix4() },
           uEye: { value: new Vector3() },
           uInkOrigin: inkOrigin,
           uInkSky: inkSky,
           uInkDream: inkDream,
+          uInkPond: inkPond,
         },
         vertexShader: vertex,
         fragmentShader: compositeFragment,
@@ -287,6 +313,11 @@ export class WorldMemoryPass {
 
   set wound(value: number) {
     this.composite.uniforms.uWound!.value = value;
+  }
+
+  /** Metres from the lens to the ronin. On paper everything well behind him is paler. */
+  set depth(value: number) {
+    this.composite.uniforms.uRonin!.value = value;
   }
 
   /** Darkens the picture behind the purge dialog. */
@@ -327,6 +358,7 @@ export class WorldMemoryPass {
   render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): void {
     this.composite.uniforms.uNear!.value = camera.near;
     this.composite.uniforms.uFar!.value = camera.far;
+    this.composite.uniforms.uHalf!.value = Math.tan((camera.fov * Math.PI) / 360);
     (this.composite.uniforms.uClipToWorld!.value as Matrix4).multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
     (this.composite.uniforms.uEye!.value as Vector3).setFromMatrixPosition(camera.matrixWorld);
     renderer.setRenderTarget(this.source);

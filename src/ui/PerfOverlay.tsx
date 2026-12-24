@@ -2,11 +2,10 @@ import { t, tr } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { Game } from "../game/Game";
 import { CAMERA_MODES } from "../game/engine/CameraRig";
-import type { CameraMode } from "../game/engine/CameraRig";
 import type { Domain } from "../game/types";
 import { DOMAIN_LABEL } from "../game/types";
 
-type DebugCamera = Exclude<CameraMode, "title" | "ending" | "witness">;
+type DebugCamera = (typeof CAMERA_MODES)[number];
 
 const CAMERA_LABEL: Record<DebugCamera, string> = {
   follow: "Theo sau",
@@ -20,7 +19,7 @@ const CAMERA_LABEL: Record<DebugCamera, string> = {
 export function PerfOverlay({ game }: { game: Game }) {
   const out = useRef<HTMLPreElement>(null);
   const [scrub, setScrub] = useState<number | null>(null);
-  const [camera, setCamera] = useState<DebugCamera>(game.rig.mode === "title" || game.rig.mode === "ending" || game.rig.mode === "witness" ? "follow" : game.rig.mode);
+  const [camera, setCamera] = useState<DebugCamera>(CAMERA_MODES.find((mode) => mode === game.rig.mode) ?? "follow");
 
   useEffect(
     () =>

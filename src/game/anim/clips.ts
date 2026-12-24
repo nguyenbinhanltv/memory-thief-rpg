@@ -187,7 +187,34 @@ export const SKILL_CLIPS: Record<SkillId, Clip> = {
   thon_danh: vortex,
 };
 
+const UPRIGHT: Pose = {
+  hips: [0, 0, 0], arm_upper_L: [-3, 0, 4], arm_lower_L: [-9, 0, 0], arm_upper_R: [4, 0, -5], arm_lower_R: [-12, 0, 0], weapon_grip: [160, 0, 0],
+  leg_upper_L: [-3, 6, 3], leg_lower_L: [5, 0, 0], leg_upper_R: [2, -6, -3], leg_lower_R: [4, 0, 0], lift: 0,
+};
+/** Somebody who has been robbed, on his way to the light and in front of it, and the same man on his way home. */
+export const LOST_STANCE = {
+  // The point of the blade trails just over the stone, whichever way he leans.
+  walks: { ...UPRIGHT, weapon_grip: [148, 0, 0], torso: [15, 0, 0], head: [22, 0, 4] },
+  stands: { ...UPRIGHT, weapon_grip: [156, 0, 0], torso: [5, 0, 0], head: [-9, 0, 6] },
+  home: { ...UPRIGHT, torso: [1, 0, 0], head: [-3, 0, 0], arm_upper_L: [-10, 0, 5], arm_lower_L: [-18, 0, 0] },
+} satisfies Record<string, Pose>;
+
 export const HELD = {
+  /** The boss on his knees, both hands open. */
+  beg: {
+    hips: [0, 0, 0], torso: [12, 0, 0], head: [-34, 0, 0], arm_upper_L: [-34, -10, 10], arm_lower_L: [-58, 0, 0], arm_upper_R: [-34, 10, -10], arm_lower_R: [-58, 0, 0],
+    weapon_grip: [96, 0, 0], lift: -1.02,
+  },
+  /** Nobody gave him one. The hands are down, and he looks at the stone. */
+  bow: {
+    hips: [0, 0, 0], torso: [30, 0, 0], head: [28, 0, 0], arm_upper_L: [-26, -6, 8], arm_lower_L: [-14, 0, 0], arm_upper_R: [-26, 6, -8], arm_lower_R: [-14, 0, 0],
+    weapon_grip: [96, 0, 0], lift: -1.04,
+  },
+  /** Standing as pupils stand, sword down, head bowed. */
+  pupil: {
+    hips: [0, 0, 0], torso: [9, 0, 0], head: [16, 0, 0], arm_upper_L: [-10, -6, 6], arm_lower_L: [-26, -20, 0], arm_upper_R: [-6, 6, -6], arm_lower_R: [-12, 0, 0],
+    weapon_grip: [150, 0, 0], leg_upper_L: [0, 6, 3], leg_lower_L: [4, 0, 0], leg_upper_R: [0, -6, -3], leg_lower_R: [4, 0, 0], lift: 0,
+  },
   parry: {
     torso: [2, -24, 0], head: [0, 20, 0], arm_upper_R: [-66, 34, 0], arm_lower_R: [-62, 0, 22], weapon_grip: [12, 0, 0],
     arm_upper_L: [-60, -26, 0], arm_lower_L: [-66, 0, 0], lift: -0.11, leg_upper_L: [-34, 8, 4], leg_lower_L: [44, 0, 0],

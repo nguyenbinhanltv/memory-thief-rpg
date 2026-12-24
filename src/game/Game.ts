@@ -6,11 +6,11 @@ import { CombatSystem, RECLAIM_BELOW } from "./combat/CombatSystem";
 import type { DenyReason } from "./combat/CombatSystem";
 import { SPAWN_TIME } from "./combat/EnemyAI";
 import type { EnemyAI } from "./combat/EnemyAI";
-import { angleDelta, BLADES, ENEMIES, PARRY_LEAD, SKILLS, STOLEN_CARDS, SWALLOWED_MOVE } from "./combat/moves";
+import { angleDelta, ASH, BLADES, ENEMIES, PARRY_LEAD, PLEA, SKILLS, SOLDIER_CARD, STANDS_UP, STOLEN_CARDS, SWALLOWED_MOVE } from "./combat/moves";
 import type { MoveId, SkillDef } from "./combat/moves";
 import { CameraRig } from "./engine/CameraRig";
 import { DisposalRegistry } from "./engine/DisposalRegistry";
-import { Encounter } from "./engine/Encounter";
+import { Encounter, WAY } from "./engine/Encounter";
 import { cappedPixelRatio, GameLoop } from "./engine/GameLoop";
 import { Input } from "./engine/Input";
 import { Resolution } from "./engine/Resolution";
@@ -20,13 +20,17 @@ import type { MemoryCard } from "./engine/MemoryEngine";
 import { createRandom } from "./engine/random";
 import { bossSays } from "./narrative/bossVoice";
 import type { BossFacts, BossMoment } from "./narrative/bossVoice";
+import { around, hides } from "./engine/around";
+import type { Body } from "./engine/around";
 import { framed, leaveFrame } from "./frame";
 import { previewBurn } from "./narrative/consequences";
 import type { BurnFate } from "./narrative/consequences";
 import { exportRun } from "./narrative/endings";
-import { lastWords } from "./narrative/lastWords";
+import { saveFaces, savedFaces } from "./narrative/faces";
+import { lastWords, wholeWords } from "./narrative/lastWords";
 import { NPCSystem } from "./narrative/NPCSystem";
 import type { SpokenLine } from "./narrative/NPCSystem";
+import { PLAQUE } from "./narrative/plaque";
 import { WITNESS } from "./narrative/witness";
 import { lastEnding, rememberEnding } from "./narrative/seenEndings";
 import { objectiveFor } from "./narrative/objective";
@@ -41,6 +45,7 @@ import { BLANK_WORLD, worldLayers } from "./vfx/worldLayers";
 import type { WorldLayers } from "./vfx/worldLayers";
 import { WorldMemoryPass } from "./vfx/worldMemoryPass";
 import { EnemyView, MentorView, RoninView } from "./world/ActorView";
+import { Shade } from "./world/Shade";
 import { eyeParts } from "./world/Eyes";
 import type { EyeParts } from "./world/Eyes";
 import { LastPicture } from "./world/LastPicture";
@@ -54,9 +59,20 @@ const BARK_TIME = 5.2;
 const PURGE_DELAY = 0.65;
 /** As long as the voice animation in styles.css. */
 const VOICE_TIME = 4.2;
+/** Nobody's enemy, and still to be seen. */
+const STAYS = new Set(["pupil", "empty", "home"]);
+/** What the master called him. The screen never shows it before it is his again. */
+const HIS_NAME = "Vãn Quy";
+/** The way down begins under the board. */
+const GATE = { x: 0, z: -13 };
+/** How long the boss waits before he remarks on a fire: the master speaks first. */
+const REMARK = 2.8;
 /** A fall gives time to look at what goes: seconds, and the share of them before the fire. */
+/** What the bar says over somebody who was refused a name. */
+const NAMELESS = "Nó đi mà không có tên";
 /** The world while the ronin goes down. */
 const FALLING = 0.12;
+const OWN_MEMORIES = PLAQUE.length - 1;
 /** How much of a loss is shown while it is only a thought. The rest belongs to the fire. */
 const THOUGHT: Record<keyof WorldLayers, number> = { saturation: 0.7, ink: 0.7, sky: 0.7, lantern: 0.94, reflection: 0.9 };
 const BURN = { life: 2.4, hold: 0.36 };
@@ -99,6 +115,8 @@ export class Game {
   /** The card the player is looking at in the purge dialog, and for how many seconds he has looked at each. */
   private thought: string | null = null;
   private readonly pondered = new Map<string, number>();
+  /** The dialog has opened on this card. Nobody has picked it up yet. */
+  private offered = false;
   /** The dialog leaves the courtyard in sight. */
   private roomy = false;
   /** A World memory has burned: the paper has its place. */
@@ -117,6 +135,8 @@ export class Game {
   /** Scripts burn memories without the staging. */
   private scripted = false;
   private readonly enemyViews = new Map<EnemyAI, EnemyView>();
+  /** Whatever calls from under the gate before the boss is there. */
+  private shade: Shade | null = null;
   private readonly spawnMentor: Vec2 = { x: 0, z: 0 };
   private readonly watchPoint: Vec2 = { x: 0, z: 0 };
   private readonly spawnPlayer: Vec2 = { x: 0, z: 0 };
@@ -141,6 +161,10 @@ export class Game {
   private slowLeft = 0;
   /** Seconds the camera stays on the Mentor for a story beat. */
   private beatLeft = 0;
+  /** The prices on the screen count what the fire does to the boss. */
+  private priced = false;
+  /** What the boss will say about the fire, once the master has had his word about it. Seconds, and how many fires. */
+  private remark: { left: number; fires: number } | null = null;
   /** How long the line of a boss or a soldier still stands. It waits behind the pause menu, like everything. */
   private voiceLeft = 0;
   private autoMentor = false;
@@ -177,7 +201,7 @@ export class Game {
     this.npc = new NPCSystem(this.memory);
     this.ui = new UiBridge({
       phase: "loading", progress: 0, error: null, memory: this.memory.state, npc: this.npc.state, speaker: this.npc.speaker,
-      line: null, purge: null, extract: null, parryCue: null, swallowed: [], canTalk: false, foe: null, objective: "",
+      line: null, purge: null, extract: null, plea: null, parryCue: null, swallowed: [], canTalk: false, canReturn: false, calling: false, foe: null, objective: "",
       blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, voice: null, witness: false, logOpen: false, perfOpen: false, summary: null, sound: { volume: this.sound.volume, muted: this.sound.muted }, firstTime: false, frayed: false, arming: null,
     });
 
@@ -292,6 +316,7 @@ export class Game {
     this.mentor = new MentorView(this.scene, this.assets, this.materials, this.registry, this.eyes);
     this.last = new LastPicture(this.scene, this.assets, this.materials, this.registry);
     this.combat = new CombatSystem(this.memory, this.npc, () => this.random());
+    this.combat.faces = savedFaces();
     this.encounter = new Encounter(this.combat, this.npc, this.memory, {
       player: this.spawnPlayer,
       mentor: this.spawnMentor,
@@ -320,10 +345,12 @@ export class Game {
     this.random = createRandom(this.loop.manual ? this.seed : this.seed + 7919 * this.runs++);
     this.endWitness();
     this.late = this.heldOver = false;
+    this.input.holdBurn(false);
     this.lateCard = null;
     this.memory.reset();
     this.npc.reset();
     for (const view of this.enemyViews.values()) view.dispose();
+    this.dropShade();
     this.enemyViews.clear();
     this.vfx.reset();
     this.loop.reset();
@@ -331,6 +358,7 @@ export class Game {
     this.combat.reset(this.spawnPlayer, Math.PI);
     this.encounter.reset(this.loop.manual ? 0 : Math.floor(this.random() * 4));
     this.purgeIn = this.slowLeft = this.barkLeft = this.beatLeft = this.voiceLeft = 0;
+    this.remark = null;
     this.autoMentor = this.logFromPause = this.talked = false;
     this.spawned = 0;
     this.lastPlace = null;
@@ -343,6 +371,9 @@ export class Game {
     // Whoever burned everything last time finds the title still blank. Colour comes back when he walks in.
     this.pass.setTarget(phase === "title" && this.npc.last === "no-self" ? BLANK_WORLD : worldLayers(this.memory), true);
     this.arena.reset(this.pass);
+    const left = phase === "title" && this.npc.last === "no-self" ? PLAQUE.length : this.memory.lost;
+    this.arena.plaque.reset(left);
+    this.arena.blossoms.reset(Math.min(1, left / OWN_MEMORIES));
     this.last.reset();
     this.pass.setOrigin(0, 0);
     this.inked = false;
@@ -357,7 +388,7 @@ export class Game {
     if (phase === "title") this.rig.mode = "title";
     this.rig.update(0, 0, this.subject(), true);
     this.ui.set({
-      phase, line: null, purge: null, extract: null, parryCue: null, swallowed: [], canTalk: false, foe: null, toast: null, voice: null, witness: false, summary: null,
+      phase, line: null, purge: null, extract: null, plea: null, parryCue: null, swallowed: [], canTalk: false, canReturn: false, calling: false, foe: null, toast: null, voice: null, witness: false, summary: null,
       logOpen: false, speaker: this.npc.speaker, blade: this.bladeView(), objective: this.objective(),
     });
     if (phase === "playing") this.npc.bark("start");
@@ -385,6 +416,8 @@ export class Game {
       return this.setPaused(true);
     }
     if (phase !== "playing" || this.purgeIn > 0 || this.forgetting !== null) return;
+    // Both answers are still dim. What is begun now would land as one of them.
+    if (this.combat.deaf && (command === "attack" || command.startsWith("slot"))) return;
     if (this.npc.inConversation) {
       const index = command.startsWith("slot") ? Number(command.slice(4)) : command === "extract" || command === "attack" ? 0 : -1;
       const choices = line?.choices ?? [];
@@ -401,7 +434,9 @@ export class Game {
         player.press(command);
         break;
       case "extract":
-        if (this.combat.extractState) this.combat.tryExtract();
+        if (this.combat.extractState || this.combat.plea) this.combat.tryExtract();
+        else if (this.ui.get().canReturn) this.combat.giveBack();
+        else if (this.ui.get().calling) this.encounter.answer();
         else if (this.ui.get().canTalk) this.npc.talk();
         break;
       case "blade":
@@ -409,7 +444,7 @@ export class Game {
         this.ui.set({ blade: this.bladeView() });
         break;
       default:
-        if (this.input.burning) {
+        if (this.input.burning && !this.heldOver) {
           this.combat.sacrifice(Number(command.slice(4)));
           this.holdBurn(false);
         } else this.combat.pressSlot(Number(command.slice(4)));
@@ -485,6 +520,7 @@ export class Game {
    */
   imagine(id: string): void {
     if (this.ui.get().phase !== "purge") return;
+    if (id !== this.thought) this.offered = this.thought === null;
     this.thought = id;
     const { memory, pass, ronin, vfx } = this;
     const { player } = this.combat;
@@ -499,7 +535,7 @@ export class Game {
     ronin.setOath(after.bondStrength("oath"));
     const blade = player.blade.id;
     ronin.imagined = blade === "katana" || after.state.active.some((c) => c?.blade === blade && c.decay !== "Voided") ? null : "katana";
-    vfx.ghost(card?.domain === "Combat" ? this.scratch.set(player.pos.x, 0.95, player.pos.z) : null, player.yaw, id === "nguyet-luan");
+    vfx.ghost(card?.domain === "Combat" ? this.scratch.set(player.pos.x, 0.95, player.pos.z) : null, player.yaw, id === "nguyet-luan", then.ink > 0.2 ? "ink" : "moon");
   }
 
   /** Nothing is only imagined any more. */
@@ -547,8 +583,8 @@ export class Game {
   }
 
   pileUp(): number {
-    this.sound.say(lastWords(3, false), THROATS.soldier);
-    this.sound.say(lastWords(0, false), THROATS.master, undefined, 2);
+    this.sound.say(lastWords(3), THROATS.soldier);
+    this.sound.say(lastWords(0), THROATS.master, undefined, 2);
     const { left } = this.sound;
     this.sound.silence();
     return left;
@@ -564,6 +600,46 @@ export class Game {
     const { x, y, z } = this.mentor.world("head");
     const at = this.rig.look3d(x, y + 0.12, z);
     return { x: at.x, y: at.y, eyes: this.mentor.eyes.open, lamp: this.mentor.lamp.color.getHexString() };
+  }
+
+  /** What a memory that is only considered takes from the ronin. For checks. */
+  get considered() {
+    return { cloak: this.ronin?.cloakLeft ?? 1, blade: this.ronin?.shown ?? null, stroke: this.vfx?.haunted ?? false, lights: this.arena?.lights ?? 1 };
+  }
+
+  /** Where the master stands in the picture, for checks. */
+  get besides() {
+    if (!this.mentor) return null;
+    const { x, z } = this.encounter.mentorAt;
+    return { x: this.rig.look3d(x, 1.2, z).x, visible: this.mentor.root.visible, at: { x, z } };
+  }
+
+  /** Pin how far in front of the lens no scenery is drawn; null gives it back to the game. For checks. */
+  stageClear: number | null = null;
+
+  /** Pin how many of his names have burned; null gives it back to the game. For checks. */
+  scorch(names: number | null): void {
+    const view = this.encounter.boss && this.enemyViews.get(this.encounter.boss);
+    if (view) view.scrub = names;
+  }
+
+  /** The boss's robe and his ring of names, and where his face is in the picture. For checks. */
+  get bossShape() {
+    const boss = this.encounter?.boss;
+    const view = boss && this.enemyViews.get(boss);
+    if (!view?.names) return null;
+    const chest = view.world("mouth_socket");
+    const { x, y } = this.rig.look3d(chest.x, chest.y, chest.z);
+    return { ...view.names, x, y, height: chest.y, camera: this.rig.mode };
+  }
+
+  /** The one who was given a name: where he is in the picture, and how far he has mended. For checks. */
+  get pupil() {
+    const boss = this.encounter?.boss;
+    const view = boss?.state === "pupil" ? this.enemyViews.get(boss) : undefined;
+    if (!boss || !view?.root.visible) return null;
+    const at = this.rig.look3d(boss.pos.x, 1.6, boss.pos.z);
+    return { x: at.x, y: at.y, mended: view.seams };
   }
 
   /** What the last page shows, for checks. */
@@ -601,7 +677,7 @@ export class Game {
     this.encounter.update(dt);
     for (const enemy of this.combat.enemies.filter((e) => !e.alive)) {
       const view = this.enemyViews.get(enemy);
-      if (view && enemy.time > view.deathTime) {
+      if (view && !STAYS.has(enemy.state) && enemy.time > view.deathTime) {
         view.dispose();
         this.enemyViews.delete(enemy);
         this.combat.enemies.splice(this.combat.enemies.indexOf(enemy), 1);
@@ -620,7 +696,10 @@ export class Game {
     // not in a tick: slow motion runs only five of those a second.
     if (!this.input.burning) this.heldOver = false;
     const arming = this.input.burning && !this.heldOver && this.forgetting === null && !this.npc.inConversation && this.ui.get().phase === "playing";
-    if (arming !== (this.ui.get().arming !== null)) this.arm(arming);
+    // He can arrive, or go on his knees, while the hand is open.
+    const fed = arming && this.combat.enemies.some((e) => e.def.kind === "boss" && e.alive && e.state !== "spawn" && e.state !== "begging");
+    if (arming !== (this.ui.get().arming !== null) || fed !== this.priced) this.arm(arming);
+    this.priced = fed;
     const { vfx } = this;
     const { player } = this.combat;
     if (this.lastPlace) player.yaw += angleDelta(player.yaw, Math.PI) * (1 - Math.exp(-realDt * 2.5));
@@ -628,6 +707,7 @@ export class Game {
       const { mentorAt } = this.encounter;
       player.yaw += angleDelta(player.yaw, Math.atan2(mentorAt.x - player.pos.x, mentorAt.z - player.pos.z)) * (1 - Math.exp(-realDt * 6));
     }
+    this.shade?.update(player.pos, realDt, alpha, this.pass.current.ink);
     this.ronin.leave(this.last.update(realDt));
     this.ronin.update(player, simDt, realDt, alpha, this.combat.swallowed.length);
     const paper = this.pass.current.ink > 0.3;
@@ -637,17 +717,24 @@ export class Game {
     }
     for (const view of this.enemyViews.values()) {
       view.update(simDt, realDt, alpha);
+      if (view.ring?.landed) {
+        this.sound.play("names");
+        vfx.ring(this.point(view.enemy), 3, "moon", 0.9);
+      }
       if (paper && view.footfall) vfx.footprint(view.footfall, view.footYaw);
     }
     if (this.mentor.root.visible) {
       const settled = this.encounter.stage === "prologue" || this.encounter.stage === "ended" || this.npc.state.hollow;
       const beside = this.encounter.stage === "aftermath" && this.npc.state.allegiance === "Ally";
       const together = this.lastPlace !== null && (this.npc.state.allegiance === "Ally" || this.npc.state.hollow);
-      const goal = together ? this.lastPlace! : settled ? this.encounter.mentorAt : beside ? this.besidePlayer() : this.watchPoint;
+      // The way down is open: he goes ahead with the lamp, unless somebody is talking to him.
+      const crowd = this.combat.enemies.filter((e) => e.state === "pupil" || e.state === "empty" || e.state === "home").map((e): Body => [e.pos, e.def.radius + 0.55]);
+      const ahead = this.npc.inConversation ? this.encounter.mentorAt : around(this.encounter.mentorAt, WAY.ahead, [[player.pos, 1], ...crowd]);
+      const goal = together ? this.lastPlace! : settled ? this.encounter.mentorAt : beside ? (this.encounter.way ? ahead : this.besidePlayer()) : this.watchPoint;
       // The one who has forgotten watches the moon, not the ronin.
       const at = this.encounter.mentorAt;
       const look = together && this.npc.state.hollow ? { x: at.x, z: at.z - 5 } : player.pos;
-      if (this.forgetting === null) this.mentor.update(at, goal, look, simDt, realDt, this.npc.inConversation);
+      if (this.forgetting === null) this.mentor.update(at, goal, look, simDt, realDt, this.npc.inConversation, this.encounter.way ? 2.8 : 1.9);
       else this.watchHimForget(realDt, alpha);
     }
     const foe = this.encounter.mentorFoe;
@@ -657,23 +744,51 @@ export class Game {
     const bearer = this.last.lamp ?? (this.lastPlace && foe?.alive ? null : (fighter ?? (this.npc.state.defeated ? null : this.mentor)));
     this.mentor.carry(bearer, realDt, flare);
     this.chest.set(this.ronin.root.position.x, 1.2, this.ronin.root.position.z);
-    this.vfx.update(simDt, alpha, this.chest, this.npc.state.hints ? PARRY_LEAD.called : PARRY_LEAD.alone, (enemy) => this.glint(enemy));
+    this.vfx.update(simDt, alpha, this.chest, this.forewarned ? PARRY_LEAD.called : PARRY_LEAD.alone, (enemy) => this.glint(enemy));
     this.vfx.updateCard(realDt);
     this.pass.update(realDt, this.loop.simTime);
     // On the last page the wound has nothing left to say.
     const wound = this.lastPlace ? 0 : Math.max(0, this.combat.wound - 0.12) * 0.95;
     // While he chooses, the picture has to show what he is choosing.
     this.pass.wound = this.thought !== null && this.roomy ? Math.min(0.3, wound) : wound;
-    if (this.thought !== null) this.pondered.set(this.thought, (this.pondered.get(this.thought) ?? 0) + realDt);
+    if (this.thought !== null && !this.offered) this.pondered.set(this.thought, (this.pondered.get(this.thought) ?? 0) + realDt);
     inkShared.uPixelHeight.value = this.height;
-    this.arena.update(this.pass, this.loop.simTime);
+    this.arena.update(this.pass, this.loop.simTime, realDt, this.encounter.way);
+    // On the title after Vô Ngã nobody has written the name back yet.
+    const blank = this.ui.get().phase === "title" && this.npc.last === "no-self";
+    const lost = blank ? PLAQUE.length : this.memory.lost;
+    this.arena.blossoms.update(realDt, Math.min(1, lost / OWN_MEMORIES));
+    this.arena.plaque.update(realDt, lost, this.thought === null ? lost : this.memory.imagine(this.thought).lost);
     const subject = this.subject();
     this.rig.update(simDt, realDt, subject);
     inkShared.uSeeA.value.copy(this.chest);
     const other = this.rig.mode === "mentor" || this.rig.mode === "witness" ? subject.mentor : subject.focus;
     if (other) inkShared.uSeeB.value.set(other.x, Math.max(1.2, subject.focusHeight * 0.55), other.z);
     else inkShared.uSeeB.value.copy(this.chest);
+    this.brushAside(subject);
+    inkShared.uClear.value = this.stageClear ?? this.rig.clear;
+    this.pass.depth = this.rig.camera.position.distanceTo(this.chest);
     this.pushHud(realDt);
+  }
+
+  /**
+   * A robbed soldier stands where he stands. In a fight, and when the picture belongs to somebody else, he is not drawn
+   * while he would hide what has to be seen. Otherwise he may be looked at.
+   */
+  private brushAside({ player, focus }: { player: { x: number; z: number }; focus: Vec2 | null }): void {
+    const lens = this.rig.camera.position;
+    const staged = this.rig.mode === "plea";
+    const busy = staged || this.combat.enemies.some((e) => e.alive);
+    const wide = staged ? 0.75 : 0.5;
+    for (const [enemy, view] of this.enemyViews) {
+      view.inTheWay = busy && enemy.state === "empty" && (hides(lens, enemy.pos, player, wide) || (staged && focus !== null && hides(lens, enemy.pos, focus, wide)));
+    }
+  }
+
+  /** How somebody looks, for checks. */
+  look(enemy: EnemyAI) {
+    const view = this.enemyViews.get(enemy);
+    return view ? { seams: view.seams, blade: view.blade, faded: view.eroded } : null;
   }
 
   /** What the ear is told: the memories that are left, and how much danger there is. */
@@ -687,7 +802,8 @@ export class Game {
       lantern: memory.layerStrength("lantern"),
       name: memory.bondStrength("name"),
       // Whoever won is still standing there on the last page. The drums are not.
-      fight: phase === "title" || phase === "ended" || !foes.length ? 0 : foes.some((e) => e.def.kind !== "grunt") ? 2 : 1,
+      // Nor for a man on his knees.
+      fight: phase === "title" || phase === "ended" || !foes.length || combat.plea ? 0 : foes.some((e) => e.def.kind !== "grunt") ? 2 : 1,
       hush: this.encounter.hushed || this.last.empty,
       frayed: combat.frayed && phase === "playing",
       pace: phase === "purge" ? 0.1 : this.loop.timeScale,
@@ -723,6 +839,16 @@ export class Game {
     if (!watching && this.purgeIn > 0 && (this.purgeIn -= realDt) <= 0) this.openPurge();
     if (this.slowLeft > 0 && (this.slowLeft -= realDt) <= 0) this.loop.timeScale = 1;
     this.beatLeft = Math.max(0, this.beatLeft - realDt);
+    // Nor does he talk over himself.
+    if (!watching && this.remark && (this.remark.left -= realDt) <= 0 && this.voiceLeft <= 0) {
+      const { boss } = this.encounter;
+      // Dead, on his knees or in the middle of his own name, he has something else to say.
+      const { fires } = this.remark;
+      // "One more" only while there is exactly one that a hand can throw.
+      const left = this.memory.state.active.filter((card) => card?.skill && card.origin === "own" && card.decay !== "Voided").length;
+      if (boss?.alive && boss.state !== "begging" && boss.state !== "fading" && boss.state !== "recite" && (fires < 3 || left === 1)) this.bossSays("charred", { fires });
+      this.remark = null;
+    }
     if (!watching && this.voiceLeft > 0 && (this.voiceLeft -= realDt) <= 0) this.ui.set({ voice: null });
     if (this.barkLeft > 0 && (this.barkLeft -= realDt) <= 0 && this.ui.get().line?.mode === "bark") this.ui.set({ line: null });
   }
@@ -733,6 +859,8 @@ export class Game {
     this.unsaid = null;
     this.loop.timeScale = 0;
     this.slowLeft = 0;
+    // A cut to him, not a slide: the dialog that had lifted the picture is gone.
+    this.rig.lift = 0;
     this.rig.mode = "witness";
     this.mentor.setAllegiance("Ally");
     // Whatever was being said or shown belongs to a moment ago.
@@ -778,6 +906,7 @@ export class Game {
   private endWitness(alpha = 1): void {
     if (this.forgetting === null) return;
     // `F` that was down all the while does not cover his question with prices. It has to be pressed again.
+    this.input.holdBurn(false);
     this.heldOver = this.input.burning;
     this.forgetting = null;
     this.vfx.group.visible = true;
@@ -802,6 +931,10 @@ export class Game {
   private followStory(): void {
     // A beat may only borrow the camera when nobody is left who could strike from outside the picture.
     const onMentor = this.npc.inConversation || (this.beatLeft > 0 && !this.combat.enemies.some((e) => e.alive));
+    const staged = this.kneeling !== null && !onMentor;
+    if (staged && this.rig.mode === "follow") this.rig.mode = "plea";
+    else if (!staged && this.rig.mode === "plea") this.rig.mode = "follow";
+    this.ui.set({ kneels: this.rig.mode === "plea" });
     if (onMentor && this.rig.mode === "follow") {
       this.rig.mode = "mentor";
       this.autoMentor = true;
@@ -811,6 +944,15 @@ export class Game {
     }
   }
 
+  /** The boss while the picture belongs to him on his knees: he asks, and then he gets up or he does not. */
+  private get kneeling(): EnemyAI | null {
+    const { boss } = this.encounter;
+    if (!boss) return null;
+    const { answer } = this.combat;
+    if (boss.state === "begging" || (boss.state === "pupil" && boss.time < STANDS_UP + 0.8)) return boss;
+    return boss.state === "dead" && (answer === "refused" || answer === "waited") && boss.time < deathTime(boss) - 0.6 ? boss : null;
+  }
+
   /** Everything the rig needs to frame this moment. */
   cameraSubject() {
     const { player, target, enemies } = this.combat;
@@ -818,17 +960,19 @@ export class Game {
     const arriving = this.combat.enemies.find((e) => e.def.kind === "boss" && e.state === "spawn");
     // Nobody looks away from a man who has just remembered his name.
     const fading = enemies.find((e) => e.state === "fading");
-    const focus = arriving ?? target ?? fading ?? (this.encounter.hushed ? this.encounter.boss : null);
+    const focus = arriving ?? (this.rig.mode === "plea" ? this.kneeling : null) ?? target ?? fading ?? (this.encounter.hushed ? this.encounter.boss : null);
     const others = enemies.filter((e) => e.alive && e !== focus && e.state !== "spawn");
     const away = (e: EnemyAI) => Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z) - (e.attacking ? 6 : 0);
     const threat = arriving ? undefined : others.sort((a, b) => away(a) - away(b))[0];
     return {
       player: this.ronin.root.position,
       playerYaw: player.yaw,
+      rises: this.rig.mode === "plea" && focus?.state === "pupil" && focus.time >= STANDS_UP,
       focus: focus ? focus.pos : null,
       focusHeight: focus?.def.height ?? 0,
       threat: threat ? threat.pos : null,
       mentor: this.encounter.mentorAt,
+      toward: this.encounter.way || (this.encounter.stage === "wave" && this.encounter.calls > 0) ? GATE : null,
       witness: MathUtils.smoothstep(this.forgetting ?? 0, 0.4, 1.4),
       // Eased out before he can fight, so the lens is back behind the ronin in time.
       reveal: arriving ? MathUtils.clamp(Math.min(arriving.time / 0.3, (SPAWN_TIME - arriving.time) / 0.45), 0, 1) : 0,
@@ -838,10 +982,22 @@ export class Game {
   private besidePlayer(): Vec2 {
     const { pos } = this.combat.player;
     const at = this.encounter.mentorAt;
-    const dx = at.x - pos.x;
-    const dz = at.z - pos.z;
-    const d = Math.hypot(dx, dz) || 1;
-    return { x: pos.x + (dx / d) * 1.9, z: pos.z + (dz / d) * 1.9 };
+    let way = Math.atan2(at.x - pos.x, at.z - pos.z);
+    const { boss } = this.encounter;
+    if (boss?.state === "pupil" && Math.hypot(boss.pos.x - pos.x, boss.pos.z - pos.z) < 3.6) {
+      // Beside both of them, never inside the other pupil.
+      const there = Math.atan2(boss.pos.x - pos.x, boss.pos.z - pos.z);
+      const off = angleDelta(there, way);
+      if (Math.abs(off) < 1.3) way = there + (off < 0 ? -1.3 : 1.3);
+    }
+    return { x: pos.x + Math.sin(way) * 1.9, z: pos.z + Math.cos(way) * 1.9 };
+  }
+
+  /** What the master was saying is over: the question it belonged to has been answered. */
+  private dropBark(): void {
+    if (this.ui.get().line?.mode !== "bark") return;
+    this.barkLeft = 0;
+    this.ui.set({ line: null });
   }
 
   // ------------------------------------------------------------------ events -> picture and UI
@@ -868,7 +1024,8 @@ export class Game {
       vfx.spray(this.chest, 36, card.domain === "Bond" ? "lamp" : "ink", 3.4);
       vfx.ring(this.chest, 6.5, card.domain === "World" ? "dusk" : "moon", 1);
       if (!combat.blades().includes(combat.player.blade.id)) combat.player.blade = BLADES.katana;
-      ui.set({ speaker: npc.speaker, blade: this.bladeView(), swallowed: [...combat.swallowed] });
+      this.tellHud();
+      ui.set({ blade: this.bladeView(), swallowed: [...combat.swallowed] });
     });
 
     memory.events.on("reclaim", ({ card }) => {
@@ -878,7 +1035,7 @@ export class Game {
       ui.set({ speaker: npc.speaker });
     });
 
-    npc.events.on("change", (state) => ui.set({ npc: state, speaker: npc.speaker, objective: this.objective() }));
+    npc.events.on("change", () => this.tellHud());
     npc.events.on("line", (line) => {
       // While he forgets only his question counts. What he thinks of an anchor set behind the pause menu does not.
       if (this.forgetting !== null && !line.id.startsWith("turn-")) return;
@@ -892,7 +1049,7 @@ export class Game {
         this.lateCard = null;
       }
       if (line.mode === "talk") this.talked = true;
-      ui.set({ objective: this.objective() });
+      this.tellHud();
       if (this.forgetting !== null && this.forgetting < WITNESS.word) {
         this.unsaid = line;
         return ui.set({ line: null });
@@ -912,16 +1069,41 @@ export class Game {
       vfx.ring(this.scratch.set(encounter.mentorAt.x, 0, encounter.mentorAt.z), 3, to === "Hostile" ? "cinnabar" : "moon", 0.9);
     });
 
-    encounter.events.on("stage", () => ui.set({ objective: this.objective() }));
+    encounter.events.on("stage", () => this.tellHud());
+    encounter.events.on("way", () => this.tellHud());
+    encounter.events.on("stage", (stage) => {
+      if (stage === "wave" || !this.shade) return;
+      // It has stopped calling: it is here.
+      this.dropShade();
+      this.voiceLeft = 0;
+      ui.set({ voice: null });
+    });
+    encounter.events.on("calls", (n) => {
+      this.shade ??= new Shade(this.scene, this.assets, this.materials, this.registry, this.eyes);
+      this.shade.call(n);
+      this.speak(bossSays("calls"), "boss");
+      // What the ear hears is the name. It has not been swallowed, so it still has its melody.
+      this.sound.say(HIS_NAME, { ...THROATS.boss, range: 1 });
+    });
     encounter.events.on("ended", (summary) => {
       const { player } = combat;
       // The last picture needs open ground: no lantern where the master will stand, no pillar at the lens.
-      player.pos.x = MathUtils.clamp(player.pos.x, -4.5, 5.2);
+      // In front of the gate the board hangs at the height of the title: he stands to the left, and both can be read.
+      player.pos.x = MathUtils.clamp(player.pos.x, -4.5, player.pos.z < -4 ? -2.2 : 5.2);
       player.pos.z = MathUtils.clamp(player.pos.z, -6.5, 2.2);
       player.yaw = Math.PI;
       combat.settle();
       this.ronin.snap(player);
       for (const view of this.enemyViews.values()) view.root.visible = false;
+      const { boss } = encounter;
+      if (summary.ending === "given" && boss?.state === "pupil") {
+        // Three of them go down the mountain. He walks behind, where there was nobody for so long.
+        Object.assign(boss.pos, { x: player.pos.x - 0.35, z: player.pos.z - 3 });
+        Object.assign(boss.prev, boss.pos);
+        boss.yaw = boss.prevYaw = 0;
+        const view = this.enemyViews.get(boss);
+        if (view) view.root.visible = true;
+      }
       this.last.begin(summary, player.blade.id, player.pos, this.rig.calm);
       const firstTime = rememberEnding(summary.ending);
       this.autoMentor = false;
@@ -935,12 +1117,13 @@ export class Game {
       // A cut. Gliding here from the south would turn the view upside down on the way.
       this.rig.update(0, 0, this.cameraSubject(), true);
       this.loop.paused = false;
-      ui.set({ phase: "ended", summary, firstTime, line: null, foe: null, extract: null, canTalk: false });
+      ui.set({ phase: "ended", summary, firstTime, line: null, foe: null, extract: null, plea: null, canTalk: false, canReturn: false });
     });
 
     c.on("spawn", ({ enemy }) => {
       const view = new EnemyView(enemy, this.scene, this.assets, this.materials, this.registry, (++this.spawned * 2.399) % 10, this.eyes);
       this.enemyViews.set(enemy, view);
+      if (enemy.def.kind === "grunt") saveFaces(combat.faces);
       if (enemy.def.kind === "mentor") {
         // The same man, now holding the staff for another reason.
         this.mentor.root.visible = false;
@@ -994,12 +1177,13 @@ export class Game {
       vfx.splat(at, heavy ? 1.15 : 0.75, "ink", 0.4);
       vfx.spray(at, heavy ? 22 : 11, enemy.def.kind === "boss" ? "spirit" : "ink", 4.2, { dir });
       if (killed && enemy.def.kind === "grunt") {
-        const words = lastWords(enemy.face, enemy.stolen.size > 0);
+        const words = lastWords(enemy.face);
         this.speak(words, "soldier");
         this.sound.say(words, THROATS.soldier);
       }
       if (killed && enemy.def.kind === "boss") {
-        this.bossSays("dying", { mentorDown: npc.state.defeated, answered: this.bothCalled, worldLost: npc.worldLost });
+        if (combat.answer) this.dropBark();
+        this.bossSays("dying", { refused: combat.answer === "refused", mentorDown: npc.state.defeated, answered: this.bothCalled, worldLost: npc.worldLost });
       }
       if (killed) {
         vfx.spray(at, 60, enemy.def.kind === "boss" ? "spirit" : "cinnabar", 5, { homing: enemy.def.kind === "boss", size: 1.3 });
@@ -1049,7 +1233,7 @@ export class Game {
       );
       if (kept && enemy.def.kind === "grunt") {
         // What he still had. When he falls he has nothing left to say, and the player knows why.
-        const words = lastWords(enemy.face, false);
+        const words = lastWords(enemy.face);
         this.speak(words, "soldier");
         if (!ash) this.sound.say(words, THROATS.soldier);
       }
@@ -1078,7 +1262,24 @@ export class Game {
       ui.set({ extract: null, blade: this.bladeView(), swallowed: [...combat.swallowed] });
       this.toast("Ngươi hạ kiếm");
     });
+    c.on("returned", ({ enemy, card }) => {
+      const at = this.point(enemy, 1.2);
+      const { chest } = this;
+      vfx.streak(chest, Math.atan2(at.x - chest.x, at.z - chest.z), at.distanceTo(chest), 0.7, "lamp", 0.9);
+      ui.set({ blade: this.bladeView(), canReturn: false });
+      this.toast(tr`Đã trả: ${card.name}`);
+    });
+    c.on("home", ({ enemy }) => {
+      const at = this.point(enemy, 1.1);
+      vfx.spray(at, 46, "lamp", 1.5, { size: 1, dir: new Vector3(0, 0.6, 0) });
+      vfx.ring(this.point(enemy), 3.4, "lamp", 1.2);
+      const words = wholeWords(enemy.face);
+      this.speak(words, "soldier");
+      this.sound.say(words, THROATS.soldier, undefined, 0.4);
+    });
     c.on("recalled", ({ enemy, move }) => {
+      // He has nothing to fight with it for any more.
+      if (enemy.state === "empty") return;
       const at = this.point(enemy, enemy.def.height * 0.6);
       const { chest } = this;
       vfx.streak(chest, Math.atan2(at.x - chest.x, at.z - chest.z), at.distanceTo(chest), 0.6, "cinnabar", 0.9);
@@ -1107,6 +1308,14 @@ export class Game {
       vfx.spray(at, 60, "cinnabar", 4.5);
       this.bossSays("burned");
     });
+    c.on("charred", ({ enemy }) => {
+      const at = this.point(enemy, enemy.def.height * 0.9);
+      this.enemyViews.get(enemy)?.hitFlash("#ff7a2e", 1, 1.6);
+      vfx.spray(at, 70, "cinnabar", 3.4, { size: 1.2 });
+      this.rig.punch(0.5);
+      // The first time, and when hardly anything is left to burn.
+      if (enemy.ash === 1 || enemy.ash === 3) this.remark = { left: REMARK, fires: enemy.ash };
+    });
     c.on("recite", ({ enemy, how }) => {
       if (how === "gone" || how === "start") vfx.vortex(this.point(enemy), 4, "spirit", 0.9);
       // The first time the master warns him in the same breath, and that is what has to be heard.
@@ -1117,6 +1326,27 @@ export class Game {
         // A fire in his belly has just made him say something better.
         if (this.voiceLeft < VOICE_TIME) this.bossSays("cut");
       }
+    });
+    c.on("begging", ({ enemy }) => {
+      // The blow is still in the air when he is already on his knees. Give the hand time to stop.
+      this.loop.hitStop(160);
+      this.loop.timeScale = 0.35;
+      this.slowLeft = 1.3;
+      this.rig.punch(0.5);
+      vfx.ring(this.point(enemy), 5, "spirit", 1.2);
+      ui.set({ extract: null, parryCue: null, toast: null });
+      this.bossSays("begs");
+    });
+    c.on("pleading", () => this.bossSays("sheds"));
+    c.on("given", ({ enemy, kept }) => {
+      this.dropBark();
+      const at = this.point(enemy, enemy.def.height * 0.45);
+      this.rig.punch(0.4);
+      vfx.streak(this.chest, Math.atan2(at.x - this.chest.x, at.z - this.chest.z), at.distanceTo(this.chest), 0.7, "lamp", 0.8);
+      vfx.spray(at, 60, "lamp", 1.6, { size: 1.1, dir: new Vector3(0, 0.6, 0) });
+      vfx.ring(this.point(enemy), 6, "lamp", 1.4);
+      this.bossSays("given", { kept });
+      ui.set({ speaker: npc.speaker, objective: this.objective() });
     });
     c.on("startled", ({ enemy }) => {
       this.enemyViews.get(enemy)?.hitFlash("#ffb45e", 1, 2);
@@ -1157,20 +1387,23 @@ export class Game {
   }
 
   /** What `E` would do to this enemy at this moment. Cuts during the window can change it. */
-  private offer(enemy: EnemyAI): { label: string; available: boolean } {
+  private offer(enemy: EnemyAI): { label: string; act: string; available: boolean } {
     const { combat, memory } = this;
     if (combat.yields(enemy)) {
       const stolen = memory.state.active.some((card) => card?.origin === "stolen" && card.domain === "Combat" && card.decay !== "Voided");
-      return { label: stolen ? "Buông kiếm, và mọi đòn đã đoạt" : "Buông kiếm xuống", available: true };
+      return { label: stolen ? "Buông kiếm, và mọi đòn đã đoạt" : "Buông kiếm xuống", act: "Buông kiếm", available: true };
     }
     const mine = combat.reclaimable(enemy) ?? (enemy.def.kind === "boss" ? combat.inBelly : null);
-    if (mine) return { label: tr`Đoạt lại “${mine.name}”`, available: true };
+    if (mine) return { label: tr`Đoạt lại “${mine.name}”`, act: "Đoạt lại", available: true };
     const fragments = enemy.fragments();
     const next = fragments.find((m) => m.id === enemy.move?.id) ?? fragments[0];
     // Taking is not free, and the hand that reaches should know what it lets go of.
     const lost = next?.steals && combat.forgets(next.steals);
     const name = next?.name ?? "";
-    return { label: lost ? tr`Đoạt ${name}, quên “${lost.name}”` : tr`Đoạt ${name}`, available: next !== undefined };
+    // One card holds them all: the second man's words are written over the first man's.
+    const other = enemy.def.kind === "grunt" ? memory.find(SOLDIER_CARD) : null;
+    if (next && other && other.decay !== "Voided" && other.voice !== enemy.face) return { label: tr`Đoạt ${name}, xóa lời người lính trước`, act: "Đoạt đòn", available: true };
+    return { label: lost ? tr`Đoạt ${name}, quên “${lost.name}”` : tr`Đoạt ${name}`, act: "Đoạt đòn", available: next !== undefined };
   }
 
   private openPurge(): void {
@@ -1202,7 +1435,7 @@ export class Game {
     }
     const { active } = this.memory.state;
     const options = active.filter((card) => card !== null && card.skill !== undefined && card.decay !== "Voided");
-    this.ui.set({ arming: options.map((card) => previewBurn(card!, this.memory, this.npc, { ...this.fate(card!), owner: null })) });
+    this.ui.set({ arming: options.map((card) => previewBurn(card!, this.memory, this.npc, { ...this.fate(card!), owner: null, feeds: this.combat.feeds(card!) !== null })) });
   }
 
   /** The fighter becomes the old man again, on the same spot. */
@@ -1249,8 +1482,10 @@ export class Game {
   }
 
   private fate(card: MemoryCard): BurnFate {
+    const owner = this.combat.ownerOf(card);
     return {
-      owner: this.combat.ownerOf(card)?.def.name ?? null,
+      owner: owner?.def.name ?? null,
+      home: owner?.state === "empty",
       inside: this.combat.swallowed.includes(card.id) ? ENEMIES.boss.name : null,
     };
   }
@@ -1277,6 +1512,21 @@ export class Game {
     });
   }
 
+  /** The master calls the blow, or the boss gives himself away: he says the name he has just learned. */
+  private get forewarned(): boolean {
+    return this.npc.state.hints || (this.combat.answered && this.encounter.boss?.alive === true);
+  }
+
+  private dropShade(): void {
+    this.shade?.dispose();
+    this.shade = null;
+  }
+
+  /** What calls from under the gate, for checks. */
+  get called() {
+    return this.shade ? { ...this.shade.there, calls: this.encounter.calls } : null;
+  }
+
   /** The blade flashes just before the parry window. An Ally also says so in the HUD. */
   private glint(enemy: EnemyAI): void {
     const view = this.enemyViews.get(enemy);
@@ -1284,7 +1534,7 @@ export class Game {
     const at = enemy.def.kind === "mentor" ? view.world("lantern_socket") : view.world("telegraph_pivot");
     this.sound.play("glint");
     this.vfx.splat(at.clone(), enemy.def.kind === "boss" ? 1.1 : 0.7, "lamp", 0.24);
-    if (!this.npc.state.hints) return;
+    if (!this.forewarned) return;
     // The very first call is a lesson: the world slows down and says what to do.
     const lesson = !this.taught && !this.loop.manual;
     if (lesson) {
@@ -1304,12 +1554,12 @@ export class Game {
     this.speak(words, "boss");
     if (!aloud) return;
     // Called by the voice he once obeyed, and dying with his name back, he sounds like a man again.
-    this.sound.say(words, { ...THROATS.boss, range: moment === "called" || moment === "dying" ? 1 : 0 }, undefined, moment === "called" ? CALL : 0);
+    this.sound.say(words, { ...THROATS.boss, range: moment === "called" || moment === "dying" || moment === "given" ? 1 : moment === "begs" || moment === "sheds" ? 0.5 : 0 }, undefined, moment === "called" ? CALL : 0);
   }
 
   private speak(words: string, who: Voice): void {
     this.voiceLeft = VOICE_TIME;
-    this.ui.set({ voice: { key: ++this.key, text: `“${words}”`, who } });
+    this.ui.set({ voice: { key: ++this.key, text: tr`“${words}”`, who } });
   }
 
   private toast(text: string): void {
@@ -1317,7 +1567,7 @@ export class Game {
   }
 
   private objective(): string {
-    return objectiveFor(this.encounter.stage, this.npc.state, this.talked, this.npc.speaker);
+    return objectiveFor(this.encounter.stage, this.npc.state, this.talked, this.npc.speaker, this.combat.plea !== null, this.encounter.way);
   }
 
   private bladeView() {
@@ -1326,15 +1576,32 @@ export class Game {
   }
 
   /** Discrete values derived from the simulation. UiBridge ignores the ones that did not change. */
+  /** Over the dead boss the HUD knows no more of the master than the picture does. */
+  private tellHud(): void {
+    const { npc, ui } = this;
+    const shown = ui.get();
+    const waits = npc.hushed && npc.state.allegiance !== shown.npc.allegiance;
+    const state = waits ? shown.npc : npc.state;
+    const speaker = waits ? shown.speaker : npc.speaker;
+    ui.set({ npc: state, speaker, objective: objectiveFor(this.encounter.stage, state, this.talked, speaker, this.combat.plea !== null, this.encounter.way) });
+  }
+
   private syncUi(): void {
     const { combat, encounter, memory, npc, ui } = this;
+    // The silence is over and nobody has said anything about it.
+    if (!npc.hushed && ui.get().npc.allegiance !== npc.state.allegiance) this.tellHud();
     const at = encounter.mentorAt;
     const near = Math.hypot(at.x - combat.player.pos.x, at.z - combat.player.pos.z) < TALK_RANGE;
     const calm = !combat.enemies.some((e) => e.alive);
     // While the picture holds on him, his line must be heard: a second tap of `E` is not a question.
-    const canTalk = near && calm && this.beatLeft <= 0 && !encounter.hushed && !npc.inConversation && !npc.state.defeated && !encounter.mentorFoe?.alive && encounter.stage !== "ended";
+    const mayTalk = near && calm && this.beatLeft <= 0 && !encounter.hushed && !encounter.welcoming && !npc.inConversation && !npc.state.defeated && !encounter.mentorFoe?.alive && encounter.stage !== "ended";
+    // Whoever stands nearer is meant.
+    const soldier = calm && this.beatLeft <= 0 && !encounter.hushed && !npc.inConversation && encounter.stage !== "ended" ? combat.returnable : null;
+    const canReturn = soldier !== null && (!mayTalk || Math.hypot(soldier.pos.x - combat.player.pos.x, soldier.pos.z - combat.player.pos.z) < Math.hypot(at.x - combat.player.pos.x, at.z - combat.player.pos.z));
+    const calling = encounter.calling && !npc.inConversation && !canReturn;
+    const canTalk = mayTalk && !canReturn && !calling;
     const state = ui.get();
-    if (state.canTalk !== canTalk) ui.set({ canTalk });
+    if (state.canTalk !== canTalk || state.canReturn !== canReturn || state.calling !== calling) ui.set({ canTalk, canReturn, calling });
     if (state.extract) {
       const now = combat.extractState && this.offer(combat.extractState.enemy);
       if (!now) ui.set({ extract: null });
@@ -1342,7 +1609,26 @@ export class Game {
     }
     if (state.parryCue !== null && !combat.enemies.some((e) => e.state === "windup")) ui.set({ parryCue: null });
 
+    const pleading = combat.plea !== null;
+    if (pleading !== (state.plea !== null)) ui.set({ plea: pleading ? { key: ++this.key } : null, objective: this.objective() });
+
     const { boss } = encounter;
+    if (boss?.state === "pupil") {
+      // Somebody has said his name, and there it stands.
+      const greeted = !encounter.welcoming && encounter.stage === "aftermath";
+      const name = greeted ? TRUE_NAME : t(boss.def.name);
+      const erased = greeted ? 0 : name.replaceAll(" ", "").length;
+      const hint = greeted ? "Nó có tên rồi" : "Nó đang gọi tên Sư phụ";
+      if (state.foe?.name !== name || state.foe.hint !== hint) ui.set({ foe: { name, erased, hint } });
+      return;
+    }
+    if (boss?.state === "dead" && combat.answer === "refused") {
+      // Nobody gave him one, and he had no time to remember.
+      const name = t(boss.def.name);
+      if (boss.time >= deathTime(boss)) ui.set({ foe: null });
+      else if (state.foe?.hint !== NAMELESS) ui.set({ foe: { name, erased: name.replaceAll(" ", "").length, hint: NAMELESS } });
+      return;
+    }
     if (boss?.state === "dead" && boss.time < deathTime(boss)) {
       // The bar writes his real name while the stolen ones leave him.
       if (state.foe?.name !== TRUE_NAME) ui.set({ foe: { name: TRUE_NAME, erased: 0, hint: "Nó nhớ ra rồi" } });
@@ -1356,16 +1642,18 @@ export class Game {
     // The box, the bar and the objective have to agree on who this is.
     const name = t(foe.def.kind === "mentor" ? npc.speaker : foe.def.name);
     const letters = name.replaceAll(" ", "").length;
-    const erased = Math.min(letters, Math.floor((1 - foe.hp / foe.def.hp) * (letters + 0.999)));
+    // The last letter stands as long as he does.
+    const charred = Math.min(letters - 1, ASH.letters * foe.ash);
+    const erased = Math.max(charred, Math.min(letters - 1, Math.floor((1 - foe.hp / foe.def.hp) * (letters + 0.999))));
     const held = combat.swallowed.length;
     const using = combat.swallowed
       .map((id) => memory.find(id))
       .filter((card) => card?.skill && foe.borrowed.has(SWALLOWED_MOVE[card.skill]!))
       .map((card) => card!.name);
-    const hint = foe.state === "recite" ? "Nó đang đọc lại tên mình: chém trúng là cắt ngang" : using.length ? tr`Nó đang dùng ${using.map(t).join(t(" và "))} của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" && held ? tr`Đang ngậm ${held} ký ức của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" ? tr`Còn ${foe.fragments().length} đòn có thể đoạt` : combat.reclaimable(foe) ? "Đỡ đòn để đoạt lại ký ức về mình" : "Người từng dạy ngươi cầm kiếm";
+    const hint = foe.state === "begging" ? "Chỉ còn một chữ" : foe.state === "recite" ? "Nó đang đọc lại tên mình: chém trúng là cắt ngang" : using.length ? tr`Nó đang dùng ${using.map(t).join(t(" và "))} của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" && held ? tr`Đang ngậm ${held} ký ức của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" && combat.answered && !foe.enraged ? "Nó biết tên ngươi: trúng đòn là mất ký ức" : foe.def.kind === "boss" ? tr`Còn ${foe.fragments().length} đòn có thể đoạt` : combat.reclaimable(foe) ? "Đỡ đòn để đoạt lại ký ức về mình" : "Người từng dạy ngươi cầm kiếm";
     const reading = foe.state === "recite";
-    if (state.foe?.name !== name || state.foe.erased !== erased || state.foe.hint !== hint || (state.foe.reading ?? false) !== reading) {
-      ui.set({ foe: { name, erased, hint, reading } });
+    if (state.foe?.name !== name || state.foe.erased !== erased || (state.foe.charred ?? 0) !== charred || state.foe.hint !== hint || (state.foe.reading ?? false) !== reading) {
+      ui.set({ foe: { name, erased, charred, hint, reading } });
     }
   }
 
@@ -1381,7 +1669,7 @@ export class Game {
       ),
       denied: this.denied.left > 0 ? this.denied.index : -1,
       seconds: memory.state.active.map((card) => (card?.skill ? Math.ceil(combat.cooldowns.get(card.skill) ?? 0) : 0)),
-      extract: combat.extractState ? combat.extractState.left / 1.2 : 0,
+      extract: combat.extractState ? combat.extractState.left / 1.2 : combat.plea ? Math.max(0, 1 - combat.plea.time / PLEA.time) : 0,
     });
   }
 

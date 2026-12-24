@@ -20,7 +20,10 @@ export interface UiState {
   speaker: string;
   line: SpokenLine | null;
   purge: { cause: string; options: BurnPreview[] } | null;
-  extract: { key: number; label: string; available: boolean } | null;
+  /** `act` is the same in one or two words, for a button under a thumb. */
+  extract: { key: number; label: string; act: string; available: boolean } | null;
+  /** The boss is asking for a name. */
+  plea: { key: number } | null;
   /** `lesson` marks the first call ever, which also explains itself. */
   parryCue: { key: number; lesson: boolean } | null;
   /** `F` is held: the price of burning each active card, before it is paid. */
@@ -30,8 +33,15 @@ export interface UiState {
   /** Card ids the boss has swallowed. */
   swallowed: readonly string[];
   canTalk: boolean;
+  /** A robbed soldier stands within reach, and what was his is still in the deck. */
+  canReturn: boolean;
+  /** Something has called him by his name twice, and waits for an answer. */
+  calling: boolean;
   /** `reading`: he is reading the letters that are left, one after the other. */
-  foe: { name: string; erased: number; hint: string; reading?: boolean } | null;
+  /** The picture belongs to the man on his knees: nothing may lie on the two faces. */
+  kneels?: boolean;
+  /** `charred`: how many of the erased letters have burned, and will not be read back. */
+  foe: { name: string; erased: number; charred?: number; hint: string; reading?: boolean } | null;
   objective: string;
   blade: { id: BladeId; name: string; count: number };
   toast: { key: number; text: string } | null;

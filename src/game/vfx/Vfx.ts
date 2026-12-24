@@ -408,11 +408,11 @@ export class Vfx {
   }
 
   /** A stroke that is only thought of: one dry grey ring of hairs that hangs in the air until it is taken back. */
-  ghost(at: Vector3 | null, yaw = 0, wide = false): void {
+  ghost(at: Vector3 | null, yaw = 0, wide = false, tone: Tone = "moon"): void {
     if (this.phantom) this.free(this.phantom);
     this.phantom = null;
     if (!at) return;
-    const effect = this.stroke(at, yaw, { radius: 2.5, roll: -0.16, life: 1, dry: true, wide });
+    const effect = this.stroke(at, yaw, { radius: 2.5, roll: -0.16, life: 1, dry: true, wide, tone });
     // Time stands still behind the dialog, and so does the stroke.
     effect.age = 0.3;
     effect.mesh.material.uniforms.uProgress.value = 0.3;
@@ -425,6 +425,11 @@ export class Vfx {
       material.uniforms.uProgress.value = Math.max(0, (t - hold) / (1 - hold));
       material.uniforms.uOpacity.value = Math.min(1, (t * life) / 0.18);
     });
+  }
+
+  /** Is the dry stroke of a considered lesson in the air? For checks. */
+  get haunted(): boolean {
+    return this.phantom !== null && this.phantom.busy;
   }
 
   /** How far the card has burned, `null` without one. For checks. */
