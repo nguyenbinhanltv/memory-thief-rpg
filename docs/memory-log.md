@@ -15,9 +15,36 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-Empty. The next round starts with a fresh look at the whole game: play it, list what is missing, rank it.
+- [ ] He really kneels: the plea as a picture (graphics, medium)
+- [ ] The fire that wins (Đốt thì phải thắng) (feature, medium)
+- [ ] Follow the lantern to the gate (Theo đèn ra cổng) (feature, medium)
+- [ ] The one you robbed puts down his sword (Người rỗng) (feature, medium)
+- [ ] The water remembers: burn the dusk and the pond still shows it (glsl, medium)
+- [ ] Near is wet, far is water: depth in the ink world (glsl, small)
+- [ ] Do not answer (Đừng thưa) (feature, medium)
 
 ## Rounds
+
+### 20 (2026-12-24): the gate and the trees remember
+
+- **Graphics.** The board over the gate was blank, in a game about names. Now it says THANH VÂN: eight letters, one more
+  than the ronin has memories to lose. One falls with every memory, burned or given away, in an order that leaves
+  words behind: THAN, charcoal or a sigh, after four. AN, peace, after six. Then nothing. It is the closest this game
+  has to a health bar. The last page shows what this run has left of it, and after Vô Ngã the title has none.
+- **GLSL.** The gold leaf comes off in torn patches with a live edge, and scorched lacquer keeps the shape of the
+  letter. A memory that is only considered makes its letter smoulder. The cherry trees are drawn in a shader: five
+  petals, a heart of cinnabar, light from the setting sun. Blender exports only the middle of each cluster. Their
+  flowers fall with the memories too, the outermost first: whoever has forgotten everything stands under bare branches.
+- **Dialogue.** The master can be asked about the board, before the fight and after it: six answers, one for each word
+  it can still say.
+- **Interface.** On a phone the master's words stand at the left edge, over the resting stick, and no longer in front of
+  the fight: 0 of 42 samples over the ronin. It was 67 %.
+- **Review of round 19.** Two readers, two sceptics, 12 different findings, all confirmed, all fixed. The worst: after
+  the gift the master could stand inside his other pupil, on tablets the two answers lay on his words, and `J` from
+  a few metres away did nothing, after which he praised the ronin for waiting.
+- **Backlog.** Two designers and a judge looked at the whole game. Eight ideas, one of them built in this round.
+- **Checks.** 208 unit tests, 159 WebGL checks, 39 on a touch screen and in English. Eleven features were broken on
+  purpose in a copy. Two measurements were too weak and are tighter now.
 
 ### 19 (2026-12-24): a name to give
 

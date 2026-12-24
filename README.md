@@ -94,6 +94,9 @@ the other cards of its domain decay one step, never as far as Voided. The dialog
 first, computed from the same rules that apply it, and the courtyard behind it shows what would be gone.
 With nothing left to burn, the run ends.
 
+**The board over the gate.** THANH VÂN has as many letters as you have memories to lose, and one. A letter falls with each
+of them, and so does a share of the cherry blossoms. There is no health bar, but there is this.
+
 **The words on a card.** Every memory is one sentence, and the sentence wears away with it: whole, faded, cracked,
 gone. A bond taken back from the master is told by him. A move taken from a soldier carries the last thing he knew.
 

@@ -1514,6 +1514,30 @@ try {
   const onPaper = await goldOnHim();
   check("the gold in his seams stays gold on paper", onPaper > 0.006, `${(onPaper * 100).toFixed(1)}%`);
 
+  // Two answers, and the words of both of them, in every window.
+  const crowded = [];
+  await beg();
+  await until((s) => s.plea > 2.3, 400);
+  for (const [width, height] of [[1160, 800], [1000, 700], [900, 500], [700, 900], [480, 800]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(250);
+    await step(1);
+    await page.waitForTimeout(60);
+    crowded.push(
+      ...(await run(() => {
+        const rect = (name) => document.querySelector(name)?.getBoundingClientRect();
+        const answers = rect(".plea");
+        return [".dialogue", ".foe-hint", '.toast[data-voice="boss"]', ".status"].filter((name) => {
+          const b = rect(name);
+          return b && Math.min(answers.right, b.right) - Math.max(answers.left, b.left) > 1 && Math.min(answers.bottom, b.bottom) - Math.max(answers.top, b.top) > 1;
+        }).map((name) => `${innerWidth}x${innerHeight} ${name}`);
+      })),
+    );
+  }
+  await page.setViewportSize({ width: 1440, height: 810 });
+  await page.waitForTimeout(250);
+  check("his question, the master's words and the two answers have room in narrow windows", crowded.length === 0, crowded.join("; "));
+
   // Cut down while he asks, he goes without one.
   await beg();
   await until((s) => s.plea > 1.6 && s.player.state === "move", 300);

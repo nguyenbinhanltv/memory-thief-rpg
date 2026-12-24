@@ -32,9 +32,11 @@ export function StatusPanel({ state }: { state: UiState }) {
       {state.frayed && (
         <p className="frayed">
           {t("Mực đang khép lại.")}{" "}
-          {state.memory.passive.some((card) => card?.layer === "reflection" && card.decay !== "Voided")
-            ? t("Tránh đòn 6 giây để vết thương tự lành.")
-            : t("Không còn hồ để tự lành.")}
+          <span>
+            {state.memory.passive.some((card) => card?.layer === "reflection" && card.decay !== "Voided")
+              ? t("Tránh đòn 6 giây để vết thương tự lành.")
+              : t("Không còn hồ để tự lành.")}
+          </span>
         </p>
       )}
     </div>

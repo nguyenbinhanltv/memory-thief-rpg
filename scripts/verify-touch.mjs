@@ -366,6 +366,72 @@ try {
     check("the pause menu sets the anchor", (await state()).anchors === 0);
     await page.getByRole("button", { name: "Continue" }).tap();
 
+    // What the master says in a fight never stands in front of it.
+    const inTheWay = [];
+    const samples = { all: 0, covered: 0 };
+    const clear = async (what) => {
+      await page.waitForTimeout(60);
+      const found = await run(() => {
+        const rect = (node) => node.getBoundingClientRect();
+        const box = document.querySelector('.dialogue[data-mode="bark"]');
+        if (!box) return null;
+        const a = rect(box);
+        const hits = (b, room = 0) => a.left < b.right + room && a.right > b.left - room && a.top < b.bottom + room && a.bottom > b.top - room;
+        const faults = [".status", ".stick", ".toast", ".cue", ".foe"].filter((name) => [...document.querySelectorAll(name)].some((node) => rect(node).width > 0 && hits(rect(node))));
+        const { x, y } = window.__MEMORY_THIEF__.snapshot().player.frame;
+        const [px, py] = [((x + 1) / 2) * innerWidth, ((1 - y) / 2) * innerHeight];
+        const ronin = hits({ left: px, right: px, top: py, bottom: py }, 40);
+        return { faults, ronin, off: a.top < 0 || a.left < 0 };
+      });
+      if (!found) return;
+      samples.all += 1;
+      if (found.ronin) samples.covered += 1;
+      if (found.faults.length || found.off) inTheWay.push(`${what}: ${found.faults.join(" ")}${found.off ? " off the screen" : ""}`);
+    };
+    for (const [width, height] of [[667, 375], [844, 390], [932, 430]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(250);
+      await run(() => {
+        const m = window.__MEMORY_THIEF__;
+        m.setCamera("follow");
+        m.restart();
+        m.step(40);
+      });
+      await clear(`${width} start`);
+      await run(() => {
+        const m = window.__MEMORY_THIEF__;
+        m.begin();
+        m.step(60);
+        m.boss();
+        m.step(120);
+        // Close to breaking: the red line is up, and he says something about it.
+        for (let i = 0; i < 900 && !m.snapshot().npc.line?.startsWith("frayed"); i++) {
+          const { x, z } = m.snapshot().enemies.at(-1);
+          m.place(x, z + 1.8, Math.PI);
+          m.advance(1);
+        }
+        m.step(2);
+      });
+      await clear(`${width} frayed`);
+      if (width === 844) await page.screenshot({ path: join(out, "844x390-frayed.png") });
+      for (let i = 0; i < 20; i++) {
+        await run(() => {
+          const m = window.__MEMORY_THIEF__;
+          m.rest();
+          m.attack();
+          m.step(30);
+        });
+        await clear(`${width} fight`);
+      }
+    }
+    await page.setViewportSize({ width: 844, height: 390 });
+    check("on a phone the master's words stand at the edge, clear of the fight", inTheWay.length === 0 && samples.all > 12 && samples.covered / samples.all < 0.05, `${samples.covered} of ${samples.all} in front of the ronin; ${[...new Set(inTheWay)].join(" | ")}`);
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.step(70);
+    });
+
     // Upright.
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator(".rotate").waitFor();
