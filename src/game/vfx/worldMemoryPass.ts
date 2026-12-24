@@ -5,17 +5,20 @@ import {
   Float32BufferAttribute,
   HalfFloatType,
   LinearFilter,
+  Matrix4,
   Mesh,
   OrthographicCamera,
   Scene,
   ShaderMaterial,
   UnsignedIntType,
   Vector2,
+  Vector3,
   WebGLRenderTarget,
 } from "three";
 import type { PerspectiveCamera, Texture, WebGLRenderer } from "three";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
 import { erosionShared, NOISE_GLSL } from "./inkErosionShader";
+import { INK_FRONT_GLSL, inkOrigin, inkSky, SKY_REACH } from "./inkFront";
 import { inkShared } from "./inkMaterial";
 import { FULL_WORLD } from "./worldLayers";
 import type { WorldLayers } from "./worldLayers";
@@ -57,13 +60,22 @@ uniform sampler2D tColor, tDepth, tGlow, tGlowWide;
 uniform vec2 uTexel;
 uniform float uNear, uFar, uPixel, uTime;
 uniform float uSaturation, uInk, uWound, uFocus;
+uniform mat4 uClipToWorld;
+uniform vec3 uEye;
 varying vec2 vUv;
 ${NOISE_GLSL}
+${INK_FRONT_GLSL}
 const vec3 PAPER = vec3(0.871, 0.823, 0.737);   // #F0EADF, linear
 const vec3 INK = vec3(0.0194, 0.0232, 0.0222);  // #262A29, linear
 
 float eyeDepth(vec2 uv) {
   return -perspectiveDepthToViewZ(texture2D(tDepth, uv).x, uNear, uFar);
+}
+vec3 worldAt(vec2 uv) {
+  vec4 p = uClipToWorld * vec4(vec3(uv, texture2D(tDepth, uv).x) * 2.0 - 1.0, 1.0);
+  vec3 ray = p.xyz / p.w - uEye;
+  float reach = length(ray);
+  return uEye + ray / reach * min(reach, ${SKY_REACH.toFixed(1)});
 }
 vec3 filmic(vec3 x) {
   return clamp((x * (2.35 * x + 0.05)) / (x * (2.20 * x + 0.62) + 0.13), 0.0, 1.0);
@@ -75,13 +87,20 @@ vec3 toSrgb(vec3 c) {
 void main() {
   vec3 hdr = texture2D(tColor, vUv).rgb;
   vec3 glow = texture2D(tGlow, vUv).rgb * 0.55 + texture2D(tGlowWide, vUv).rgb * 0.75;
-  hdr += glow * mix(1.0, 0.25, uInk);
+  // Paper spreads through the world as a torn wash. Lantern light that is still remembered holds
+  // it back: warm bloom keeps its own colour, and goes with the lanterns when that card burns.
+  vec3 at = worldAt(vUv);
+  float ink = uInk > 0.0 ? ink_front(at, uInk) : 0.0;
+  float wet = 4.0 * ink * (1.0 - ink) * (1.0 - ink_far(at));
+  float warm = smoothstep(0.02, 0.26, glow.r - glow.b) * step(0.001, uInk);
+  ink *= 1.0 - warm;
+  hdr += glow * mix(1.0, 0.25, ink);
   vec3 color = filmic(hdr * 1.12);
 
   // Brush outline from depth. 1/depth is linear in screen space across a plane, so its second
   // derivative is zero on flat ground at any angle and only real creases and silhouettes draw.
   float d = eyeDepth(vUv);
-  vec2 o = uTexel * uPixel * mix(1.0, 1.45, uInk);
+  vec2 o = uTexel * uPixel * mix(1.0, 1.45, ink);
   float w = 1.0 / d;
   float wx = 1.0 / eyeDepth(vUv - vec2(o.x, 0.0)) + 1.0 / eyeDepth(vUv + vec2(o.x, 0.0)) - 2.0 * w;
   float wy = 1.0 / eyeDepth(vUv - vec2(0.0, o.y)) + 1.0 / eyeDepth(vUv + vec2(0.0, o.y)) - 2.0 * w;
@@ -89,13 +108,13 @@ void main() {
   float brush = 0.65 + 0.7 * ink_noise(vUv * vec2(210.0, 150.0));
   float line = smoothstep(0.012, 0.05, bend * brush) * (1.0 - smoothstep(26.0, 58.0, d));
   // Light painted over a line hides it. On paper the strokes are ink, so every line stays.
-  line *= 1.0 - smoothstep(0.55, 0.95, max(hdr.r, max(hdr.g, hdr.b))) * (1.0 - uInk);
+  line *= 1.0 - smoothstep(0.55, 0.95, max(hdr.r, max(hdr.g, hdr.b))) * (1.0 - ink);
 
   float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
 
   // Drain the colour. Cinnabar holds on a little longer: it is the seal red that marks danger.
-  float cinnabar = smoothstep(mix(0.22, 0.16, uInk), mix(0.55, 0.40, uInk), color.r - max(color.g, color.b));
-  vec3 drained = mix(vec3(luma), color, max(uSaturation, cinnabar * 0.72));
+  float cinnabar = smoothstep(mix(0.22, 0.16, ink), mix(0.55, 0.40, ink), color.r - max(color.g, color.b));
+  vec3 drained = mix(vec3(luma), color, max(max(uSaturation, warm), cinnabar * 0.72));
 
   // Ink on parchment: tones pulled apart, with the wash edge broken by paper fibre.
   float fibre = ink_fbm(vUv / uTexel * 0.012 / uPixel) - 0.5;
@@ -103,9 +122,11 @@ void main() {
   float washTone = 0.42 * smoothstep(0.05, 0.20, tone) + 0.33 * smoothstep(0.20, 0.42, tone) + 0.25 * smoothstep(0.42, 0.78, tone);
   vec3 painted = mix(INK, PAPER, washTone);
   painted = mix(painted, vec3(0.42, 0.055, 0.034), cinnabar * 0.95);
-  color = mix(drained, painted, smoothstep(0.0, 1.0, uInk));
+  color = mix(drained, painted, ink);
+  // The edge of a wash dries darker than the wash.
+  color = mix(color, INK, wet * 0.42);
 
-  color = mix(color, mix(vec3(0.006, 0.007, 0.012), INK, uInk), line * mix(0.72, 0.94, uInk));
+  color = mix(color, mix(vec3(0.006, 0.007, 0.012), INK, ink), line * mix(0.72, 0.94, ink));
 
   // Grain, vignette, and ink creeping in from the edges when the ronin is close to breaking.
   vec2 c = vUv * 2.0 - 1.0;
@@ -191,6 +212,10 @@ export class WorldMemoryPass {
           uInk: { value: 0 },
           uWound: { value: 0 },
           uFocus: { value: 0 },
+          uClipToWorld: { value: new Matrix4() },
+          uEye: { value: new Vector3() },
+          uInkOrigin: inkOrigin,
+          uInkSky: inkSky,
         },
         vertexShader: vertex,
         fragmentShader: compositeFragment,
@@ -207,6 +232,11 @@ export class WorldMemoryPass {
   setTarget(layers: WorldLayers, immediate = false): void {
     this.target = { ...layers };
     if (immediate) Object.assign(this.current, layers);
+  }
+
+  /** The spot on the ground the ink spreads from. */
+  setOrigin(x: number, z: number): void {
+    inkOrigin.value.set(x, z);
   }
 
   set wound(value: number) {
@@ -234,8 +264,9 @@ export class WorldMemoryPass {
       const next = this.current[key] + (this.target[key] - this.current[key]) * k;
       this.current[key] = Math.abs(next - this.target[key]) < 0.002 ? this.target[key] : next;
     }
-    const { ink, saturation } = this.current;
-    this.fogColor.lerpColors(TWILIGHT_FOG, PAPER_FOG, ink);
+    const { ink, saturation, sky } = this.current;
+    this.fogColor.lerpColors(TWILIGHT_FOG, PAPER_FOG, sky);
+    inkSky.value = sky;
     this.composite.uniforms.uSaturation!.value = saturation;
     this.composite.uniforms.uInk!.value = ink;
     this.composite.uniforms.uTime!.value = time;
@@ -246,6 +277,8 @@ export class WorldMemoryPass {
   render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): void {
     this.composite.uniforms.uNear!.value = camera.near;
     this.composite.uniforms.uFar!.value = camera.far;
+    (this.composite.uniforms.uClipToWorld!.value as Matrix4).multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
+    (this.composite.uniforms.uEye!.value as Vector3).setFromMatrixPosition(camera.matrixWorld);
     renderer.setRenderTarget(this.source);
     renderer.render(scene, camera);
     this.blurInto(renderer, this.source.texture, this.source, this.glow);

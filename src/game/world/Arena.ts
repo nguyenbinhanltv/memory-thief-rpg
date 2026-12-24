@@ -19,6 +19,7 @@ import type { MeshBasicMaterial, Scene } from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
 import { NOISE_GLSL } from "../vfx/inkErosionShader";
+import { INK_FRONT_GLSL, inkOrigin, inkSky, SKY_REACH } from "../vfx/inkFront";
 import { inkShared } from "../vfx/inkMaterial";
 import type { InkMaterials } from "../vfx/inkMaterial";
 import type { WorldMemoryPass } from "../vfx/worldMemoryPass";
@@ -39,6 +40,7 @@ uniform float uInk, uTime;
 uniform vec3 uFog;
 varying vec3 vDir;
 ${NOISE_GLSL}
+${INK_FRONT_GLSL}
 // Sampled on a circle, not on the angle, so the horizon has no seam behind the player.
 float ridge(vec2 q, float scale, float seed) {
   return ink_fbm(q * scale + seed) * 0.72 + ink_noise(q * scale * 5.0 + seed) * 0.10;
@@ -46,6 +48,8 @@ float ridge(vec2 q, float scale, float seed) {
 void main() {
   vec3 d = normalize(vDir);
   float h = d.y;
+  // The mirror pass sees the same sky, so the front uses the direction only.
+  float ink = uInk > 0.0 ? ink_front(vec3(0.0, 2.0, 0.0) + d * ${SKY_REACH.toFixed(1)}, uInk) : 0.0;
   vec2 q = normalize(d.xz + 1e-5);
 
   vec3 zenith = vec3(0.020, 0.026, 0.075);
@@ -56,7 +60,7 @@ void main() {
   vec3 dusk = mix(middle, zenith, smoothstep(0.16, 0.75, h));
   dusk = mix(mix(low * 0.55, mix(low, sun, west * 0.65), west), dusk, smoothstep(-0.02, 0.30, h));
   vec3 paper = mix(vec3(0.70, 0.655, 0.58), vec3(0.90, 0.855, 0.77), smoothstep(-0.05, 0.5, h));
-  vec3 color = mix(dusk, paper, uInk);
+  vec3 color = mix(dusk, paper, ink);
 
   // Moon, low beside the gate
   vec3 moonDir = normalize(vec3(0.50, 0.205, -1.0));
@@ -64,14 +68,14 @@ void main() {
   float disc = smoothstep(0.093, 0.089, m);
   float craters = ink_fbm(d.xy * 26.0 + 3.0);
   vec3 moon = mix(vec3(1.55, 1.38, 1.12), vec3(1.05, 0.90, 0.80), smoothstep(0.42, 0.72, craters));
-  moon = mix(moon, vec3(0.60, 0.075, 0.05), uInk);
+  moon = mix(moon, vec3(0.60, 0.075, 0.05), ink);
   color = mix(color, moon, disc);
-  color += vec3(0.62, 0.40, 0.28) * exp(-m * 5.5) * 0.55 * (1.0 - uInk);
+  color += vec3(0.62, 0.40, 0.28) * exp(-m * 5.5) * 0.55 * (1.0 - ink);
 
   // Cloud bands: broad horizontal strokes
   float band = ink_fbm(vec2(q.x * 2.2 + uTime * 0.004, h * 15.0 + q.y * 1.6));
   float cloud = smoothstep(0.50, 0.78, band) * smoothstep(0.02, 0.14, h) * smoothstep(0.62, 0.24, h);
-  color = mix(color, mix(vec3(0.40, 0.17, 0.22), vec3(0.42, 0.40, 0.37), uInk), cloud * 0.42);
+  color = mix(color, mix(vec3(0.40, 0.17, 0.22), vec3(0.42, 0.40, 0.37), ink), cloud * 0.42);
 
   // Three layers of painted mountains, each paler with distance and dissolving into mist
   for (int i = 0; i < 3; i++) {
@@ -82,7 +86,7 @@ void main() {
     vec3 night = mix(vec3(0.165, 0.105, 0.205), vec3(0.035, 0.034, 0.075), f * 0.5);
     vec3 wash = mix(vec3(0.46, 0.445, 0.41), vec3(0.055, 0.060, 0.058), f * 0.5);
     float fibre = 0.82 + 0.36 * ink_fbm(vec2(q.x * 22.0, h * 34.0 + q.y * 9.0 + f * 5.0));
-    color = mix(color, mix(night, wash, uInk) * fibre, body * mix(0.10, 0.96, mist * mist));
+    color = mix(color, mix(night, wash, ink) * fibre, body * mix(0.10, 0.96, mist * mist));
   }
   color = mix(uFog, color, smoothstep(-0.015, 0.055, h));
   gl_FragColor = vec4(color, 1.0);
@@ -109,7 +113,9 @@ uniform vec3 uFog;
 varying vec4 vMirror;
 varying vec3 vWorld;
 ${NOISE_GLSL}
+${INK_FRONT_GLSL}
 void main() {
+  float ink = uInk > 0.0 ? ink_front(vWorld, uInk) : 0.0;
   float dist = length(vWorld - cameraPosition);
   vec3 view = normalize(cameraPosition - vWorld);
   vec2 q = vWorld.xz * 0.55;
@@ -118,14 +124,14 @@ void main() {
   vec2 ripple = (vec2(n1, n2) - 0.47) * 0.034 * smoothstep(60.0, 8.0, dist);
   float fresnel = 0.42 + 0.58 * pow(1.0 - clamp(view.y, 0.0, 1.0), 2.6);
 
-  vec3 deep = mix(vec3(0.020, 0.030, 0.062), vec3(0.58, 0.545, 0.48), uInk);
+  vec3 deep = mix(vec3(0.020, 0.030, 0.062), vec3(0.58, 0.545, 0.48), ink);
   vec3 mirror = texture2DProj(tDiffuse, vMirror + vec4(ripple * vMirror.w, 0.0, 0.0)).rgb;
-  vec3 lit = mix(deep, mirror * mix(vec3(0.86, 0.90, 1.0), vec3(0.93), uInk), fresnel * 0.92);
+  vec3 lit = mix(deep, mirror * mix(vec3(0.86, 0.90, 1.0), vec3(0.93), ink), fresnel * 0.92);
   // Without the memory the pond is a dry wash: brush marks, no sky in it.
   float strokes = ink_fbm(vec2(vWorld.x * 0.22 + n1, vWorld.z * 1.5));
-  vec3 dry = deep * (0.62 + 0.75 * strokes) + mix(vec3(0.012, 0.014, 0.020), vec3(0.0), uInk);
+  vec3 dry = deep * (0.62 + 0.75 * strokes) + mix(vec3(0.012, 0.014, 0.020), vec3(0.0), ink);
   vec3 c = mix(dry, lit, uMirror);
-  float glint = smoothstep(0.62, 0.72, n2) * smoothstep(34.0, 6.0, dist) * 0.05 * uMirror * (1.0 - uInk);
+  float glint = smoothstep(0.62, 0.72, n2) * smoothstep(34.0, 6.0, dist) * 0.05 * uMirror * (1.0 - ink);
   c += glint;
   c = mix(c, uFog, smoothstep(20.0, 56.0, dist));
   gl_FragColor = vec4(c, 1.0);
@@ -187,6 +193,8 @@ export class Arena {
     uTime: inkShared.uTime,
     uFog: { value: new Color() },
     uSize: { value: 60 },
+    uInkOrigin: inkOrigin,
+    uInkSky: inkSky,
   };
 
   constructor(scene: Scene, assets: Assets, materials: InkMaterials, registry: DisposalRegistry, reflection = REFLECTION_SIZE) {
@@ -202,7 +210,7 @@ export class Arena {
     this.coreColor = look.glow.color.clone();
     model.updateMatrixWorld(true);
     model.traverse((node) => {
-      if (/^(spawn_|lantern_\d)/.test(node.name)) this.sockets.set(node.name, node.getWorldPosition(new Vector3()));
+      if (/^(spawn_|lantern_\d|mentor_watch)/.test(node.name)) this.sockets.set(node.name, node.getWorldPosition(new Vector3()));
     });
     const shore = model.getObjectByName("shore");
     if (shore) shore.castShadow = false;
@@ -231,6 +239,8 @@ export class Arena {
           uInk: { value: 0 },
           uMirror: { value: 1 },
           uFog: { value: new Color() },
+          uInkOrigin: { value: null },
+          uInkSky: { value: 0 },
         },
         vertexShader: pondVertex,
         fragmentShader: pondFragment,
@@ -243,6 +253,8 @@ export class Arena {
     pondUniforms.uTime = this.uniforms.uTime;
     pondUniforms.uInk = this.uniforms.uInk;
     pondUniforms.uFog = this.uniforms.uFog;
+    pondUniforms.uInkOrigin = this.uniforms.uInkOrigin;
+    pondUniforms.uInkSky = this.uniforms.uInkSky;
     this.mirrorRender = this.pond.onBeforeRender;
     registry.track(this.pond);
 

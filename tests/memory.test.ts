@@ -106,9 +106,9 @@ describe("Stealing the same move twice", () => {
 describe("World layers", () => {
   it("is whole at the start and stark ink when every World memory is gone", () => {
     const memory = new MemoryEngine();
-    expect(worldLayers(memory)).toEqual({ saturation: 1, lantern: 1, reflection: 1, ink: 0 });
+    expect(worldLayers(memory)).toEqual({ saturation: 1, lantern: 1, reflection: 1, ink: 0, sky: 0 });
     for (const id of ["hoang-hon", "ho-soi-trang", "den-long"]) memory.purge(id);
-    expect(worldLayers(memory)).toEqual({ saturation: 0, lantern: 0, reflection: 0, ink: 1 });
+    expect(worldLayers(memory)).toEqual({ saturation: 0, lantern: 0, reflection: 0, ink: 1, sky: 1 });
   });
 
   it("ties each layer to its own memory", () => {
@@ -116,6 +116,11 @@ describe("World layers", () => {
     pond.purge("ho-soi-trang");
     expect(worldLayers(pond).reflection).toBe(0);
     expect(worldLayers(pond).lantern).toBeGreaterThan(0.4);
+    expect(worldLayers(pond).sky).toBeLessThan(0.45);
+    const dusk = new MemoryEngine();
+    dusk.purge("hoang-hon");
+    expect(worldLayers(dusk).sky).toBeGreaterThan(0.8);
+    expect(worldLayers(dusk).ink).toBeLessThan(0.55);
     const lamp = new MemoryEngine();
     lamp.purge("den-long");
     expect(worldLayers(lamp).lantern).toBe(0);
