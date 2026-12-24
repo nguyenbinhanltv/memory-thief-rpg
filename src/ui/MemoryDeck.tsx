@@ -1,0 +1,120 @@
+import { useEffect, useRef } from "react";
+import type { Game } from "../game/Game";
+import type { MemoryCard, MemoryState } from "../game/engine/MemoryEngine";
+import { SKILLS } from "../game/combat/moves";
+import type { UiState } from "../game/UiBridge";
+import { DECAY_LABEL, DOMAIN_LABEL } from "../game/types";
+import { AnchorIcon, Cracks, Glyph } from "./Glyph";
+
+interface DeckProps {
+  game: Game;
+  memory: MemoryState;
+  blade: UiState["blade"];
+}
+
+export function MemoryDeck({ game, memory, blade }: DeckProps) {
+  const active = useRef<HTMLOListElement>(null);
+
+  // Cooldowns are continuous: write them straight to the DOM.
+  useEffect(
+    () =>
+      game.ui.onHud(({ cooldowns }) => {
+        const slots = active.current?.children;
+        if (!slots) return;
+        cooldowns.forEach((left, i) => {
+          const slot = slots[i] as HTMLElement | undefined;
+          slot?.style.setProperty("--cool", left.toFixed(3));
+          slot?.toggleAttribute("data-cooling", left > 0);
+        });
+      }),
+    [game],
+  );
+
+  return (
+    <section className="deck" aria-label="Bộ ký ức">
+      <div className="deck-group">
+        <h2>Ký ức nền</h2>
+        <ol>
+          {memory.passive.map((card, i) => (
+            <Slot key={i} card={card} small canPin={memory.anchors > 0} onPin={(id) => game.togglePin(id)} />
+          ))}
+        </ol>
+      </div>
+      <div className="deck-group">
+        <h2>Ký ức đang mang</h2>
+        <ol ref={active}>
+          {memory.active.map((card, i) => (
+            <Slot key={i} card={card} hotkey={i + 1} canPin={memory.anchors > 0} onPin={(id) => game.togglePin(id)} />
+          ))}
+        </ol>
+      </div>
+      <div className="deck-side">
+        <p className="anchor-count" data-spent={memory.anchors === 0 || undefined}>
+          <AnchorIcon />
+          {memory.anchors > 0 ? "Còn 1 Neo Thế Giới" : "Neo đã dùng"}
+        </p>
+        <p className="blade">
+          {blade.count > 1 && <kbd>Q</kbd>}
+          {blade.name}
+        </p>
+      </div>
+    </section>
+  );
+}
+
+interface SlotProps {
+  card: MemoryCard | null;
+  hotkey?: number;
+  small?: boolean;
+  canPin: boolean;
+  onPin(id: string): void;
+}
+
+function Slot({ card, hotkey, small, canPin, onPin }: SlotProps) {
+  if (!card) {
+    return (
+      <li className="card" data-empty data-small={small || undefined}>
+        {hotkey && <kbd>{hotkey}</kbd>}
+        <span className="card-name">Ô trống: đoạt một đòn</span>
+      </li>
+    );
+  }
+  const burned = card.decay === "Voided";
+  const skill = card.skill ? SKILLS[card.skill] : null;
+  return (
+    <li
+      // A new card in the slot must not inherit the old one's burn animation.
+      key={card.id}
+      className="card"
+      data-domain={card.domain}
+      data-decay={card.decay}
+      data-pinned={card.pinned || undefined}
+      data-stolen={card.origin === "stolen" || undefined}
+      data-small={small || undefined}
+      data-card={card.id}
+      title={`${card.text}${skill && !burned ? `\n${skill.hint}` : ""}`}
+    >
+      {hotkey && skill && !burned && <kbd>{hotkey}</kbd>}
+      <span className="domain">{DOMAIN_LABEL[card.domain]}</span>
+      <Glyph id={card.id} />
+      <span className="card-name">{card.name}</span>
+      <span className="decay">{burned || card.decay !== "Intact" ? DECAY_LABEL[card.decay] : ""}</span>
+      {card.decay === "Fractured" && <Cracks />}
+      {!burned && (canPin || card.pinned) && (
+        <button
+          type="button"
+          className="pin"
+          aria-pressed={card.pinned}
+          aria-label={card.pinned ? `Gỡ neo khỏi ${card.name}` : `Neo ${card.name}`}
+          onClick={(event) => {
+            onPin(card.id);
+            // Give the keyboard back to the game.
+            event.currentTarget.blur();
+          }}
+        >
+          <AnchorIcon />
+        </button>
+      )}
+    </li>
+  );
+}
