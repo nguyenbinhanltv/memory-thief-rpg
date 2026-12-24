@@ -28,6 +28,7 @@ export function createDebugApi(game: Game) {
         tick: loop.tick,
         time: encounter?.time ?? 0,
         camera: rig.mode,
+        view: { heading: rig.heading, zoom: rig.zoom },
         player: combat && {
           state: combat.player.state,
           x: combat.player.pos.x,

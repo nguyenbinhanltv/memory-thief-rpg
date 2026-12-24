@@ -15,7 +15,7 @@
     "test": "vitest run",
     "build": "vite build",
     "preview": "vite preview",
-    "verify": "node scripts/verify.mjs",
+    "verify": "node scripts/verify.mjs && node scripts/verify-touch.mjs",
     "check": "pnpm typecheck && pnpm test && pnpm build && pnpm verify"
   },
   "dependencies": {

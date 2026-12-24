@@ -2,21 +2,16 @@
 //   pnpm build && pnpm verify
 // Writes artifacts/verify/*.png and report.json. Exits 1 on the first failed expectation or on any
 // console error, page error or failed request.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { openGame, root } from "./browser.mjs";
+import { openGame, policy, reporter, root } from "./browser.mjs";
 
 const out = join(root, "artifacts/verify");
 mkdirSync(out, { recursive: true });
 
 const game = await openGame();
 const { page, problems } = game;
-const results = [];
-
-const check = (name, ok, detail = "") => {
-  results.push({ name, ok: Boolean(ok), detail });
-  console.log(`${ok ? "  ok  " : " FAIL "} ${name}${detail === "" ? "" : `  (${detail})`}`);
-};
+const { check, finish } = reporter();
 const run = (fn, arg) => page.evaluate(fn, arg);
 const state = () => run(() => window.__MEMORY_THIEF__.snapshot());
 const step = (ticks) => run((n) => window.__MEMORY_THIEF__.step(n), ticks);
@@ -26,9 +21,10 @@ async function shot(name) {
   // Let CSS transitions finish: they run on real time, the held simulation does not.
   await page.waitForTimeout(1400);
   await page.screenshot({ path: join(out, `${name}.png`) });
-  await page.addStyleTag({ content: ".hud{visibility:hidden}" }).then((tag) => tag.evaluate((n) => (n.id = "no-hud")));
+  const hud = (visibility) => run((v) => document.querySelectorAll(".hud").forEach((node) => (node.style.visibility = v)), visibility);
+  await hud("hidden");
   const png = (await page.screenshot()).toString("base64");
-  await run(() => document.getElementById("no-hud").remove());
+  await hud("");
   return run(async (data) => {
     const image = new Image();
     image.src = `data:image/png;base64,${data}`;
@@ -97,6 +93,9 @@ async function playToEnding(prefer) {
 }
 
 try {
+  const sent = policy();
+  check("the page comes with the production headers", sent.length === 4 && sent.every(([name, value]) => game.headers[name.toLowerCase()] === value), sent.map(([name]) => name).join(", "));
+
   // ---------------------------------------------------------------- real time and real keys
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await page.waitForTimeout(500);
@@ -188,6 +187,10 @@ try {
   const ticksBefore = (await state()).tick;
   await step(30);
   check("the purge dialog pauses the simulation", (await state()).tick === ticksBefore);
+  // A browser closes a dialog on the second Escape, whatever the page says.
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+  check("Escape does not get around the choice", await run(() => document.querySelector("dialog.purge").open && window.__MEMORY_THIEF__.snapshot().phase === "purge"));
   await page.locator('dialog.purge input[value="hoang-hon"]').check({ force: true });
   await shot("purge-choice");
   const price = await page.locator("dialog.purge .price").innerText();
@@ -298,8 +301,5 @@ try {
   await game.close();
 }
 
-check("no console errors, page errors or failed requests", problems.length === 0, problems.slice(0, 5).join(" | "));
-const failed = results.filter((r) => !r.ok);
-writeFileSync(join(out, "report.json"), `${JSON.stringify({ passed: results.length - failed.length, failed: failed.length, results, problems }, null, 2)}\n`);
-console.log(`\n${results.length - failed.length}/${results.length} checks passed. Screenshots: artifacts/verify`);
-process.exit(failed.length ? 1 : 0);
+check("no console errors, page errors, failed requests or policy violations", problems.length === 0, problems.slice(0, 5).join(" | "));
+finish(join(out, "report.json"), problems);
