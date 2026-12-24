@@ -59,6 +59,9 @@ first, computed from the same rules that apply it. With nothing left to burn, th
 
 **World-Anchor.** One token per run. It keeps one card safe through the next purge, then it is gone.
 
+**Reading the blow.** The mark on the ground fills until the strike lands. While the master is your ally and
+his lessons are whole, he calls the parry early enough to react to.
+
 **Parry-Extract.** A timed parry opens a 1.2 s window. `E` takes a move from the enemy: it goes into
 your deck, and that enemy cannot use it again. Fragments fill the empty slot first, then burned ones.
 

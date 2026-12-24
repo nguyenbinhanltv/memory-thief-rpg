@@ -185,6 +185,13 @@ try {
     m.step(12);
   });
   await page.keyboard.press("KeyE");
+  await page.waitForTimeout(80);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  check("arrows and Enter pick a choice", (await state()).npc.line === "ally-enemy", (await state()).npc.line);
+  await page.keyboard.press("Escape");
+  await step(2);
+  await page.keyboard.press("KeyE");
   await step(100);
   const talk = await state();
   await shot("dialogue");
@@ -282,6 +289,8 @@ try {
   await page.waitForTimeout(100);
   check("Escape cannot close the purge dialog", await run(() => document.querySelector("dialog.purge")?.open === true));
   await page.locator('dialog.purge input[value="hoang-hon"]').check({ force: true });
+  const fading = await page.locator("dialog.purge label[data-fading] .card-name").allInnerTexts();
+  check("the cards that would fade are marked on the row", fading.join(", ") === "Hồ Soi Trăng, Đêm Hội Đèn Lồng", fading.join(", "));
   await shot("purge-choice");
   const price = await page.locator("dialog.purge .price").innerText();
   check("the dialog names the price", price.includes("Tà Dương") && price.includes("mất màu") && price.includes("nói ít đi") && price.includes("Hồ Soi Trăng"));
@@ -341,6 +350,23 @@ try {
   });
   const danger = await shot("ink-danger");
   check("ink: a telegraph is still red", danger.red > calm.red + 0.01, `${(calm.red * 100).toFixed(1)}% -> ${(danger.red * 100).toFixed(1)}% of the picture`);
+
+  // ---------------------------------------------------------------- the key of a burned skill
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.step(30);
+    m.forcePurge("Combat", "nhat-thiem");
+    m.step(140);
+    m.setCamera("duel");
+    m.step(60);
+  });
+  await page.keyboard.press("Digit1");
+  await step(14);
+  const reached = await state();
+  check("a burned key is answered by deck and master", (await page.locator('.card[data-denied][data-card="nhat-thiem"]').count()) === 1 && reached.npc.line === "reach-ally", reached.npc.line);
+  await shot("reach");
 
   // ---------------------------------------------------------------- 4. Bond memory purged
   await run(() => {
@@ -429,6 +455,10 @@ try {
       m.attack();
       m.advance(1);
     }
+  });
+  const halved = await state();
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
     m.force("b_sweep");
     for (let i = 0; i < 200 && !m.snapshot().swallowed.length; i++) m.advance(1);
     m.step(16);
@@ -436,7 +466,7 @@ try {
   const eaten = await state();
   await shot("boss-half");
   check("half: his hit swallows a skill and the deck shows it", eaten.swallowed.length === 1 && (await page.locator(".card[data-held]").count()) === 1, eaten.swallowed[0]);
-  check("half: somebody says so", eaten.npc.line === "half-ally", eaten.npc.line);
+  check("half: somebody says so", halved.npc.line === "half-ally", halved.npc.line);
   // His backswing may land too, so count what he holds just before the parry.
   await until((s) => s.enemies[0].state === "approach", 300);
   const holding = (await state()).swallowed;

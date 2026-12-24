@@ -19,6 +19,21 @@ The first list is done. A second review of the state after round 7 is running; i
 
 ## Rounds
 
+### 9 (2026-12-24): the game answers
+
+- **Feature.** The master calls a parry 0.42 s before the blow. He used to call it 0.27 s before, too late for
+  anybody who waited for him. Without his hints you are back to reading the blade, so burning his lessons has
+  a real price. The very first call slows the world down and says what to do.
+- **Feature and GLSL.** Reach for a skill you burned and the hand still makes the cut: a stroke with no ink in
+  it, a few stray hairs and falling ash (`uDry`). The slot flinches, a line says why, and the master notices.
+  Empty, swallowed and cooling keys answer too, and a cooling card shows its seconds.
+- **Dialogue.** Somebody says it when you are one blow from breaking, and the status panel tells you how
+  wounds close. Ten lines for that and for reaching into nothing.
+- **Interface.** The purge row shows what each card is going through: swallowed, stolen, about to fade. In a
+  talk the first answer has the focus and the arrows move it. Losing the window pauses the fight. Whoever
+  asked the system for less motion gets no shake and no roll.
+- **Checks.** 76 unit tests, 63 WebGL checks.
+
 ### 8 (2026-12-24): feet on the stone
 
 - **Graphics.** The lowest foot of the ronin and the grunts is planted on the floor in every pose. Shins used

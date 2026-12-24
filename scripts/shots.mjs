@@ -54,6 +54,17 @@ const SCENES = {
     m.hurt(999);
     m.step(48);
   },
+  frayed(m) {
+    m.step(30);
+    m.place(0.6, -1.2, Math.PI);
+    m.boss();
+    m.step(150);
+    for (let n = 0; n < 6 && m.snapshot().player.composure > 45; n++) {
+      m.force("b_back");
+      for (let i = 0; i < 60; i++) m.advance(1);
+    }
+    m.step(20);
+  },
   feet(m) {
     m.step(30);
     m.place(0, 0, Math.PI);
