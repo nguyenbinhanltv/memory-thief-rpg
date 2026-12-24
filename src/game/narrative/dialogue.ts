@@ -1,4 +1,4 @@
-import type { Allegiance, Domain } from "../types";
+import type { Allegiance, BondKind, Domain } from "../types";
 import type { EndingId } from "./endings";
 
 export type Trigger =
@@ -59,6 +59,8 @@ export interface LineCondition {
   name?: boolean;
   /** The memory was burned by choice, and it was this many times: [min, max]. */
   willing?: [number, number];
+  /** The ronin held this Bond over the fire for a while, and then burned something else. */
+  weighed?: BondKind;
 }
 
 export interface Choice {
@@ -77,7 +79,7 @@ export interface DialogueLine {
   /** Higher wins; more specific lines carry higher numbers. */
   priority?: number;
   choices?: Choice[];
-  /** Said at most once in a run. */
+  /** A question: once it is answered it is not asked again in this run. */
   once?: true;
 }
 
@@ -368,6 +370,12 @@ export const DIALOGUE: DialogueLine[] = [
     text: "Một kẻ tự đốt mình. Đáng sợ thật.",
   },
 
+  // He saw what the ronin was holding over the fire.
+  { id: "weighed-name", trigger: "purge", when: { allegiance: "Ally", known: false, weighed: "name", worldLost: [0, 1] }, priority: 10, text: "Con cầm tên ta lên, ngắm một lúc, rồi đặt xuống. Ta thấy cả đấy." },
+  { id: "weighed-name-dark", trigger: "purge", when: { allegiance: "Ally", known: false, weighed: "name", worldLost: [2, 9] }, priority: 10, text: "Con vừa định đốt ta." },
+  { id: "weighed-oath", trigger: "purge", when: { allegiance: "Ally", known: false, weighed: "oath", worldLost: [0, 1] }, priority: 10, text: "Lời thề ấy, con cân thử rồi phải không? Hồi đó con giữ nó bằng cả hai tay." },
+  { id: "weighed-oath-dark", trigger: "purge", when: { allegiance: "Ally", known: false, weighed: "oath", worldLost: [2, 9] }, priority: 10, text: "Suýt nữa thì đốt lời thề nhỉ." },
+  { id: "weighed-stranger", trigger: "purge", when: { allegiance: "Stranger", weighed: "name" }, priority: 10, text: "Ngươi nhìn tờ giấy ấy rồi nhìn ta. Trên đó viết tên ai?" },
   { id: "purge-willing", trigger: "purge", when: { allegiance: "Ally", origin: "own", willing: [1, 1] }, priority: 9, text: "Tuyết Hành cũng bắt đầu như thế." },
   { id: "purge-willing-2", trigger: "purge", when: { allegiance: "Ally", origin: "own", willing: [2, 2] }, priority: 9, text: "Giờ con không cần ngã mới đốt nữa." },
   { id: "purge-willing-hostile", trigger: "purge", when: { allegiance: "Hostile", willing: [0, 9] }, priority: 9, text: "Thấy chưa. Chẳng ai ép ngươi cả." },

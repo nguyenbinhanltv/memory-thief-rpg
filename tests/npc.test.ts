@@ -104,7 +104,7 @@ describe("Mentor", () => {
       npc.setStage("aftermath");
       npc.talk();
       // He asks about what burned first. After that he says what he has to say.
-      if (last().id.startsWith("ask-")) npc.closeTalk(), npc.talk();
+      if (last().id.startsWith("ask-")) npc.choose("right"), npc.closeTalk(), npc.talk();
       return last().id;
     };
     expect(talkAfter()).toBe("after-greet");
@@ -256,6 +256,31 @@ describe("Mentor", () => {
     expect(say("reach", "hoang-hon", "den-long")).toBe("reach-ally-dark");
     expect(say("reach", "loi-the")).toBe("reach-stranger");
     expect(say("reach", ...hostile)).toBe("reach-hostile");
+  });
+
+  it("sees what was held over the fire and put down again, and says so once", () => {
+    const after = (bond: "name" | "oath", burn: string, ...first: string[]) => {
+      const { memory, npc, last } = setup();
+      for (const id of first) memory.purge(id);
+      npc.weigh(bond);
+      memory.purge(burn);
+      const said = last().id;
+      npc.weigh(bond);
+      memory.purge("den-long");
+      expect(last().id).not.toMatch(/^weighed/);
+      return said;
+    };
+    expect(after("name", "nhat-thiem")).toBe("weighed-name");
+    expect(after("oath", "nhat-thiem")).toBe("weighed-oath");
+    expect(after("name", "ho-soi-trang", "hoang-hon")).toBe("weighed-name-dark");
+    expect(after("name", "nhat-thiem", "loi-the")).toBe("weighed-stranger");
+    // Nobody weighs what he then burns.
+    const { memory, npc, last } = setup();
+    npc.weigh("oath");
+    memory.purge("ten-su-phu");
+    expect(last().id).toBe("turn-stranger-name");
+    memory.purge("nhat-thiem");
+    expect(last().id).not.toMatch(/^weighed/);
   });
 
   it("knows when nobody made the ronin burn it", () => {
@@ -436,6 +461,20 @@ describe("The question", () => {
       expect(last().id).not.toMatch(/^ask-/);
       expect(npc.told).toBe(false);
     }
+  });
+
+  it("stays open when the ronin bows out before answering", () => {
+    const { npc, last } = asked("den-long");
+    npc.choose("leave");
+    expect(npc.inConversation).toBe(false);
+    npc.talk();
+    expect(last().id).toBe("ask-den-long");
+    npc.closeTalk();
+    npc.talk();
+    npc.choose("wrong");
+    npc.closeTalk();
+    npc.talk();
+    expect(last().id).not.toMatch(/^ask-/);
   });
 
   it("gives something back only to an honest answer", () => {

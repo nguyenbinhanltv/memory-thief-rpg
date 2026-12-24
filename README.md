@@ -9,6 +9,10 @@ a blade, the colour of the sky, the reflection on the pond) and changes how your
 | ![Intact](docs/screenshots/intact.jpg) | ![Combat](docs/screenshots/combat.jpg) |
 | **One World memory burned** | **A Bond memory burned: Hostile master** |
 | ![World purged](docs/screenshots/world-purged.jpg) | ![Bond purged](docs/screenshots/bond-purged.jpg) |
+| **The moment he forgets you** | **A memory that was cracked before it burned** |
+| ![Forgets](docs/screenshots/forgets.jpg) | ![Cracked card](docs/screenshots/card-cracked.jpg) |
+| **The choice: the courtyard shows what would be gone** | |
+| ![Choice](docs/screenshots/choice.jpg) | |
 
 ## Run it
 
@@ -87,7 +91,11 @@ A card decays Intact → Faded → Fractured → Voided, and its effect weakens 
 
 **Purge.** Lethal damage stops the simulation and asks which memory to burn. That card is Voided, and
 the other cards of its domain decay one step, never as far as Voided. The dialog lists the exact price
-first, computed from the same rules that apply it. With nothing left to burn, the run ends.
+first, computed from the same rules that apply it, and the courtyard behind it shows what would be gone.
+With nothing left to burn, the run ends.
+
+**The words on a card.** Every memory is one sentence, and the sentence wears away with it: whole, faded, cracked,
+gone. A bond taken back from the master is told by him. A move taken from a soldier carries the last thing he knew.
 
 **World-Anchor.** One token per run. It keeps one card safe through the next purge, then it is gone.
 
@@ -96,7 +104,8 @@ his lessons are whole, he calls the parry early enough to react to.
 
 **Parry-Extract.** A timed parry opens a 1.2 s window. `E` takes a move from the enemy: it goes into
 your deck, and that enemy cannot use it again. Fragments fill the empty slot first, then burned Combat and
-World cards, then the oldest stolen move. A burned Bond goes last: somebody may still remember it.
+World cards, then the oldest stolen move. A burned Bond goes last: somebody may still remember it. When a living
+memory has to make room, the prompt names it before you press.
 Burn a stolen move to stand up again and its living owner has it back; burn it by choice and it is gone for both. Take it again and it comes back faded, then cracked, and
 after the third fire not at all. Whoever was robbed carries a hole through the chest, and so do you while the
 boss holds a memory of yours.
@@ -104,7 +113,7 @@ boss holds a memory of yours.
 | Burned | In the scene | The master |
 | --- | --- | --- |
 | Combat | The skill, its strokes and any stolen blade disappear; basic cuts get thinner. A stolen move goes back to its living owner, unless you burned it by choice | Disappointed, stops calling out parries, unless the move was stolen |
-| World | The sky's colour, the lanterns or the pond's reflection goes; ink on parchment spreads from where you burned it. Without the pond wounds stop closing; without the lanterns the mark of a blow shows late | Speaks less, and darker |
+| World | The sky's colour, the lanterns or the pond's reflection goes; ink on parchment spreads from where you burned the first of them. Without the pond wounds stop closing; without the lanterns the mark of a blow shows late | Speaks less, and darker |
 | Bond | His name leaves the dialogue box, or the sect cloak burns | Ally → Stranger at once, Hostile 9 s later or on the second Bond; joins the boss fight, or waits until it is over |
 
 **Endings.** *Remembered Self* with both Bond memories kept, *No-Self (Vô Ngã)* with every World and

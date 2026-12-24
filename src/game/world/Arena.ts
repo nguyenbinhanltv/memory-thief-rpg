@@ -19,7 +19,7 @@ import type { MeshBasicMaterial, Scene } from "three";
 import { Reflector } from "three/addons/objects/Reflector.js";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
 import { NOISE_GLSL } from "../vfx/inkErosionShader";
-import { INK_FRONT_GLSL, inkOrigin, inkSky, SKY_REACH } from "../vfx/inkFront";
+import { INK_FRONT_GLSL, inkDream, inkOrigin, inkSky, SKY_REACH } from "../vfx/inkFront";
 import { inkShared } from "../vfx/inkMaterial";
 import type { InkMaterials } from "../vfx/inkMaterial";
 import type { WorldMemoryPass } from "../vfx/worldMemoryPass";
@@ -266,6 +266,7 @@ export class Arena {
     uPixelHeight: inkShared.uPixelHeight,
     uInkOrigin: inkOrigin,
     uInkSky: inkSky,
+    uInkDream: inkDream,
   };
 
   constructor(scene: Scene, assets: Assets, materials: InkMaterials, registry: DisposalRegistry, reflection = REFLECTION_SIZE) {

@@ -2,6 +2,7 @@ import type { CombatSystem } from "../combat/CombatSystem";
 import type { Encounter } from "../engine/Encounter";
 import type { MemoryEngine } from "../engine/MemoryEngine";
 import type { NPCSystem } from "../narrative/NPCSystem";
+import { WITNESS } from "../narrative/witness";
 import type { Soundscape } from "./Soundscape";
 import { CALL, THROATS } from "./speech";
 
@@ -15,8 +16,11 @@ interface Sources {
 /** A bark has to be over before its box closes. */
 const LONGEST_BARK = 5;
 
+/** While the picture is his face: the lamp goes out, he looks, and only then he speaks. */
+const { dark: DARK, word: WORD } = WITNESS;
+
 /** Which event makes which sound. Nothing here can change the game. */
-export function wireSound(sound: Soundscape, { combat, memory, npc, encounter }: Sources): void {
+export function wireSound(sound: Soundscape, { combat, memory, npc, encounter }: Sources, forgetting: () => boolean): void {
   const c = combat.events;
   c.on("swing", ({ combo }) => sound.play(combo === 2 ? "heavySwing" : "swing"));
   c.on("skill", ({ skill, blaze }) => {
@@ -47,12 +51,22 @@ export function wireSound(sound: Soundscape, { combat, memory, npc, encounter }:
   memory.events.on("purge", ({ willing }) => willing || sound.play("burn"));
   npc.events.on("close", () => sound.silence());
   npc.events.on("line", ({ id, text, mode, allegiance }) => {
+    if (forgetting() && !id.startsWith("turn-")) return;
     // Whoever has forgotten his name hears a stranger: the words are there, the melody is not.
     const range = allegiance === "Ally" ? 1 : 0.3 + 0.7 * memory.bondStrength("name");
     // One after the other: the call, the pupil who heard it too, the master. And over the dead, the one note first.
-    const wait = id.startsWith("both-") ? CALL + 0.85 : id.startsWith("called-") ? CALL : id.includes("down-") ? 1.2 : 0;
+    // He lets the soldier finish: what was taken is said first, and then what he thinks of it.
+    const wait = id.startsWith("steal-") ? Math.min(2.4, sound.left) : id.startsWith("both-") ? CALL + 0.85 : id.startsWith("called-") ? CALL : /^(hollow-)?down/.test(id) ? 1.2 : forgetting() ? WORD : 0;
     sound.say(text, { ...THROATS.master, range }, mode === "bark" ? LONGEST_BARK - wait : undefined, wait);
   });
-  npc.events.on("allegiance", ({ to }) => sound.play(to === "Ally" ? "home" : "turned"));
-  encounter.events.on("ended", ({ survived, ending }) => survived && ending !== "no-self" && sound.play("home"));
+  npc.events.on("allegiance", ({ to }) => {
+    // Over the dead boss this waits, together with the picture and the question.
+    if (to !== "Ally" && npc.hushed) return;
+    sound.play(to === "Ally" ? "home" : "turned", forgetting() ? DARK : 0);
+  });
+  encounter.events.on("ended", ({ survived, ending }) => {
+    // Every box closes with the run.
+    sound.silence();
+    if (survived && ending !== "no-self") sound.play("home");
+  });
 }

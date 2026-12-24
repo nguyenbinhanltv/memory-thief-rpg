@@ -26,6 +26,8 @@ interface Figure {
   size: number;
   pose: Pose;
   hat?: boolean;
+  /** The katana is in his hand. */
+  sword?: true;
   /** Upside down, in the water. */
   mirror?: boolean;
 }
@@ -61,23 +63,24 @@ const MEMORIES: Record<string, Memory> = {
       { who: "ronin", at: [0.62, 0, 0.05], yaw: -1.35, size: 0.52, pose: { ...KNEEL, torso: [2, 0, 0], head: [-26, 0, 0], arm_upper_L: [-20, 0, 6] } },
     ],
   },
-  // Both hands out to receive the sword.
+  // He swears on the sword he has just been given: upright, never towards the giver.
   "loi-the": {
     fit: 0.84,
     figures: [
       { who: "master", at: [-0.55, 0, 0], yaw: 1.4, size: 1, pose: { torso: [8, 0, 0], head: [12, 0, 0], arm_upper_L: [-70, -6, 0], arm_lower_L: [-10, 0, 0] } },
       {
         who: "ronin", at: [0.6, 0, 0], yaw: -1.5, size: 0.68,
-        pose: { ...KNEEL, arm_upper_L: [-86, -10, 0], arm_lower_L: [-20, 0, 0], arm_upper_R: [-86, 10, 0], arm_lower_R: [-20, 0, 0], head: [22, 0, 0] },
+        pose: { ...KNEEL, arm_upper_L: [-86, -10, 0], arm_lower_L: [-20, 0, 0], arm_upper_R: [-86, 10, 0], arm_lower_R: [-20, 0, 0], weapon_grip: [0, 0, 0], head: [22, 0, 0] },
+        sword: true,
       },
     ],
   },
-  // Two backs, and somebody pointing at the lights.
+  // Two backs, hand in hand, and one of them pointing at the lights.
   "den-long": {
     fit: 0.84,
     figures: [
-      { who: "master", at: [-0.36, 0, 0], yaw: 3.0, size: 1, pose: { torso: [2, 0, 0], arm_upper_L: [0, 0, 24], arm_lower_L: [-6, 0, 0] } },
-      { who: "ronin", at: [0.34, 0, 0.02], yaw: 3.25, size: 0.55, pose: { ...STAND, arm_upper_R: [0, 0, -140], arm_lower_R: [0, 0, 0], head: [-18, 26, 0] } },
+      { who: "master", at: [0.12, 0, 0], yaw: 3.0, size: 1, pose: { torso: [2, 0, 0], arm_upper_L: [0, 0, 24], arm_lower_L: [-6, 0, 0] } },
+      { who: "ronin", at: [-0.66, 0, 0.02], yaw: 3.05, size: 0.55, pose: { ...STAND, arm_upper_L: [0, 0, 140], arm_lower_L: [0, 0, 0], arm_upper_R: [0, 0, -100], arm_lower_R: [0, 0, 0], head: [-18, -26, 0] } },
     ],
   },
   // The day he left.
@@ -100,10 +103,10 @@ const MEMORIES: Record<string, Memory> = {
     moon: true,
     figures: [
       {
-        who: "ronin", at: [-0.05, 0.1, 0], yaw: 0.7, size: 0.95, hat: true,
+        who: "ronin", at: [0.15, 0.1, 0], yaw: 0.7, size: 0.78, hat: true, sword: true,
         pose: {
           hips: [0, -20, 0], torso: [0, -46, 0], head: [0, 40, 0], arm_upper_R: [-112, -64, -10], arm_lower_R: [-6, 0, 0], arm_upper_L: [20, 0, 34], arm_lower_L: [-40, 0, 0],
-          leg_upper_L: [-38, 4, 2], leg_lower_L: [36, 0, 0], leg_upper_R: [30, -10, -4], leg_lower_R: [14, 0, 0], lift: -0.1,
+          leg_upper_L: [-38, 4, 2], leg_lower_L: [36, 0, 0], leg_upper_R: [30, -10, -4], leg_lower_R: [14, 0, 0], weapon_grip: [90, 0, 0], lift: -0.1,
         },
       },
     ],
@@ -113,7 +116,7 @@ const MEMORIES: Record<string, Memory> = {
     fit: 0.86,
     figures: [
       {
-        who: "ronin", at: [0.3, 0, 0.2], yaw: 1.2, size: 0.62,
+        who: "ronin", at: [0.3, 0, 0.2], yaw: 1.2, size: 0.62, sword: true,
         pose: { ...STAND, arm_upper_R: [-92, 10, 0], arm_lower_R: [-6, 0, 0], arm_upper_L: [-80, -20, 0], arm_lower_L: [-30, 0, 0], leg_upper_L: [-34, 0, 2], leg_lower_L: [34, 0, 0], leg_upper_R: [26, 0, 0], lift: -0.1 },
       },
       { who: "master", at: [-0.5, 0, -0.15], yaw: 1.2, size: 1, pose: { torso: [22, 0, 0], head: [10, 0, 0], arm_upper_L: [-60, -14, 0], arm_lower_L: [-20, 0, 0] } },
@@ -153,7 +156,8 @@ void main() {
   ink = mix(ink, INK, line * 0.9);
   // Cinnabar stays cinnabar, as everywhere on paper.
   float seal = smoothstep(0.10, 0.25, vPigment.r - max(vPigment.g, vPigment.b));
-  ink = mix(ink, vec3(0.42, 0.055, 0.034), seal * (1.0 - line) * step(body, 0.35));
+  // Asked by hue: skin in a shadow is as dark as the scarf, but never as red.
+  ink = mix(ink, vec3(0.42, 0.055, 0.034), seal * (1.0 - line) * step(vPigment.g, vPigment.r * 0.4));
   gl_FragColor = vec4(ink, 1.0);
 }
 `;
@@ -207,9 +211,10 @@ export class MemoryWindow {
     const { figures, fit = 1, lift = 0 } = MEMORIES[id]!;
     this.stage.scale.setScalar(fit);
     this.stage.position.y = lift;
-    for (const { who, at, yaw, size, pose, hat = false, mirror = false } of figures) {
+    for (const { who, at, yaw, size, pose, hat = false, sword = false, mirror = false } of figures) {
       // Clones share geometry with the living characters. There is nothing to free afterwards.
       const root = this.assets.clone(who === "master" ? "npc_master" : "ronin");
+      if (sword) root.getObjectByName("weapon_grip")!.add(this.assets.clone("blades", "blade_katana"));
       new Puppet(root, who === "master" ? "mentor" : "ronin", 0).settle({ speed: 0, forward: 1, left: 0, clip: null, phase: 0, held: null, stance: pose });
       root.position.set(...at);
       root.rotation.y = yaw;

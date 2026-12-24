@@ -72,7 +72,12 @@ export function createDebugApi(game: Game) {
         sound: game.soundState,
         speaking: game.someoneTalks,
         last: game.lastPage,
+        lifted: rig.camera.view?.enabled ?? false,
+        face: game.face,
+        timeScale: loop.timeScale,
         burn: game.vfx?.burn ?? null,
+        words: game.vfx?.words ?? "",
+        charred: game.vfx?.charred ?? null,
         render: {
           frames: game.drawn,
           calls: info.render.calls,
@@ -134,6 +139,8 @@ export function createDebugApi(game: Game) {
       game.encounter.startBoss();
     },
     talk: () => game.npc.talk(),
+    /** Two lines, the second waiting for the first, and then silence. Returns how long they would have gone on. */
+    pileUp: () => game.pileUp(),
     choose: (id: string) => game.npc.choose(id),
     place(x: number, z: number, yaw?: number) {
       const { player } = game.combat;

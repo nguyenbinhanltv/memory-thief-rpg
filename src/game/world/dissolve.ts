@@ -20,8 +20,12 @@ export function dissolve(enemy: EnemyAI): { body: number; glow: number } | null 
   const from = enemy.enraged ? SCAR : 0;
   const light = enemy.enraged ? 1.45 : 1;
   // He lets go of his shape to read himself, and is there again before the first letter.
-  if (enemy.state === "fading") return { body: MathUtils.lerp(from, 1, MathUtils.clamp(enemy.time / RECITE.gone, 0, 1)), glow: 1.6 };
-  if (enemy.state === "recite") return { body: MathUtils.lerp(1, from, MathUtils.clamp(enemy.time / RETURN, 0, 1)), glow: 1.6 };
+  if (enemy.state === "fading" || enemy.state === "recite") {
+    const here = enemy.state === "fading" ? 1 - enemy.time / RECITE.gone : enemy.time / RETURN;
+    const body = MathUtils.lerp(1, from, MathUtils.clamp(here, 0, 1));
+    // The light goes out with the last of him, or it would be seen to jump across the courtyard.
+    return { body, glow: 1.6 * MathUtils.clamp((1 - body) * 5, 0, 1) };
+  }
   if (enemy.state === "dead") {
     const k = MathUtils.clamp((enemy.time - 0.15) / (deathTime(enemy) - 0.3), 0, 1);
     // The names inside flare through the cracks before they leave.

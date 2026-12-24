@@ -1,6 +1,6 @@
 import { Emitter } from "../engine/Emitter";
 import type { MemoryCard, MemoryEngine, PurgeEvent } from "../engine/MemoryEngine";
-import type { Allegiance } from "../types";
+import type { Allegiance, BondKind } from "../types";
 import { DIALOGUE } from "./dialogue";
 import type { Choice, DialogueLine, LineCondition, Trigger } from "./dialogue";
 import type { EndingId } from "./endings";
@@ -78,11 +78,14 @@ export class NPCSystem {
   private echoes = 0;
   /** Memories the ronin burned by his own hand. */
   private willing = 0;
+  /** The Bond the ronin has just held over the fire, and whether the master has ever remarked on it. */
+  private weighed: BondKind | null = null;
+  private remarked = false;
   private lastPurge: PurgeEvent | null = null;
   private lastPin: MemoryCard | null = null;
   /** Cards he has already seen under the anchor. He says it once. */
   private readonly noticed = new Set<string>();
-  /** Lines marked `once` that have been said. */
+  /** Lines marked `once` that have been answered. */
   private readonly said = new Set<string>();
   /** The ronin admitted that he did not remember, and was told. */
   told = false;
@@ -118,6 +121,11 @@ export class NPCSystem {
 
   get inConversation(): boolean {
     return this.talking !== null;
+  }
+
+  /** He has asked something, and nobody has answered yet. */
+  get asking(): boolean {
+    return this.talking?.once === true;
   }
 
   /** Who the player believes is speaking: the name decays with the Bond card. */
@@ -166,6 +174,8 @@ export class NPCSystem {
   }
 
   choose(choiceId: string): void {
+    // Asked and not answered, a question can be asked again.
+    if (this.talking?.once && choiceId !== "leave") this.said.add(this.talking.id);
     const next = this.talking?.choices?.find((c) => c.id === choiceId)?.goto;
     const line = next ? DIALOGUE.find((l) => l.id === next) : undefined;
     if (!line) return this.closeTalk();
@@ -194,11 +204,13 @@ export class NPCSystem {
   }
 
   /** The silence is over. What happened in the meantime comes first, then a word for the dead. */
-  breakSilence(): void {
+  breakSilence(): boolean {
     this.hushed = false;
     const { held } = this;
     this.held = null;
-    this.bark(held ?? "bossDown");
+    if (held && this.bark(held)) return true;
+    this.bark("bossDown");
+    return false;
   }
 
   /** The ronin parried him with a guard he once taught. */
@@ -259,6 +271,8 @@ export class NPCSystem {
     this.lessons = 0;
     this.echoes = 0;
     this.willing = 0;
+    this.weighed = null;
+    this.remarked = false;
     this.lastPurge = null;
     this.lastPin = null;
     this.noticed.clear();
@@ -276,8 +290,14 @@ export class NPCSystem {
     this.events.clear();
   }
 
+  /** Called right before the fire: a Bond he thought about long enough to be seen. The master says so once. */
+  weigh(bond: BondKind | null): void {
+    this.weighed = this.remarked ? null : bond;
+  }
+
   private onPurge(event: PurgeEvent): void {
     this.lastPurge = event;
+    if (event.card.bond) this.weighed = null;
     // Throwing away what was never his is no fault in his eyes.
     if (event.willing && event.card.origin === "own") this.willing += 1;
     const { domain, origin } = event.card;
@@ -296,6 +316,7 @@ export class NPCSystem {
       return;
     }
     this.bark("purge");
+    this.weighed = null;
   }
 
   private setAllegiance(to: Allegiance): void {
@@ -324,8 +345,8 @@ export class NPCSystem {
   }
 
   private speak(line: DialogueLine, mode: SpokenLine["mode"]): void {
-    if (line.once) this.said.add(line.id);
     if (line.id.startsWith("told-")) this.told = true;
+    if (line.when?.weighed) this.remarked = true;
     this.events.emit("line", {
       id: line.id,
       speaker: this.speaker,
@@ -361,6 +382,7 @@ export class NPCSystem {
       (when.pond === undefined || this.memory.layerStrength("reflection") > 0 === when.pond) &&
       (when.willing === undefined ||
         (this.lastPurge?.willing === true && this.willing >= when.willing[0] && this.willing <= when.willing[1])) &&
+      (when.weighed === undefined || when.weighed === this.weighed) &&
       (when.lessons === undefined || (this.lessons >= when.lessons[0] && this.lessons <= when.lessons[1])) &&
       (when.burnedCard === undefined || this.lastPurge?.card.id === when.burnedCard) &&
       (when.worldLost === undefined || (lost >= when.worldLost[0] && lost <= when.worldLost[1])) &&

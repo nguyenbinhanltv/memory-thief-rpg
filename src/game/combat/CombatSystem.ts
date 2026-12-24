@@ -1,5 +1,6 @@
 import { Emitter } from "../engine/Emitter";
 import type { MemoryCard, MemoryEngine } from "../engine/MemoryEngine";
+import { lastWords } from "../narrative/lastWords";
 import type { NPCSystem } from "../narrative/NPCSystem";
 import type { SkillId, Vec2 } from "../types";
 import { EnemyAI, EXTRACT_WINDOW } from "./EnemyAI";
@@ -113,6 +114,8 @@ export class CombatSystem {
   private waiting: { index: number; left: number; burn: boolean } | null = null;
   /** Card being burned by the cast in progress. */
   private blaze: string | null = null;
+  /** Counts on through every run, so that the next run meets other people. Never drawn from the seeded numbers. */
+  private faces = 0;
   /** Cards already thrown into the fire. Their glow is still in the air, but they cannot pay twice. */
   private readonly spent = new Set<string>();
   private sinceHit = 99;
@@ -127,13 +130,14 @@ export class CombatSystem {
       skill: (skill) => this.playerSkill(skill),
     });
     memory.events.on("steal", ({ replaced }) => replaced && this.forgetSwallowed(replaced.id));
+    // Before the master hears of it: a fire in the boss's belly may be the end of him.
     memory.events.on("purge", ({ card, willing }) => {
       this.burnInside(card);
       // A move thrown into the fire by choice is gone for both of them. Only a fall hands it back.
       const owner = willing ? null : this.ownerOf(card);
       const move = card.skill && owner?.recall(card.skill);
       if (owner && move) this.events.emit("recalled", { enemy: owner, move });
-    });
+    }, true);
   }
 
   private forgetSwallowed(id: string): void {
@@ -185,6 +189,7 @@ export class CombatSystem {
       brace: (e) => this.events.emit("brace", { enemy: e }),
       recite: (e, how) => this.events.emit("recite", { enemy: e, how }),
     });
+    if (kind === "grunt") enemy.face = this.faces++;
     this.enemies.push(enemy);
     this.events.emit("spawn", { enemy });
     return enemy;
@@ -280,7 +285,7 @@ export class CombatSystem {
     }
     if (this.spent.has(card.id)) return false;
     if (this.swallowed.includes(card.id)) return this.memory.purge(card.id, true) !== null;
-    const target = this.target;
+    const target = this.mark(card.skill);
     if (!this.player.useSkill(card.skill, target ? this.yawTo(target.pos) : null)) {
       this.waiting = { index, left: SKILL_BUFFER, burn: true };
       return false;
@@ -290,6 +295,15 @@ export class CombatSystem {
   }
 
   /** A memory is on fire right now. The story waits for what its loss does. */
+  /** Would stealing this move push a living memory out? The one that burns right now is ash by then. */
+  forgets(skill: SkillId): MemoryCard | null {
+    const id = STOLEN_CARDS[skill]?.id;
+    if (!id) return null;
+    const ash = new Set([...this.spent].filter((spent) => this.memory.find(spent)?.skill !== "goi_ten"));
+    const card = this.memory.state.active[this.memory.slotFor(id, ash)];
+    return card && card.id !== id && card.decay !== "Voided" && !ash.has(card.id) ? card : null;
+  }
+
   get burning(): boolean {
     return this.blaze !== null || this.spent.size > 0;
   }
@@ -312,7 +326,7 @@ export class CombatSystem {
   useSlot(index: number): boolean {
     const card = this.memory.state.active[index];
     if (!card?.skill || card.decay === "Voided" || this.cooldowns.has(card.skill) || this.swallowed.includes(card.id) || this.spent.has(card.id)) return false;
-    const target = this.target;
+    const target = this.mark(card.skill);
     if (!this.player.useSkill(card.skill, target ? this.yawTo(target.pos) : null)) return false;
     this.cooldowns.set(card.skill, SKILLS[card.skill].cooldown);
     return true;
@@ -393,10 +407,12 @@ export class CombatSystem {
     }
     const ash = this.burnOut();
     const seed = STOLEN_CARDS[taken.skill];
-    const kept = seed !== undefined && this.memory.steal(seed) !== null;
+    const { def, face } = open.enemy;
+    const theirs = seed && def.kind === "grunt" ? { ...seed, text: lastWords(face, false), voice: face } : seed;
+    const kept = theirs !== undefined && this.memory.steal(theirs) !== null;
     if (kept) {
       this.cooldowns.delete(taken.skill);
-      if (seed.blade) this.player.blade = BLADES[seed.blade];
+      if (theirs.blade) this.player.blade = BLADES[theirs.blade];
     }
     this.events.emit("extract", { enemy: open.enemy, ...taken, kept, ash });
     return true;
@@ -492,6 +508,13 @@ export class CombatSystem {
 
   private yawTo(point: Vec2): number {
     return Math.atan2(point.x - this.player.pos.x, point.z - this.player.pos.z);
+  }
+
+  /** A memory goes to the one who is reading when it can get to him, whoever stands nearer. */
+  private mark(id: SkillId): EnemyAI | null {
+    const { shape, lunge } = SKILLS[id];
+    const reach = shape.kind === "lane" ? shape.length + lunge : shape.radius;
+    return this.enemies.find((e) => e.state === "recite" && this.distanceTo(e) - e.def.radius < reach) ?? this.target;
   }
 
   private distanceTo(enemy: EnemyAI): number {
@@ -604,6 +627,21 @@ export class CombatSystem {
         }
         this.later.push({ left: 0.42, run: () => sweep(4) });
         break;
+      case "nhat_thiem": {
+        const struck = new Set(this.enemies.filter((e) => inShape(origin, yaw, skill.shape, e.pos, e.def.radius)));
+        sweep(4);
+        // The dash carries the edge: whoever only the end of it reaches is cut there, unless a blow has stopped it.
+        this.later.push({
+          left: skill.active,
+          run: () => {
+            if (player.state !== "skill") return;
+            for (const e of [...this.enemies]) {
+              if (!struck.has(e) && inShape(player.pos, yaw, skill.shape, e.pos, e.def.radius)) this.damageEnemy(e, damage, 4, true);
+            }
+          },
+        });
+        break;
+      }
       default:
         sweep(skill.id === "thich_hon" ? 7 : 4);
     }
@@ -653,7 +691,8 @@ export class CombatSystem {
       bolt.pos.x += Math.sin(bolt.yaw) * bolt.speed * dt;
       bolt.pos.z += Math.cos(bolt.yaw) * bolt.speed * dt;
       for (const enemy of [...this.enemies]) {
-        if (bolt.struck.has(enemy)) continue;
+        // While he fades there is nobody to be struck. He may stand in its way again in a moment.
+        if (bolt.struck.has(enemy) || enemy.state === "fading") continue;
         if (Math.hypot(enemy.pos.x - bolt.pos.x, enemy.pos.z - bolt.pos.z) < enemy.def.radius + 1) {
           bolt.struck.add(enemy);
           this.damageEnemy(enemy, bolt.damage, 3, true);

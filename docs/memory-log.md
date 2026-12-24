@@ -8,19 +8,61 @@ The running log of the polish loop. Each round starts by reading this file and e
 2. `pnpm build && pnpm shots`, then look at `artifacts/shots/{intact,combat,world-purged,bond-purged}.png`.
 3. Take the top of the backlog: a feature and a graphics improvement, plus one GLSL erosion detail or one
    dialogue branch. Verified bugs come first. Leave out what does not fit the round.
-4. `pnpm check` must pass. Look at the pictures again, before and after.
+4. New text: Vietnamese in the source through `t()` or `tr`, English in `src/i18n/en.ts`. `pnpm check` must pass. Look at the pictures again, before and after.
 5. Add the round below, tick the backlog, commit and push. Only the user merges into `main`.
 
 ## Backlog
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] He opens his eyes: the moment the master forgets you is on screen
-- [ ] The purge dialog shows the loss in the courtyard before you confirm it
-- [ ] Whose words are on the card: your own fade, a stolen one is a dead man's, and the prompt says what it pushes out
 - [ ] Nhường Tên: at his last letter the boss begs for a name, and you can give him your master's
 
 ## Rounds
+
+### 18 (2026-12-24): what it would cost
+
+- **Feature.** The purge dialog shows the loss in the courtyard before you confirm it. Choose the dusk and the sky
+  goes grey behind the dialog, choose the lanterns and they go out, choose the oath and the cloak is gone; the next
+  card brings it back. The dialog lies along the lower edge, the ronin kneels above it. Measured: the saturation
+  of the upper half falls from 0.267 to 0.074 and returns to 0.267. Small windows keep the old dialog.
+- **GLSL.** Time stands still behind the dialog, and only the paper that is imagined breathes: its edge comes and
+  goes like water on a beach (`uInkDream`). A real fire leaves an edge that lies still.
+- **Dialogue.** The master sees when you hold his name over the fire and put it down again: "Con cầm tên ta lên,
+  ngắm một lúc, rồi đặt xuống. Ta thấy cả đấy." Five lines, one of them once in a run. From the second fall on the
+  dialog says that `F` exists, until you have used it.
+- **Fixes of its own.** Paper that is already there keeps its place when a second World memory burns. It used to
+  jump to the ronin.
+- **Review of round 17.** Three readers, three sceptics, 18 findings, all confirmed, all fixed with the sceptics'
+  corrections. The worst: the dash of Nhất Thiểm could never reach the reading boss, and `F` burned the memory for
+  nothing. Over the dead boss the scene of the forgetting hid his last words; now it waits for them. With `F` held
+  down the master's question was never on screen.
+- **English and touch.** `main` got both while this round was under way (#6). All new lines of rounds 17 and 18 have
+  their English, the dialog leaves the courtyard in sight on a tablet too, and on a touch screen the tip names the
+  button instead of `F`. From now on a new text needs a line in `src/i18n/en.ts`, or the tests fail.
+- **Checks.** 196 unit tests, 140 WebGL checks, 29 on a touch screen. Fifteen features were broken on purpose in a
+  copy, and each time the checks named after them failed.
+
+### 17 (2026-12-24): he opens his eyes
+
+- **Feature.** The moment the master forgets you is on screen. The world stands still, the picture is his face with
+  the memory burning beside him: his lamp goes out, his eyes open, and only then he asks who you are. They had
+  been shut in every picture, because he does not need to look at somebody he knows. Nothing explains it.
+- **Dialogue.** The words on a card fade with it. "Một ngàn ngọn đèn, và ai đó nắm tay ta." becomes "Nhiều đèn lắm...",
+  then "Tay ta còn ấm, không biết vì sao." The purge dialog shows what the others will still say. A bond taken
+  back speaks in the master's words. A soldier's move carries the sentence he can no longer say when he dies, and
+  one ending line if you bring it down the mountain. The prompt names the memory that a theft pushes out.
+- **GLSL.** A faded card has patches where its ink has sunk into the paper. A cracked one is broken along straight
+  lines into pieces that no longer fit, text and picture alike, before the fire reaches it.
+- **Graphics.** The ink memories: a sword in the hands that learn it, the child at the hand that waits for him, no
+  more red blotches on skin. The boss's core goes out with his body instead of hanging in the air as a black egg.
+  In nearly square windows the last page keeps its sword, its lamp and the master.
+- **Review of rounds 15 and 16.** Both are complete: 17 findings of round 16, all confirmed by a second reader, all
+  fixed, and the open rest of round 15. The worst: with the hostile master beside him the reading boss could
+  hardly be cut off (21 % against 79 %), because both lessons flew at the master. The boss also got back 100
+  strength after losing five. A question of the master's closed by a second tap of `E` was gone for the run.
+- **Checks.** 170 unit tests, 124 WebGL checks. Four checks of round 16 stayed green without their feature and now
+  measure the result: the voice at the loudspeaker, the letters, the light of the lamp, the erosion of the ronin.
+  Nobody has judged the sound by ear yet.
 
 ### 16 (2026-12-24): look at what you burn
 

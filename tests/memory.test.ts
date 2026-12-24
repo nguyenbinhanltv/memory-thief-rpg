@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { STOLEN_CARDS } from "../src/game/combat/moves";
+import { recall } from "../src/game/narrative/recall";
 import { ACTIVE_SLOTS, MemoryEngine, PASSIVE_SLOTS } from "../src/game/engine/MemoryEngine";
 import { worldLayers } from "../src/game/vfx/worldLayers";
 
@@ -79,6 +80,86 @@ describe("Memory Deck", () => {
     expect(memory.steal(STOLEN_CARDS.thon_danh!)?.replaced?.origin).toBe("stolen");
     expect(memory.find("nhat-thiem")).not.toBeNull();
     expect(memory.find("ten-su-phu")).not.toBeNull();
+  });
+});
+
+describe("A loss that is only imagined", () => {
+  it("is exactly what the fire would do, and nobody hears of it", () => {
+    for (const id of ["nhat-thiem", "hoang-hon", "den-long", "ten-su-phu", "loi-the"]) {
+      const memory = new MemoryEngine();
+      memory.togglePin("ho-soi-trang");
+      const before = memory.state;
+      let heard = 0;
+      for (const event of ["change", "purge", "pin"] as const) memory.events.on(event, () => (heard += 1));
+      const after = memory.imagine(id);
+      expect(memory.state).toBe(before);
+      expect(heard).toBe(0);
+      memory.purge(id);
+      expect(after.state, id).toEqual(memory.state);
+    }
+  });
+
+  it("knows whose hand lit it", () => {
+    const memory = new MemoryEngine();
+    memory.purge("nhat-thiem");
+    expect(memory.state).toMatchObject({ purges: 1, byHand: 0 });
+    memory.purge("nguyet-luan", true);
+    expect(memory.state).toMatchObject({ purges: 2, byHand: 1 });
+  });
+});
+
+describe("The words on a card", () => {
+  const OWN = ["nhat-thiem", "nguyet-luan", "hoang-hon", "ten-su-phu", "ho-soi-trang", "den-long", "loi-the"];
+
+  it("wear away with the memory, and nobody says so", () => {
+    const memory = new MemoryEngine();
+    for (const id of OWN) {
+      const card = memory.find(id)!;
+      const [whole, faded, cracked, gone] = (["Intact", "Faded", "Fractured", "Voided"] as const).map((decay) => recall({ ...card, decay }));
+      expect(whole).toBe(card.text);
+      expect(new Set([whole, faded, cracked, gone]).size, id).toBe(4);
+      expect(cracked!.length, id).toBeLessThan(whole!.length);
+    }
+    memory.purge("hoang-hon");
+    memory.purge("den-long");
+    expect(recall(memory.find("ho-soi-trang")!)).toBe("Một khuôn mặt, không rõ của ai.");
+  });
+
+  it("are the master's own once the bond comes out of his head", () => {
+    const memory = new MemoryEngine();
+    memory.purge("ten-su-phu");
+    memory.purge("loi-the");
+    expect(recall(memory.reclaim("ten-su-phu")!)).toMatch(/^Ta nhặt nó/);
+    expect(recall(memory.reclaim("loi-the")!)).toMatch(/^Nó quỳ/);
+  });
+});
+
+describe("The slot of a stolen memory", () => {
+  it("is known before the hand reaches for it", () => {
+    const decks: [string, (memory: MemoryEngine) => void][] = [
+      ["an empty slot", () => {}],
+      ["a burned card", (memory) => (memory.steal(STOLEN_CARDS.thich_hon!), memory.purge("hoang-hon"))],
+      ["a full deck", (memory) => memory.steal(STOLEN_CARDS.thich_hon!)],
+      ["the same move again", (memory) => memory.steal(STOLEN_CARDS.van_danh!)],
+      ["nothing left to remember it with", (memory) => {
+        for (let i = 0; i < 3; i++) memory.steal(STOLEN_CARDS.van_danh!), memory.purge("manh-van-danh");
+      }],
+    ];
+    const slots = decks.map(([name, prepare]) => {
+      const memory = new MemoryEngine();
+      prepare(memory);
+      const slot = memory.slotFor("manh-van-danh");
+      expect(memory.steal(STOLEN_CARDS.van_danh!)?.slot ?? -1, name).toBe(slot);
+      return slot;
+    });
+    expect(slots).toEqual([4, 2, 4, 4, -1]);
+  });
+
+  it("counts a card that will be ash by then as burned", () => {
+    const memory = new MemoryEngine();
+    memory.steal(STOLEN_CARDS.thich_hon!);
+    expect(memory.slotFor("manh-van-danh")).toBe(4);
+    expect(memory.slotFor("manh-van-danh", new Set(["nguyet-luan"]))).toBe(1);
   });
 });
 

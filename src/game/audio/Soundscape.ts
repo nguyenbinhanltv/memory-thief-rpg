@@ -80,8 +80,8 @@ export class Soundscape {
   /** The clock stands behind a menu: nothing but `update` may wake the sound. */
   private halted = false;
   private voices!: GainNode;
-  /** The line being spoken, so the next one can cut it short. */
-  private speaking: { bus: GainNode; until: number } | null = null;
+  /** Lines being spoken or waiting for their turn, so that the next one can cut every one of them short. */
+  private lines: { bus: GainNode; until: number; pitch: number }[] = [];
   private hushed = false;
   private level: number;
   private silent: boolean;
@@ -100,7 +100,12 @@ export class Soundscape {
 
   /** Is a line being spoken, or about to be? */
   get talking(): boolean {
-    return this.ctx !== null && this.speaking !== null && this.ctx.currentTime < this.speaking.until;
+    return this.left > 0;
+  }
+
+  /** Seconds until whoever is speaking has finished. */
+  get left(): number {
+    return this.ctx ? Math.max(0, ...this.lines.map((line) => line.until - this.ctx!.currentTime)) : 0;
   }
 
   get volume(): number {
@@ -129,18 +134,26 @@ export class Soundscape {
     if (this.ctx?.state === "suspended" && !this.halted) void this.ctx.resume();
   }
 
-  play(name: Sound): void {
-    this.sound(name, SOUNDS[name]);
+  play(name: Sound, wait = 0): void {
+    this.sound(name, SOUNDS[name], wait);
   }
 
   skill(id: SkillId): void {
     this.sound(id, SKILL_SOUNDS[id]);
   }
 
-  /** Stops the line that is being spoken: its box has closed, or somebody else has the floor. */
-  silence(wait = 0): void {
-    if (this.ctx) this.speaking?.bus.gain.setTargetAtTime(0, this.ctx.currentTime + wait, 0.02);
-    this.speaking = null;
+  /**
+   * Stops every line `wait` seconds from now: its box has closed, or somebody else has the floor. With a `pitch`
+   * only the lines of whoever speaks there.
+   */
+  silence(wait = 0, pitch?: number): void {
+    const now = this.ctx?.currentTime ?? 0;
+    this.lines = this.lines.filter((line) => line.until > now);
+    for (const line of this.lines) {
+      if (pitch !== undefined && line.pitch !== pitch) continue;
+      line.bus.gain.setTargetAtTime(0, now + wait, 0.02);
+      line.until = Math.min(line.until, now + wait);
+    }
   }
 
   /**
@@ -149,16 +162,18 @@ export class Soundscape {
    */
   say(text: string, throat: Throat, longest = Infinity, wait = 0): void {
     const { ctx } = this;
-    if (!ctx || this.silent) return;
-    this.silence(wait);
     const said = syllables(text, throat.pace);
-    if (!said.length) return;
+    // Whoever has nothing left to say breaks off his own sentence, and nobody else's.
+    if (!said.length) return this.silence(0, throat.pitch);
+    // Muted or not, whoever spoke before has lost it.
+    this.silence(wait);
+    if (!ctx || this.silent) return;
     const length = said.at(-1)!.at + said.at(-1)!.life;
     const bus = ctx.createGain();
     bus.connect(this.voices);
     const pace = throat.pace * Math.min(1, longest / length);
     const at = ctx.currentTime + wait + 0.03;
-    this.speaking = { bus, until: at + speak({ ctx, out: bus, at }, text, { ...throat, pace }) };
+    this.lines.push({ bus, pitch: throat.pitch, until: at + speak({ ctx, out: bus, at }, text, { ...throat, pace }) });
   }
 
   /** Once per frame, in real time. */
@@ -230,14 +245,14 @@ export class Soundscape {
     if (document.hidden) void this.ctx?.suspend();
   };
 
-  private sound(key: string, make: (voice: Voice) => void): void {
+  private sound(key: string, make: (voice: Voice) => void, wait = 0): void {
     const { ctx } = this;
     if (!ctx || ctx.state !== "running" || this.silent) return;
     const now = ctx.currentTime;
     // One cut that lands on three people is one sound.
     if (now - (this.recent.get(key) ?? -1) < 0.045) return;
     this.recent.set(key, now);
-    make({ ctx, out: this.effects, at: now });
+    make({ ctx, out: this.effects, at: now + wait });
   }
 
   private applyLevel(): void {

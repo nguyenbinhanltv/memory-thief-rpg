@@ -22,12 +22,19 @@ import type { MoveDef } from "../combat/moves";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
 import type { Assets } from "../world/Assets";
 import type { MemoryCard } from "../engine/MemoryEngine";
+import { recall } from "../narrative/recall";
 import { t } from "../../i18n";
 import { DOMAIN_LABEL } from "../types";
+import type { Decay } from "../types";
 import { createErosionMaterial, erosionShared } from "./inkErosionShader";
 import { inkShared } from "./inkMaterial";
 import { MemoryWindow } from "./MemoryWindow";
 import type { ErosionKind, ErosionMaterial } from "./inkErosionShader";
+
+/** What had happened to a card before anybody set fire to it: is it cracked, and how much of its ink has gone. */
+const WORN: Record<Decay, { cracked: number; pale: number }> = {
+  Intact: { cracked: 0, pale: 0 }, Faded: { cracked: 0, pale: 1 }, Fractured: { cracked: 1, pale: 0.6 }, Voided: { cracked: 1, pale: 1 },
+};
 
 export const TONES = {
   moon: { color: "#e6eefc", edge: "#fff3d6" },
@@ -41,6 +48,18 @@ export const TONES = {
 } as const;
 
 export type Tone = keyof typeof TONES;
+
+interface SlashOptions {
+  radius: number;
+  pitch?: number;
+  roll?: number;
+  mirror?: boolean;
+  tone?: Tone;
+  life?: number;
+  strength?: number;
+  wide?: boolean;
+  dry?: boolean;
+}
 
 interface Effect {
   mesh: Mesh<BufferGeometry, ErosionMaterial>;
@@ -145,6 +164,7 @@ export class Vfx {
   private readonly cardCanvas = document.createElement("canvas");
   private readonly cardTexture: CanvasTexture;
   private readonly cardEffect: Effect;
+  private phantom: Effect | null = null;
   private readonly droplets: Points<BufferGeometry, ShaderMaterial>;
   private readonly drop = {
     velocity: new Float32Array(DROPLETS * 3),
@@ -220,7 +240,11 @@ export class Vfx {
     erosionShared.uScrub.value = value ?? -1;
   }
 
-  slash(at: Vector3, yaw: number, options: { radius: number; pitch?: number; roll?: number; mirror?: boolean; tone?: Tone; life?: number; strength?: number; wide?: boolean; dry?: boolean }): void {
+  slash(at: Vector3, yaw: number, options: SlashOptions): void {
+    this.stroke(at, yaw, options);
+  }
+
+  private stroke(at: Vector3, yaw: number, options: SlashOptions): Effect {
     const { radius, pitch = 0, roll = 0, mirror = false, tone = "moon", life = 0.42, strength = 1, wide = false, dry = false } = options;
     const effect = this.take("ribbon", life, tone, 0.35 + 0.65 * strength);
     effect.mesh.material.uniforms.uDry.value = dry ? 1 : 0;
@@ -229,6 +253,7 @@ export class Vfx {
     effect.mesh.rotation.set(pitch, yaw, roll);
     // Without Combat memories the cut is a thin grey hair.
     effect.mesh.scale.set(mirror ? -radius : radius, radius, radius * (0.72 + 0.28 * strength));
+    return effect;
   }
 
   /** `pitch` tips it down; `from` starts it part of the way, for a stroke that has already landed. */
@@ -382,23 +407,61 @@ export class Vfx {
     return this.cardEffect.busy && this.cardEffect.mesh.material.uniforms.uMap.value === this.window.texture;
   }
 
+  /** A stroke that is only thought of: one dry grey ring of hairs that hangs in the air until it is taken back. */
+  ghost(at: Vector3 | null, yaw = 0, wide = false): void {
+    if (this.phantom) this.free(this.phantom);
+    this.phantom = null;
+    if (!at) return;
+    const effect = this.stroke(at, yaw, { radius: 2.5, roll: -0.16, life: 1, dry: true, wide });
+    // Time stands still behind the dialog, and so does the stroke.
+    effect.age = 0.3;
+    effect.mesh.material.uniforms.uProgress.value = 0.3;
+    this.phantom = effect;
+  }
+
   /** `hold` is the share of its life in which the card is only looked at. */
   burnCard(card: MemoryCard, life = 1.5, hold = 0.16): void {
+    this.present(card, life, (material, t) => {
+      material.uniforms.uProgress.value = Math.max(0, (t - hold) / (1 - hold));
+      material.uniforms.uOpacity.value = Math.min(1, (t * life) / 0.18);
+    });
+  }
+
+  /** How far the card has burned, `null` without one. For checks. */
+  get charred(): number | null {
+    return this.cardEffect.busy ? this.cardEffect.mesh.material.uniforms.uProgress.value : null;
+  }
+
+  /** What the last card held up says, for checks. */
+  words = "";
+
+  /** Holds a card up without burning it. */
+  showCard(card: MemoryCard, life: number): void {
+    this.present(card, life, (material, t) => {
+      material.uniforms.uProgress.value = 0;
+      material.uniforms.uOpacity.value = Math.min(1, (t * life) / 0.4, ((1 - t) * life) / 0.5);
+    });
+  }
+
+  private present(card: MemoryCard, life: number, burn: (material: ErosionMaterial, t: number) => void): void {
     const scene = MemoryWindow.has(card.id);
     this.paintCard(card, !scene || MemoryWindow.moon(card.id));
     if (scene) this.window.show(card.id);
-    this.cardEffect.mesh.material.uniforms.uMap.value = scene ? this.window.texture : this.cardTexture;
     const e = this.cardEffect;
+    const { uniforms } = e.mesh.material;
+    uniforms.uMap.value = scene ? this.window.texture : this.cardTexture;
+    uniforms.uSeed.value = this.next() * 40;
+    const { cracked, pale } = WORN[card.decay];
+    uniforms.uDry.value = cracked;
+    // What came out of the master's head is broken, but he had not forgotten a word of it.
+    uniforms.uFill.value = card.origin === "stolen" && card.domain === "Bond" ? 0 : pale;
     e.age = 0;
     e.life = life;
     e.busy = true;
     e.mesh.visible = true;
-    e.mesh.material.uniforms.uSeed.value = this.next() * 40;
     e.tick = (effect, t) => {
-      effect.mesh.material.uniforms.uProgress.value = Math.max(0, (t - hold) / (1 - hold));
-      const settle = Math.min(1, (t * life) / 0.18);
-      effect.mesh.scale.setScalar(0.86 + 0.14 * settle);
-      effect.mesh.material.uniforms.uOpacity.value = settle;
+      burn(effect.mesh.material, t);
+      effect.mesh.scale.setScalar(0.86 + 0.14 * Math.min(1, (t * life) / 0.18));
       effect.mesh.rotation.set(0, Math.sin(t * 5) * 0.05, -0.03 + t * 0.05);
     };
     e.tick(e, 0, 0);
@@ -555,7 +618,8 @@ export class Vfx {
     c.font = '400 23px "Be Vietnam Pro", sans-serif';
     let line = "";
     let y = 522;
-    for (const word of t(card.text).split(" ")) {
+    this.words = t(recall(card));
+    for (const word of this.words.split(" ")) {
       const next = line ? `${line} ${word}` : word;
       if (c.measureText(next).width > w - 120) {
         c.fillText(line, w / 2, y);

@@ -119,8 +119,8 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 }
 .foe-name .word { display: flex; }
 .foe-name .word > span { transition: opacity 0.9s, filter 0.9s, translate 0.9s; animation: written 0.9s backwards; }
-/* His voice goes along the letters that are left. */
-.foe[data-reading] .foe-name .word > span:not([data-erased]) { animation: read 0.5s calc(var(--read) * 1.3s) both; }
+/* His voice goes along the letters that are left. `written` stays in the list, or it would start again afterwards. */
+.foe[data-reading] .foe-name .word > span:not([data-erased]) { animation: written 0.9s backwards, read 0.5s calc(var(--read) * 1.3s) both; }
 .foe-name [data-erased] { opacity: 0.13; filter: blur(3px); translate: 0 5px; }
 .foe-hint {
   display: inline-block;
@@ -167,7 +167,12 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
   animation: toast 2.8s forwards;
 }
 
-.hud[inert] .toast { animation-play-state: paused !important; }
+/* He is forgetting. Only his words stay. */
+.hud[data-witness] > :not(.lower), .hud[data-witness] .lower > :not(.dialogue) { visibility: hidden; }
+/* The deck gives its room back, or the box would float over his eyes in a low window. `display: none` would light
+   every burned card again when it comes back. */
+.hud[data-witness] .lower > :not(.dialogue) { position: absolute; }
+.hud[inert] .toast, .hud[data-witness] .toast { animation-play-state: paused !important; }
 .toast[data-below] { top: 162px; }
 .toast[data-voice] { color: var(--paper-2); font: 600 19px/1.4 var(--text); text-wrap: balance; animation-duration: 4.2s; }
 .toast[data-voice="boss"] { color: #c9c1ff; }
@@ -374,6 +379,35 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 .price dd { margin: 0 0 0.25rem; color: var(--paper-2); }
 .price .primary { background: var(--seal-deep); border-color: var(--seal-deep); color: #fff; }
 .price .primary:hover { background: #bd4333; border-color: #bd4333; }
+
+/* Room for both: the dialog lies along the lower edge, and the courtyard above it shows what would be gone. */
+@media (min-width: 1160px) and (min-height: 640px) {
+  .purge {
+    inset: auto 0 0;
+    margin: 0 auto 12px;
+    width: min(1240px, calc(100vw - 32px));
+    max-height: 48dvh;
+    padding: 1rem 1.4rem;
+    background: rgb(22 25 24 / 0.92);
+  }
+  .purge::backdrop { background: none; }
+  .purge form { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0.7rem 1.6rem; }
+  .purge header { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 1rem; }
+  .purge h1 { font-size: 30px; }
+  .purge fieldset { margin: 0.3rem 0 0; gap: 8px; }
+  .purge .card { height: 122px; }
+  .purge .price { display: contents; }
+  .price .primary { grid-area: 2 / 2; }
+  /* The sentence and the tip share a line. */
+  .price blockquote { grid-area: 3 / 1 / 4 / -1; max-width: 50%; }
+  .purge .tip { grid-area: 3 / 1 / 4 / -1; justify-self: end; max-width: 48%; margin: 0; font-size: 13px; text-align: right; text-wrap: balance; }
+  .price dl { grid-column: 1 / -1; grid-template-columns: 1.35fr 1fr 1.25fr; gap: 0.4rem 1.6rem; margin: 0; font-size: 14px; line-height: 1.36; min-height: 7.4em; align-content: start; }
+  .price dd { margin-bottom: 0.1rem; }
+}
+@media (min-width: 1160px) and (min-height: 640px) and (max-height: 740px) {
+  .purge { max-height: 54dvh; }
+  .purge .tip { display: none; }
+}
 
 /* ---------------------------------------------------------------- drawer, perf */
 

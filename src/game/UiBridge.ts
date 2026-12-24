@@ -38,6 +38,8 @@ export interface UiState {
   /** What somebody else in the courtyard says. It has its own place, so no notice can wipe out last words. */
   voice: { key: number; text: string; who: Voice } | null;
   sound: { volume: number; muted: boolean };
+  /** The master is forgetting: nothing else belongs on the screen. */
+  witness: boolean;
   logOpen: boolean;
   perfOpen: boolean;
   summary: RunSummary | null;

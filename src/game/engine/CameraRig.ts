@@ -2,10 +2,10 @@ import { MathUtils, PerspectiveCamera, Vector3 } from "three";
 import type { Vec2 } from "../types";
 import { angleDelta } from "../combat/moves";
 
-export type CameraMode = "follow" | "mentor" | "overview" | "duel" | "pond" | "title" | "ending";
+export type CameraMode = "follow" | "mentor" | "overview" | "duel" | "pond" | "title" | "ending" | "witness";
 
 /** Modes offered in the debug panel. "title" and "ending" belong to their screens. */
-export const CAMERA_MODES: Exclude<CameraMode, "title" | "ending">[] = ["follow", "duel", "mentor", "overview", "pond"];
+export const CAMERA_MODES: Exclude<CameraMode, "title" | "ending" | "witness">[] = ["follow", "duel", "mentor", "overview", "pond"];
 
 export interface CameraSubject {
   player: Vec2;
@@ -13,6 +13,8 @@ export interface CameraSubject {
   /** Soft-locked enemy, or the Mentor during a conversation. */
   focus: Vec2 | null;
   focusHeight: number;
+  /** How close the lens has come to the master's face, 0..1. */
+  witness?: number;
   /** Another living enemy. The picture has to hold both. */
   threat: Vec2 | null;
   mentor: Vec2;
@@ -50,6 +52,10 @@ export class CameraRig {
   private crowd = 0;
   private readonly second = { x: 0, z: 0 };
 
+  /** 1 while a panel covers the lower part of the screen: the picture moves up to stay beside it. */
+  lift = 0;
+  private lifted = 0;
+
   /** Less motion was asked for: no shake, no roll, no drift. */
   calm = false;
 
@@ -81,14 +87,27 @@ export class CameraRig {
     // Portrait screens see the same width of courtyard as a 4:3 window.
     this.camera.fov = aspect >= 1.2 ? 42 : MathUtils.radToDeg(2 * Math.atan((Math.tan(MathUtils.degToRad(21)) * 1.2) / aspect));
     this.camera.updateProjectionMatrix();
+    this.raise();
   }
 
   reset(): void {
+    this.lift = this.lifted = 0;
+    this.raise();
     this.orbit = 0;
     this.zoom = 1;
     this.trauma = this.kick = this.clock = this.crowd = 0;
     this.yaw = Math.PI;
     this.mode = "follow";
+  }
+
+  /** Shows a window of the view that begins lower. Nothing but the projection changes. */
+  private raise(): void {
+    const { camera, lifted } = this;
+    if (lifted > 0) camera.setViewOffset(camera.aspect * 1000, 1000, 0, 200 * lifted, camera.aspect * 1000, 1000);
+    else if (camera.view) {
+      camera.clearViewOffset();
+      camera.view = null;
+    }
   }
 
   /** Where a point of the world falls in the picture, in -1..1. */
@@ -115,6 +134,11 @@ export class CameraRig {
     this.at.lerp(this.wantAt, k);
     this.look.lerp(this.wantLook, k);
 
+    if (this.lifted !== this.lift) {
+      this.lifted += (this.lift - this.lifted) * (cut || this.calm ? 1 : 1 - Math.exp(-realDt * 6));
+      if (Math.abs(this.lift - this.lifted) < 0.001) this.lifted = this.lift;
+      this.raise();
+    }
     this.trauma = Math.max(0, this.trauma - realDt * 1.9);
     this.kick = Math.max(0, this.kick - realDt * 0.9);
     const s = this.trauma ** 2;
@@ -164,13 +188,29 @@ export class CameraRig {
     }
     if (this.mode === "ending") {
       // Always due north: the ronin on the right third, the gate behind him and the moon above.
-      this.wantAt.set(player.x - 1.9, 1.5, player.z + 5.8);
-      this.wantLook.set(player.x - 1.9, 1.62, player.z - 6);
+      // Narrow windows look more to the right, or the sword and the lamp fall off the page.
+      const side = Math.min(1.9, 1.81 * Math.max(1.2, this.camera.aspect) - 0.95);
+      this.wantAt.set(player.x - side, 1.5, player.z + 5.8);
+      this.wantLook.set(player.x - side, 1.62, player.z - 6);
       return;
     }
     if (this.mode === "pond") {
       this.wantAt.set(-9.8, 1.35, 9.8);
       this.wantLook.set(-3.2, 1.9, -13);
+      return;
+    }
+    if (this.mode === "witness") {
+      // From where the ronin stands. The master has the left third, the burning memory the right one.
+      const dx = player.x - mentor.x;
+      const dz = player.z - mentor.z;
+      const gap = Math.hypot(dx, dz) || 1;
+      const [fx, fz] = [dx / gap, dz / gap];
+      const k = this.calm ? 1 : (s.witness ?? 0);
+      const d = MathUtils.lerp(3.1, 2.1, k);
+      this.wantAt.set(mentor.x + fx * d, 1.5 + 0.12 * k, mentor.z + fz * d);
+      // Narrow windows push him less to the side, or his lamp goes out where nobody can see it.
+      const side = 0.31 * MathUtils.clamp(this.camera.aspect / (16 / 9), 0.65, 1) * d;
+      this.wantLook.set(mentor.x + fz * side, 1.62 + 0.12 * k, mentor.z - fx * side);
       return;
     }
     if (this.mode === "mentor") {

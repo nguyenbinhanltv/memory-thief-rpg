@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Game } from "../game/Game";
 import type { MemoryCard, MemoryState } from "../game/engine/MemoryEngine";
 import { skillHint } from "../game/combat/moves";
+import { recall } from "../game/narrative/recall";
 import type { UiState } from "../game/UiBridge";
 import { DECAY_LABEL, DOMAIN_LABEL } from "../game/types";
 import type { Allegiance } from "../game/types";
@@ -114,7 +115,7 @@ function Filled({ card, hotkey, small, held, canPin, allegiance, onPin, onUse }:
       data-small={small || undefined}
       data-held={held || undefined}
       data-card={card.id}
-      title={burned ? undefined : `${t(card.text)}${skill ? `\n${t(skill)}` : ""}`}
+      title={burned ? undefined : `${t(recall(card))}${skill ? `\n${t(skill)}` : ""}`}
     >
       {hotkey && skill && !burned && <kbd>{hotkey}</kbd>}
       <span className="domain">{t(DOMAIN_LABEL[card.domain])}</span>

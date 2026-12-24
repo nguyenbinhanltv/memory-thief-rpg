@@ -65,8 +65,8 @@ function Overlay({ game, touch }: { game: Game; touch: boolean }) {
       {(playing || state.phase === "purge") && <PlayHud game={game} state={state} touch={touch} hidden={state.phase === "purge" || (state.phase === "paused" && !state.logOpen)} covered={state.phase === "paused"} />}
       {state.phase === "paused" && !state.logOpen && <PauseMenu game={game} state={state} touch={touch} />}
       {/* Outside the HUD: a word about a lost picture has to be seen while the HUD is dimmed, and above the menu. */}
-      {(playing || state.phase === "purge") && state.toast && <Toast key={state.toast.key} text={state.toast.text} below={state.voice !== null} />}
-      {state.phase === "purge" && state.purge && <PurgeModal game={game} purge={state.purge} memory={state.memory} swallowed={state.swallowed} />}
+      {(playing || state.phase === "purge") && state.toast && !state.witness && <Toast key={state.toast.key} text={state.toast.text} below={state.voice !== null} />}
+      {state.phase === "purge" && state.purge && <PurgeModal game={game} purge={state.purge} memory={state.memory} swallowed={state.swallowed} touch={touch} />}
       {state.phase === "ended" && state.summary && <EndingScreen game={game} state={state} summary={state.summary} />}
       {state.logOpen && <MemoryLog game={game} memory={state.memory} />}
       {state.perfOpen && <PerfOverlay game={game} />}
@@ -86,7 +86,7 @@ interface PlayHudProps {
 
 function PlayHud({ game, state, touch, hidden, covered }: PlayHudProps) {
   return (
-    <div className="hud" inert={hidden || covered} data-dim={hidden || undefined}>
+    <div className="hud" inert={hidden || covered} data-dim={hidden || undefined} data-witness={state.witness || undefined}>
       <StatusPanel state={state} />
       <FoeName foe={state.foe} />
       <TopBar game={game} muted={state.sound.muted} />

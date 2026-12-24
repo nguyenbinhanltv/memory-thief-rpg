@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Game } from "../game/Game";
 import type { MemoryState } from "../game/engine/MemoryEngine";
 import type { UiState } from "../game/UiBridge";
+import { recall } from "../game/narrative/recall";
 import { DECAY_LABEL, DOMAIN_LABEL } from "../game/types";
 import { AnchorIcon, Cracks, Glyph } from "./Glyph";
 
@@ -11,10 +12,11 @@ interface PurgeProps {
   purge: NonNullable<UiState["purge"]>;
   memory: MemoryState;
   swallowed: readonly string[];
+  touch: boolean;
 }
 
 /** The game over that is not one: choose what to forget. The simulation is stopped behind it. */
-export function PurgeModal({ game, purge, memory, swallowed }: PurgeProps) {
+export function PurgeModal({ game, purge, memory, swallowed, touch }: PurgeProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [chosen, setChosen] = useState(() => purge.options.find((o) => !o.card.pinned)!.card.id);
   // The dialog opens in the middle of a fight: a mashed click must not choose for the player.
@@ -30,6 +32,9 @@ export function PurgeModal({ game, purge, memory, swallowed }: PurgeProps) {
       node.close();
     };
   }, []);
+
+  // The courtyard behind the dialog shows what would be gone.
+  useEffect(() => game.imagine(chosen), [game, chosen]);
 
   // Browsers let a second Escape close any dialog. This one has no way out but through.
   const reopen = () => {
@@ -113,7 +118,7 @@ export function PurgeModal({ game, purge, memory, swallowed }: PurgeProps) {
         </fieldset>
 
         <section className="price" aria-live="polite">
-          <blockquote>{t(preview.card.text)}</blockquote>
+          <blockquote>{t(recall(preview.card))}</blockquote>
           <dl>
             <div>
               <dt>{t("Thân kiếm và cảnh vật")}</dt>
@@ -129,14 +134,19 @@ export function PurgeModal({ game, purge, memory, swallowed }: PurgeProps) {
             </div>
             <div>
               <dt>{tr`Phai theo, vì cùng là ký ức ${DOMAIN_LABEL[preview.card.domain]}`}</dt>
-              <dd>{preview.weakened.length ? preview.weakened.map((w) => t(w.name)).join(", ") : t("Không ký ức nào khác.")}</dd>
+              {preview.weakened.map((w) => (
+                <dd key={w.id}>{tr`${w.name}: “${w.text}”`}</dd>
+              ))}
+              {preview.weakened.length === 0 && <dd>{t("Không ký ức nào khác.")}</dd>}
             </div>
           </dl>
           <button type="submit" className="primary" disabled={!armed}>
             {tr`Đốt “${preview.card.name}”`}
           </button>
-          {memory.anchors > 0 && (
-            <p className="tip">{t("Ngươi còn Neo Thế Giới. Đặt nó trong màn tạm dừng (Esc) để giữ một ký ức qua lần đốt sau.")}</p>
+          {memory.purges > 0 && memory.byHand === 0 ? (
+            <p className="tip">{t(touch ? "Lần sau khỏi đợi gục: bấm Tự đốt rồi chạm một ký ức, đòn cuối của nó mạnh gấp ba." : "Lần sau khỏi đợi gục: giữ F rồi bấm số, tự tay đốt thì đòn cuối mạnh gấp ba.")}</p>
+          ) : (
+            memory.anchors > 0 && <p className="tip">{t("Ngươi còn Neo Thế Giới. Đặt nó trong màn tạm dừng (Esc) để giữ một ký ức qua lần đốt sau.")}</p>
           )}
         </section>
       </form>

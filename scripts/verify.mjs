@@ -149,6 +149,8 @@ try {
       const connect = AudioNode.prototype.connect;
       AudioNode.prototype.connect = function (to, ...rest) {
         if (to instanceof AudioDestinationNode && this.context instanceof AudioContext) connect.call(this, (window.__ear = new AnalyserNode(this.context, { fftSize: 32768 })));
+        // The voices alone go into the limiter without passing the veil.
+        if (this instanceof GainNode && to instanceof DynamicsCompressorNode && this.context instanceof AudioContext) connect.call(this, (window.__mouth = new AnalyserNode(this.context, { fftSize: 4096 })));
         return connect.call(this, to, ...rest);
       };
       window.__starts = 0;
@@ -160,12 +162,12 @@ try {
         };
       }
     });
-  const loud = () =>
-    run(() => {
-      const data = new Float32Array(window.__ear.fftSize);
-      window.__ear.getFloatTimeDomainData(data);
+  const loud = (at = "__ear") =>
+    run((name) => {
+      const data = new Float32Array(window[name].fftSize);
+      window[name].getFloatTimeDomainData(data);
       return Math.sqrt(data.reduce((sum, v) => sum + v * v, 0) / data.length);
-    });
+    }, at);
   await listen();
 
   // ---------------------------------------------------------------- real time and real keys
@@ -221,10 +223,42 @@ try {
   await page.keyboard.press("KeyE");
   await page.waitForTimeout(400);
   const talks = await state();
+  // Between two words there is nothing to hear: take the loudest of a few looks.
+  let voice0 = 0;
+  for (let i = 0; i < 6; i++) {
+    voice0 = Math.max(voice0, await loud("__mouth"));
+    await page.waitForTimeout(40);
+  }
   await page.keyboard.press("Escape");
-  await page.waitForTimeout(80);
-  const quiet0 = await state();
-  check("the master's voice stops when his box closes", talks.npc.line === "ally-greet" && talks.speaking && !quiet0.speaking, `${talks.npc.line} ${talks.speaking} -> ${quiet0.speaking}`);
+  await page.waitForTimeout(300);
+  let voice1 = 0;
+  for (let i = 0; i < 8; i++) {
+    voice1 = Math.max(voice1, await loud("__mouth"));
+    await page.waitForTimeout(40);
+  }
+  check("the master's voice stops when his box closes", talks.npc.line === "ally-greet" && voice0 > 0.004 && voice1 < voice0 * 0.02, `${talks.npc.line} ${voice0.toFixed(4)} -> ${voice1.toFixed(5)}`);
+
+  // Three lines in one breath: the last one has the floor, and closing its box leaves nobody talking.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.place(-2.2, 2.4);
+  });
+  await page.waitForTimeout(200);
+  const piled = await run(() => window.__MEMORY_THIEF__.pileUp());
+  await page.waitForTimeout(400);
+  let voice2 = 0;
+  for (let i = 0; i < 8; i++) {
+    voice2 = Math.max(voice2, await loud("__mouth"));
+    await page.waitForTimeout(60);
+  }
+  // The line that waited would begin two seconds after it was queued.
+  await page.waitForTimeout(1000);
+  for (let i = 0; i < 14; i++) {
+    voice2 = Math.max(voice2, await loud("__mouth"));
+    await page.waitForTimeout(60);
+  }
+  check("no line goes on under the next one, however they were queued", piled > 3 && voice2 < 0.002, `${piled.toFixed(1)} s waiting, then ${voice2.toFixed(5)}`);
 
   // ---------------------------------------------------------------- pause, resize
   await page.keyboard.press("Escape");
@@ -421,8 +455,10 @@ try {
   await page.locator('dialog.purge input[value="hoang-hon"]').check({ force: true });
   const fading = await page.locator("dialog.purge label[data-fading] .card-name").allInnerTexts();
   check("the cards that would fade are marked on the row", fading.join(", ") === "Hồ Soi Trăng, Đêm Hội Đèn Lồng", fading.join(", "));
+  await step(200);
   await shot("purge-choice");
   const price = await page.locator("dialog.purge .price").innerText();
+  check("the dialog shows what the fading cards will still say", price.includes("Mặt nước từng trả lại một khuôn mặt.") && price.includes("Nhiều đèn lắm, và ai đó nắm tay ta."));
   check("the dialog names the price", price.includes("Tà Dương") && price.includes("mất màu") && price.includes("nói ít đi") && price.includes("Hồ Soi Trăng"));
   await page.locator("dialog.purge button[type=submit]").click();
   await step(40);
@@ -635,6 +671,7 @@ try {
   await step(75);
   const hollow = await state();
   await shot("bond-reclaimed");
+  check("reclaim: the card comes back unburned, in his words", hollow.charred === 0 && hollow.words.startsWith("Ta nhặt nó ở bãi tha ma"), hollow.words);
   check("reclaim: the Bond is back, cracked and stolen", hollow.deck.some((c) => c.id === "ten-su-phu" && c.decay === "Fractured" && c.origin === "stolen"));
   check("reclaim: the Mentor stops fighting and knows nobody", hollow.npc.hollow && !hollow.npc.engaged && hollow.enemies.every((e) => e.kind !== "mentor"), hollow.npc.line);
   await until((s) => s.phase === "ended", 700);
@@ -747,17 +784,391 @@ try {
   });
   const reads = await state();
   const lit = await page.locator(".foe[data-reading]").count();
+  const letters = () => run(() => [...document.querySelectorAll(".foe-name .word > span:not([data-erased])")].map((n) => Number(getComputedStyle(n).opacity)));
+  const walks = await run(() => document.getAnimations().filter((a) => a.animationName === "read").length);
   const aloud = await page.locator('.toast[data-voice="boss"]').textContent();
   await run(() => {
     window.__MEMORY_THIEF__.hurt(1);
     window.__MEMORY_THIEF__.step(2);
   });
   const stopped = await state();
+  const kept = Math.min(...(await letters()));
+  check("the name does not go out when he is cut off", walks >= 7 && kept > 0.99, `${walks} letters follow his voice, then ${kept.toFixed(2)}`);
   check(
     "reading: he says his name aloud, the bar follows, and one cut stops him",
     reads.enemies[0].state === "recite" && lit === 1 && aloud.includes("Là ta") && reads.npc.line === "recite-ally" && stopped.enemies[0].state === "stagger" && stopped.extract === null && (await page.locator(".foe[data-reading]").count()) === 0,
     `${reads.enemies[0].state}, ${aloud}, ${reads.npc.line}, ${stopped.enemies[0].state}`,
   );
+
+  // ---------------------------------------------------------------- he forgets, and the picture is his face
+  const forgets = async (place, burn) => {
+    await run((at) => {
+      const m = window.__MEMORY_THIEF__;
+      m.setCamera("follow");
+      m.restart();
+      m.step(30);
+      m.place(at[0], at[1], Math.PI);
+      if (at[2]) m.begin();
+      m.step(100);
+      m.rest();
+    }, place);
+    await burn();
+    const start = await state();
+    await step(30);
+    const first = await state();
+    await step(60);
+    await page.waitForTimeout(80);
+    return { start, first, second: await state(), asked: await page.locator("#spoken").innerText().catch(() => "") };
+  };
+  const byFall = async () => {
+    await run(() => window.__MEMORY_THIEF__.lethal());
+    await until((s) => s.phase === "purge", 120);
+    await run(() => window.__MEMORY_THIEF__.confirmPurge("ten-su-phu"));
+  };
+  const byHand = async () => {
+    await page.keyboard.down("KeyF");
+    await step(2);
+    await page.keyboard.press("Digit4");
+    await until((s) => s.camera === "witness", 120);
+    // F stays down all the while: the prices of other cards must not take the place of his question.
+  };
+  const inside = ({ x, y }) => Math.abs(x) < 0.9 && Math.abs(y) < 0.9;
+  for (const [how, place, burn] of [["a fall", [0.5, 0.5, true], byFall], ["a burn by choice, close to him", [-2, 1.6, false], byHand]]) {
+    const { start, first, second, asked } = await forgets(place, burn);
+    await shot(how === "a fall" ? "forgets" : "forgets-close");
+    const still = JSON.stringify([start.enemies.map((e) => [e.x, e.z]), start.player.composure, start.tick]) === JSON.stringify([second.enemies.map((e) => [e.x, e.z]), second.player.composure, second.tick]);
+    check(
+      `he forgets after ${how}: first the lamp, then the eyes, then the question, and nothing else moves`,
+      first.camera === "witness" && first.npc.line === null && first.face.eyes === 0 && first.face.lamp !== second.face.lamp && inside(first.face) && second.npc.line === "turn-stranger-name" && asked.endsWith("Ngươi là ai?") && second.face.eyes === 1 && inside(second.face) && still,
+      `${first.npc.line} ${first.face.eyes} -> ${second.npc.line} ${second.face.eyes}, still ${still}`,
+    );
+    await step(90);
+    const gone = await state();
+    // Only a new press of F brings the prices back over his question.
+    const kept = await page.locator("#spoken").innerText().catch(() => "");
+    check(`his question outlasts the scene after ${how}`, kept.endsWith("Ngươi là ai?"), kept);
+    await page.keyboard.up("KeyF");
+    check(`and the world goes on after ${how}`, gone.camera === "follow" && gone.timeScale === 1 && gone.last.ronin && gone.tick > second.tick && gone.npc.allegiance === "Stranger");
+  }
+  // His eyes are what the scene is about: in no window may his own words cover them.
+  const covered = [];
+  for (const [width, height] of [[683, 384], [360, 640], [1280, 1024], [900, 900]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(250);
+    const { second } = await forgets([0.5, 0.5, false], byFall);
+    const top = await page.locator(".dialogue").evaluate((n) => n.getBoundingClientRect().top);
+    const eyes = ((1 - second.face.y) / 2) * height;
+    if (eyes > top - 12 || Math.abs(second.face.x) > 0.9) covered.push(`${width}x${height}: eyes ${eyes.toFixed(0)}, box ${top.toFixed(0)}`);
+    if (width === 360 || width === 1280) await shot(`forgets-${width}`);
+    await step(90);
+  }
+  await page.setViewportSize({ width: 1440, height: 810 });
+  await page.waitForTimeout(250);
+  check("his words never cover his eyes, in low, narrow or square windows", covered.length === 0, covered.join("; "));
+
+  // The boss dies of a burning name. His last words come first, and then the picture together with the question.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(30);
+    m.boss();
+    m.step(150);
+    const { x, z } = m.snapshot().enemies[0];
+    m.place(x, z + 2, Math.PI);
+    m.rest();
+    m.hurt(m.snapshot().enemies[0].hp - 40);
+    m.step(2);
+  });
+  await page.keyboard.down("KeyF");
+  await step(2);
+  await page.keyboard.press("Digit4");
+  await until((s) => s.stage === "aftermath", 200);
+  await page.keyboard.up("KeyF");
+  await step(90);
+  await page.waitForTimeout(80);
+  const mourning = await state();
+  const lastWords = await page.locator('.toast[data-voice="boss"]').isVisible();
+  await until((s) => s.camera === "witness", 400);
+  await step(90);
+  await page.waitForTimeout(80);
+  const then = await state();
+  check(
+    "whoever dies of a burning name is heard first, and then the master forgets",
+    mourning.camera === "follow" && mourning.npc.allegiance === "Stranger" && lastWords && then.camera === "witness" && then.npc.line === "turn-stranger-name" && then.face.eyes === 1 && then.charred !== null && then.words.startsWith("Vô Trần"),
+    `${mourning.camera} ${mourning.npc.allegiance}, words ${lastWords} -> ${then.camera} ${then.npc.line}`,
+  );
+  await step(90);
+
+  // Behind the pause menu he waits, and a new run forgets that he was forgetting.
+  await forgets([0.5, 0.5, false], byFall);
+  await page.keyboard.press("Escape");
+  await step(200);
+  const waits = await state();
+  // The dialog has just advised to set the anchor here. His remark about it must not take the place of the question.
+  await page.locator(".carried li", { hasText: "Nguyệt Luân" }).getByRole("button").click();
+  await page.keyboard.press("Escape");
+  await step(4);
+  const resumes = await state();
+  check("an anchor set while he forgets does not change what he asks", resumes.npc.line === "turn-stranger-name" && resumes.deck.find((c) => c.id === "nguyet-luan").pinned, resumes.npc.line);
+  await run(() => window.__MEMORY_THIEF__.restart());
+  await step(30);
+  const anew = await state();
+  check("his forgetting waits behind the pause menu, and does not follow into a new run", waits.phase === "paused" && resumes.camera === "witness" && anew.camera === "follow" && anew.timeScale === 1 && anew.face.eyes === 0 && anew.npc.allegiance === "Ally", `${waits.phase}, ${resumes.camera}, ${anew.camera} ${anew.face.eyes}`);
+
+  // He forgets in the middle of an open window: the window waits, and so does its prompt.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(30);
+    m.boss();
+    m.step(150);
+    const { x, z } = m.snapshot().enemies[0];
+    m.place(x, z + 2, Math.PI);
+    m.rest();
+    // The first call makes him stop for a moment. That happens only once.
+    m.skill(3);
+    m.step(150);
+    const at = m.snapshot().enemies[0];
+    m.place(at.x, at.z + 2, Math.PI);
+    m.rest();
+    m.force("b_slam");
+  });
+  await until((s) => s.enemies[0].strikeIn !== null && s.enemies[0].strikeIn < 0.66, 300);
+  await page.keyboard.down("KeyF");
+  await step(1);
+  await page.keyboard.press("Digit4");
+  await page.keyboard.up("KeyF");
+  await until((s) => s.enemies[0].strikeIn !== null && s.enemies[0].strikeIn < 0.12, 60);
+  await page.keyboard.press("KeyK");
+  await until((s) => s.camera === "witness", 120);
+  const openThen = (await state()).extract;
+  await step(170);
+  await page.waitForTimeout(80);
+  const openNow = await state();
+  check("an open window outlasts his forgetting, with its prompt", openThen !== null && openNow.camera === "follow" && openNow.extract !== null && (await page.locator(".extract").count()) === 1, `${openThen?.left.toFixed(2)} s then, ${openNow.extract?.left.toFixed(2)} s now`);
+
+  // ---------------------------------------------------------------- the words on a card
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(60);
+    m.forcePurge("World", "ho-soi-trang");
+    m.step(200);
+    m.lethal();
+    m.step(60);
+  });
+  await page.locator("dialog.purge").waitFor();
+  await page.locator('dialog.purge input[value="den-long"]').check({ force: true });
+  const faded = await page.locator("dialog.purge blockquote").innerText();
+  const saidByFire = [];
+  await page.waitForTimeout(1700);
+  await run(() => window.__MEMORY_THIEF__.confirmPurge("ten-su-phu"));
+  await step(170);
+  await page.waitForTimeout(60);
+  const relit = await run(() => document.getAnimations().filter((a) => a.animationName === "burn" && a.playState === "running").map((a) => a.effect.target.closest(".card")?.dataset.card));
+  check("a memory burned long ago does not burn again when the deck comes back", !relit.includes("ho-soi-trang"), relit.join(", "));
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.lethal();
+    m.step(60);
+  });
+  await page.locator("dialog.purge").waitFor();
+  await run(() => window.__MEMORY_THIEF__.confirmPurge("den-long"));
+  await step(20);
+  saidByFire.push((await state()).words);
+  await step(200);
+  await run(() => window.__MEMORY_THIEF__.forcePurge("World", "hoang-hon"));
+  await step(24);
+  saidByFire.push((await state()).words);
+  await shot("card-cracked");
+  check(
+    "a memory that faded says less, in the dialog and in the fire",
+    faded === "Nhiều đèn lắm, và ai đó nắm tay ta." && saidByFire[0] === faded && saidByFire[1] === "Một màu. Không nhớ là màu gì.",
+    [faded, ...saidByFire].join(" | "),
+  );
+
+  // ---------------------------------------------------------------- the dialog shows the loss in the courtyard
+  const fallen = async (...burned) => {
+    await run((ids) => {
+      const m = window.__MEMORY_THIEF__;
+      m.setCamera("follow");
+      m.restart();
+      m.step(30);
+      m.place(0.5, 0.5, Math.PI);
+      m.step(40);
+      for (const id of ids) {
+        m.forcePurge("World", id);
+        m.step(200);
+      }
+      m.lethal();
+      m.step(60);
+    }, burned);
+    await page.locator("dialog.purge").waitFor();
+  };
+  const consider = async (id, frames) => {
+    await page.locator(`dialog.purge input[value="${id}"]`).check({ force: true });
+    await page.waitForTimeout(60);
+    await step(frames);
+  };
+  const upper = { x: 0, y: 0, width: 1, height: 0.5 };
+  const strip = async () => (await page.screenshot({ clip: { x: 0, y: 0, width: 1440, height: 400 } })).toString("base64");
+  await fallen();
+  await consider("nhat-thiem", 150);
+  const whole0 = await shot("consider-lesson", upper);
+  const still0 = await strip();
+  await step(80);
+  const still1 = await difference(still0, await strip());
+  const before0 = await state();
+  const panel = await page.locator("dialog.purge").evaluate((n) => n.getBoundingClientRect().top);
+  const ronin = ((1 - before0.player.frame.y) / 2) * 810;
+  await consider("hoang-hon", 200);
+  const lost0 = await shot("consider-twilight", upper);
+  const laps0 = await strip();
+  await step(80);
+  const laps1 = await difference(laps0, await strip());
+  await consider("nhat-thiem", 300);
+  const whole1 = await shot("consider-lesson-again", upper);
+  check(
+    "a memory that is only looked at is missing in the courtyard, and comes back with the next one",
+    lost0.saturation < whole0.saturation - 0.12 && Math.abs(whole1.saturation - whole0.saturation) < 0.02 && (await state()).deck.every((c) => c.decay === "Intact"),
+    [whole0, lost0, whole1].map((s) => s.saturation.toFixed(3)).join(" "),
+  );
+  check("the ronin kneels above the dialog", before0.lifted && ronin < panel - 20, `${ronin.toFixed(0)} px, dialog at ${panel.toFixed(0)} px`);
+  check("the world stands still, and only the imagined paper breathes", still1 < 0.002 && laps1 > 0.01, `${(still1 * 100).toFixed(2)}% against ${(laps1 * 100).toFixed(2)}% of the pixels`);
+  await consider("ten-su-phu", 120);
+  await consider("nhat-thiem", 10);
+  await page.locator("dialog.purge button[type=submit]").click();
+  await step(200);
+  const decided = await state();
+  check("what was only imagined leaves nothing behind", decided.world.ink === 0 && decided.world.saturation === 1 && decided.world.lantern === 1 && !decided.lifted, JSON.stringify(decided.world));
+  check("the master saw his name held over the fire", decided.npc.line === "weighed-name", decided.npc.line);
+  await fallen();
+  await consider("ten-su-phu", 20);
+  await consider("nguyet-luan", 10);
+  await page.locator("dialog.purge button[type=submit]").click();
+  await step(60);
+  const passing = (await state()).npc.line;
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.step(200);
+    m.lethal();
+    m.step(60);
+  });
+  await page.locator("dialog.purge").waitFor();
+  const tip = await page.locator("dialog.purge .tip").innerText();
+  const tops = [];
+  for (const id of ["nhat-thiem", "ten-su-phu", "ho-soi-trang", "loi-the"]) {
+    await consider(id, 2);
+    tops.push(await page.locator("dialog.purge").evaluate((n) => [Math.round(n.getBoundingClientRect().top), n.scrollHeight - n.clientHeight].join("+")));
+  }
+  check("passing over his name with the arrow keys is not a thought", passing.startsWith("purge-combat"), passing);
+  check("the second fall says that a memory can be burned by hand", tip.includes("giữ F"), tip);
+  check("the row of cards does not move while the player chooses, and nothing is cut off", new Set(tops).size === 1 && tops[0].endsWith("+0"), tops.join(" "));
+  // The same fire looks the same, whatever was looked at before it.
+  const outcome = async (...looks) => {
+    await fallen("den-long");
+    await run(() => window.__MEMORY_THIEF__.place(0.5, 0.5, Math.PI));
+    for (const id of looks) await consider(id, 100);
+    await consider("nhat-thiem", 100);
+    await page.locator("dialog.purge button[type=submit]").click();
+    await step(400);
+    return (await page.screenshot({ clip: { x: 200, y: 330, width: 1000, height: 260 } })).toString("base64");
+  };
+  const detour = await difference(await outcome(), await outcome("hoang-hon", "ho-soi-trang"));
+  check("a detour through other cards does not change the picture afterwards", detour < 0.01, `${(detour * 100).toFixed(2)}% of the pixels`);
+
+  // A soldier's move carries his sentence, and the prompt says what it pushes out.
+  const parryNow = async (move) => {
+    await run((id) => {
+      const m = window.__MEMORY_THIEF__;
+      const { x, z } = m.snapshot().enemies[0];
+      m.place(x, z + 2, Math.PI);
+      m.rest();
+      m.step(2);
+      m.force(id);
+    }, move);
+    await until((s) => s.enemies[0].strikeIn !== null && s.enemies[0].strikeIn < 0.12, 300);
+    await run(() => window.__MEMORY_THIEF__.parry());
+    await until((s) => s.extract !== null, 60);
+    await step(4);
+    await page.waitForTimeout(80);
+    return page.locator(".extract p").innerText();
+  };
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(30);
+    m.begin();
+    m.step(90);
+  });
+  const free = await parryNow("g_lunge");
+  await page.keyboard.press("KeyE");
+  await step(2);
+  await page.waitForTimeout(80);
+  const sentence = (await page.locator(".toast[data-voice]").innerText().catch(() => "")).match(/“(.+)”/)?.[1] ?? "";
+  await page.keyboard.press("Escape");
+  const inMenu = await page.locator(".carried li", { hasText: "Xuyên Hồn Thích" }).innerText();
+  await shot("soldier-card");
+  await page.keyboard.press("Escape");
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.boss();
+    m.step(150);
+  });
+  const costly = await parryNow("b_slam");
+  await shot("theft-price");
+  check("a soldier's sentence goes on the card that was his move", sentence.length > 10 && inMenu.includes(sentence), sentence);
+  check("the prompt says which memory a theft pushes out", !free.includes("quên") && costly.includes("quên “Xuyên Hồn Thích”"), `${free} / ${costly}`);
+
+  // The last blow is a burned memory, and still nobody talks or plays over the dying man.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(30);
+    m.boss();
+    m.step(150);
+    const { x, z } = m.snapshot().enemies[0];
+    m.place(x, z + 1.8, Math.PI);
+    m.rest();
+    m.hurt(m.snapshot().enemies[0].hp - 40);
+    m.step(2);
+  });
+  await page.keyboard.down("KeyF");
+  await step(2);
+  await page.keyboard.press("Digit1");
+  await until((s) => s.stage === "aftermath", 200);
+  await page.keyboard.up("KeyF");
+  // Notes already on their way may still start. After that there is nothing but his own voice.
+  await step(4);
+  const lineThen = (await state()).npc.line;
+  const startsThen = await run(() => window.__starts);
+  const spokenOver = new Set();
+  for (let i = 0; i < 18; i++) {
+    await step(8);
+    await page.waitForTimeout(60);
+    spokenOver.add((await state()).npc.line);
+  }
+  const during = (await run(() => window.__starts)) - startsThen;
+  check("the boss dies in silence, even when a burned memory killed him", during === 0 && [...spokenOver].every((line) => line === null || line === lineThen), `${during} new sources, lines ${[...spokenOver].join()}`);
+
+  // The master asks. A second tap of E is not an answer, and the question waits.
+  await until((s) => s.npc.line?.startsWith("down-") || s.npc.line === null, 200);
+  await step(120);
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.talk();
+    m.step(6);
+  });
+  const question = (await state()).npc.line;
+  await page.keyboard.press("Escape");
+  await step(150);
+  const stillThere = (await state()).phase;
+  await run(() => window.__MEMORY_THIEF__.talk());
+  await step(2);
+  const askedAgain = (await state()).npc.line;
+  await run(() => window.__MEMORY_THIEF__.choose("honest"));
+  await step(2);
+  check("a question closed by mistake can be asked again", question === "ask-nhat-thiem" && stillThere === "playing" && askedAgain === question && (await state()).npc.line === "told-nhat-thiem", `${question}, ${stillThere}, ${askedAgain}`);
 
   // ---------------------------------------------------------------- the card is a window
   await run(() => window.__MEMORY_THIEF__.restart());
@@ -1049,13 +1460,15 @@ try {
   };
   const EVERYTHING = [["World", "hoang-hon"], ["World", "ho-soi-trang"], ["World", "den-long"], ["Bond", "ten-su-phu"], ["Bond", "loi-the"], ["Combat", "nhat-thiem"], ["Combat", "nguyet-luan"]];
   const nobody0 = await endWith(EVERYTHING);
-  await step(440);
+  await step(200);
+  const half = (await state()).last;
+  await step(240);
   const nobody1 = await state();
   await shot("ending-sword");
   check(
     "in No-Self only a sword is left",
-    nobody0.summary.ending === "no-self" && nobody0.last.ronin && nobody0.last.sword === null && !nobody1.last.ronin && nobody1.last.sword === "katana" && nobody1.last.lamp === null,
-    `${JSON.stringify(nobody0.last)} -> ${JSON.stringify(nobody1.last)}`,
+    nobody0.summary.ending === "no-self" && nobody0.last.ronin && nobody0.last.sword === null && !nobody1.last.ronin && nobody1.last.sword === "katana" && nobody1.last.lamp === null && half.ronin && half.erode > 0.15 && half.erode < 0.95,
+    `${JSON.stringify(nobody0.last)} -> ${half.erode.toFixed(2)} -> ${JSON.stringify(nobody1.last)}`,
   );
   const fell = await endWith(EVERYTHING, false);
   await step(440);
@@ -1064,7 +1477,16 @@ try {
   await step(120);
   await shot("ending-lamp");
   const lamp = (await state()).last.lamp;
-  check("a lamp still burns where the master fell", widow.summary.mentorDefeated && lamp !== null && Math.abs(lamp.x) < 0.95 && Math.abs(lamp.y) < 0.95, JSON.stringify(lamp));
+  // A nearly square window: the text names the lamp, so it has to be in the picture there too.
+  await page.setViewportSize({ width: 1280, height: 1024 });
+  await page.waitForTimeout(400);
+  await step(120);
+  const square = (await state()).last.lamp;
+  await shot("ending-lamp-square");
+  await page.setViewportSize({ width: 1440, height: 810 });
+  await page.waitForTimeout(400);
+  await step(4);
+  check("a lamp still burns where the master fell", widow.summary.mentorDefeated && lamp !== null && lamp.light > 1 && Math.abs(lamp.x) < 0.95 && Math.abs(lamp.y) < 0.95 && Math.abs(square.x) < 0.95, `${JSON.stringify(lamp)}, square ${square.x.toFixed(2)}`);
   await run(() => window.__MEMORY_THIEF__.restart());
   await step(5);
   const fresh = (await state()).last;

@@ -33,6 +33,31 @@ function share(mode: CameraMode, limit: number) {
   return good / all.length;
 }
 
+describe("Beside a panel", () => {
+  it("shows the same view, higher up, and leaves nothing behind", () => {
+    const rig = new CameraRig();
+    const s = subject({});
+    const at = () => rig.look3d(0, 1, 0).toArray();
+    const run = (frames: number) => {
+      for (let i = 0; i < frames; i++) rig.update(1 / 60, 1 / 60, s);
+      return at();
+    };
+    rig.resize(16 / 9);
+    const before = run(240);
+    rig.lift = 1;
+    const beside = run(120);
+    expect(beside[1]! - before[1]!).toBeCloseTo(0.4, 2);
+    expect(beside[0]).toBeCloseTo(before[0]!, 5);
+    // A window that changes its shape in the meantime does not lose it.
+    rig.resize(1.5);
+    expect(run(1)[1]).toBeCloseTo(beside[1]!, 2);
+    rig.resize(16 / 9);
+    rig.lift = 0;
+    expect(run(200)).toEqual(before);
+    expect(rig.camera.view).toBeNull();
+  });
+});
+
 describe("Two enemies", () => {
   it("are both in the picture in a fight", () => {
     expect(share("follow", 0.92)).toBeGreaterThan(0.98);
