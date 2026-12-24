@@ -1,5 +1,5 @@
 import { Color, MathUtils, PointLight, Vector3 } from "three";
-import type { Object3D } from "three";
+import type { Mesh, Object3D } from "three";
 import { HELD, MENTOR_STANCE, MOVE_CLIPS, PLAYER_CLIPS, SKILL_CLIPS } from "../anim/clips";
 import type { BaseId, Clip, Pose } from "../anim/clips";
 import { Cloth } from "../anim/Cloth";
@@ -35,6 +35,7 @@ class Actor {
   private readonly chestY: number;
   /** Every surface the hole goes through. */
   protected readonly torn: InkMaterial[];
+  private readonly sleeves: InkMaterial[];
   private tornNow = 0;
 
   constructor(kind: EnemyKind | "ronin", assets: Assets, materials: InkMaterials, registry: DisposalRegistry, phase = 0) {
@@ -45,6 +46,16 @@ class Actor {
     this.glowColor = this.dress.glow.color.clone();
     if (blade) this.socket("weapon_grip").add(assets.clone("blades", `blade_${blade}`));
     dress(this.root, this.dress);
+    // The hole goes through the trunk only.
+    const { ink, steel } = this.dress;
+    this.sleeves = [materials.surface("ink", ink.ink), materials.surface("steel", steel.ink)];
+    for (const arm of ["arm_upper_L", "arm_upper_R"]) {
+      this.root.getObjectByName(arm)?.traverse((node) => {
+        const mesh = node as Mesh;
+        if (mesh.material === ink) mesh.material = this.sleeves[0]!;
+        else if (mesh.material === steel) mesh.material = this.sleeves[1]!;
+      });
+    }
     this.puppet = new Puppet(this.root, base, phase);
     this.chest = this.socket("torso");
     this.chestY = kind === "boss" ? 0.52 : 0.27;
@@ -97,6 +108,10 @@ class Actor {
     return this.puppet.footfall;
   }
 
+  get footYaw(): number {
+    return this.puppet.footYaw;
+  }
+
   protected place(prev: Vec2, pos: Vec2, prevYaw: number, yaw: number, alpha: number): void {
     this.root.position.set(MathUtils.lerp(prev.x, pos.x, alpha), 0, MathUtils.lerp(prev.z, pos.z, alpha));
     this.root.rotation.y = prevYaw + angleDelta(prevYaw, yaw) * alpha;
@@ -110,7 +125,7 @@ class Actor {
 
   dispose(): void {
     this.root.removeFromParent();
-    for (const m of [this.dress.ink, this.dress.steel]) {
+    for (const m of [this.dress.ink, this.dress.steel, ...this.sleeves]) {
       if (m.shadow) this.registry.release(m.shadow);
       this.registry.release(m);
     }

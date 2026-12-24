@@ -79,7 +79,8 @@ export class InkMaterials {
     this.ramp = registry.track(washRamp());
   }
 
-  surface(kind: Surface): InkMaterial {
+  /** `body` shares everything but the hole: arms swing in front of a chest without being cut by it. */
+  surface(kind: Surface, body?: InkUniforms): InkMaterial {
     const uniforms: InkUniforms = {
       uErode: { value: 0 },
       uFlash: { value: 0 },
@@ -87,6 +88,7 @@ export class InkMaterials {
       uTorn: { value: 0 },
       uTornAt: { value: new Vector3() },
       uTornDir: { value: new Vector3(0, 0, 1) },
+      ...(body && { uErode: body.uErode, uFlash: body.uFlash, uFlashColor: body.uFlashColor }),
     };
     const material = new MeshToonMaterial({
       vertexColors: true,

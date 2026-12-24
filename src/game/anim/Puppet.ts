@@ -58,6 +58,8 @@ export class Puppet {
   private cycle = 0;
   /** Where a foot came down in this update, or null. */
   footfall: Vector3 | null = null;
+  /** The way that foot points. Somebody who circles does not walk where he looks. */
+  footYaw = 0;
   private readonly fell = new Vector3();
   private strides = 0;
   private clock: number;
@@ -136,6 +138,8 @@ export class Puppet {
     const soles = SOLES[this.baseId];
     if (!shin || !soles || input.speed < 0.6) return;
     this.footfall = shin.localToWorld(this.fell.set(0, soles[0]![1], 0.05));
+    sole.set(0, 0, 1).transformDirection(shin.matrixWorld);
+    this.footYaw = Math.atan2(sole.x, sole.z);
   }
 
   /** Put every joint on its pose at once: spawns, resets and screenshots. */

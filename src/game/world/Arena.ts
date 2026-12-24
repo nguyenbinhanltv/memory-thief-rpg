@@ -193,7 +193,55 @@ void main() {
 }
 `;
 
+const lampVertex = /* glsl */ `
+uniform float uTime, uPixelHeight, uLit;
+attribute vec4 aSeed;   // angle, ring, tone, turn in which it goes out
+varying float vLit;
+varying float vTone;
+varying float vFar;
+void main() {
+  // They leave the gate and drift out, slowly, for ever.
+  float along = fract(pow(aSeed.y, 1.3) + uTime * 0.0016);
+  float r = mix(13.2, 46.0, along);
+  float a = aSeed.x * 6.2832 + sin(uTime * 0.05 + aSeed.z * 20.0) * 0.03;
+  vec3 p = vec3(sin(a) * r, 0.13 + 0.02 * sin(uTime * 0.9 + aSeed.x * 40.0), cos(a) * r);
+  // Each light goes out at its own moment, not all of them a little.
+  vLit = smoothstep(aSeed.w - 0.04, aSeed.w + 0.04, uLit) * (0.80 + 0.20 * sin(uTime * 5.0 + aSeed.z * 50.0));
+  // A flame flares once before it goes.
+  vLit += 0.9 * smoothstep(0.05, 0.0, abs(uLit - aSeed.w - 0.02)) * step(uLit, 0.985);
+  vTone = aSeed.z;
+  vFar = smoothstep(46.0, 40.0, r) * smoothstep(13.2, 14.4, r);
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = uPixelHeight * 0.95 * (0.75 + 0.5 * aSeed.z) * vFar / max(1.0, -mv.z);
+}
+`;
+
+const lampFragment = /* glsl */ `
+uniform float uInk;
+varying float vLit;
+varying float vTone;
+varying float vFar;
+void main() {
+  if (vFar < 0.02) discard;
+  vec2 c = (gl_PointCoord * 2.0 - 1.0) * 2.1;
+  // A paper box on a small raft, and the light it throws round itself.
+  float box = smoothstep(0.04, -0.04, abs(c.x) - 0.36 + 0.07 * c.y) * smoothstep(0.04, -0.04, abs(c.y + 0.10) - 0.50);
+  float raft = smoothstep(0.04, -0.04, abs(c.x) - 0.56) * smoothstep(0.04, -0.04, abs(c.y - 0.46) - 0.08);
+  float halo = pow(max(0.0, 1.0 - length(c - vec2(0.0, -0.05)) / 2.05), 2.6) * vLit * 0.42 * (1.0 - 0.6 * uInk);
+  vec3 dead = mix(vec3(0.045, 0.042, 0.06), vec3(0.50, 0.47, 0.42), uInk);
+  vec3 fire = mix(vec3(2.3, 0.80, 0.18), vec3(2.6, 1.15, 0.34), vTone) * (1.25 - 0.5 * abs(c.y + 0.1));
+  float solid = max(box, raft);
+  vec3 body = mix(mix(dead, fire, vLit), vec3(0.03), raft * (1.0 - box));
+  float a = max(solid, halo) * vFar;
+  if (a < 0.01) discard;
+  gl_FragColor = vec4(mix(vec3(1.5, 0.55, 0.16), body, solid), a);
+}
+`;
+
 const PETALS = 170;
+/** Paper lanterns on the water. The memory says a thousand; this many can be told apart. */
+const FLOATING = 170;
 const REFLECTION_SIZE = 768;
 
 /** The courtyard, its light and everything the World memories keep alive in it. */
@@ -208,6 +256,9 @@ export class Arena {
   private readonly coreColor: Color;
   private readonly pond: Reflector;
   private readonly mirrorRender: Mesh["onBeforeRender"];
+  /** Strength of the festival memory: which of the floating lanterns still burn. */
+  private readonly lit = { value: 1 };
+  private watched = 0;
   private readonly uniforms = {
     uInk: inkShared.uInk,
     uTime: inkShared.uTime,
@@ -320,7 +371,7 @@ export class Arena {
       this.lamps.push(lamp);
     }
 
-    this.group.add(model, this.pond, dome, this.sun, this.sun.target, this.sky, ...this.lamps, this.petals(registry));
+    this.group.add(model, this.pond, dome, this.sun, this.sun.target, this.sky, ...this.lamps, this.petals(registry), this.festival(registry, y));
     scene.add(this.group);
     scene.fog = this.fog;
   }
@@ -328,6 +379,12 @@ export class Arena {
   /** True while the mirror pass runs. Purging Hồ Soi Trăng switches it off. */
   get reflecting(): boolean {
     return this.pond.onBeforeRender === this.mirrorRender;
+  }
+
+  /** A new run: the water shows what is remembered now, without watching it go. */
+  reset(pass: WorldMemoryPass): void {
+    this.lit.value = pass.current.lantern;
+    this.watched = 0;
   }
 
   update(pass: WorldMemoryPass, time: number): void {
@@ -338,6 +395,9 @@ export class Arena {
     const flicker = 0.92 + 0.08 * Math.sin(time * 9.1) * Math.sin(time * 5.3);
     // Dead lanterns are grey paper, not black holes.
     this.cores.color.copy(this.coreColor).multiplyScalar(lantern * flicker).addScalar(0.05 + 0.35 * ink);
+    // The stone lamps dim with the memory. Out on the water it takes longer, one flame after another.
+    this.lit.value = Math.max(lantern, this.lit.value - Math.max(0, time - this.watched) * 0.2);
+    this.watched = time;
     this.lamps.forEach((lamp, i) => {
       lamp.intensity = 13 * lantern * (0.9 + 0.1 * Math.sin(time * 7 + i * 2.4));
     });
@@ -353,6 +413,34 @@ export class Arena {
 
   private get pondMaterial(): ShaderMaterial {
     return this.pond.material as ShaderMaterial;
+  }
+
+  /** The night of the festival, still out there. The far ones go out first, the last lights are near the gate. */
+  private festival(registry: DisposalRegistry, level: number): Points {
+    const geometry = registry.track(new BufferGeometry());
+    const seed: number[] = [];
+    let s = 7;
+    const random = () => ((s = (s * 16807) % 2147483647), s / 2147483647);
+    for (let i = 0; i < FLOATING; i++) {
+      const ring = random();
+      seed.push(random(), ring, random(), 0.05 + 0.9 * (0.55 * ring + 0.45 * random()));
+    }
+    // The vertex shader places them. three only needs to know how many there are.
+    geometry.setAttribute("position", new Float32BufferAttribute(new Float32Array(FLOATING * 3), 3));
+    geometry.setAttribute("aSeed", new Float32BufferAttribute(seed, 4));
+    const material = new ShaderMaterial({
+      name: "ink-water-lamps",
+      uniforms: { ...this.uniforms, uLit: this.lit },
+      vertexShader: lampVertex,
+      fragmentShader: lampFragment,
+      transparent: true,
+      // With depth the outline pass would draw a ragged border round each of them.
+      depthWrite: false,
+    });
+    const points = new Points(geometry, registry.track(material));
+    points.position.y = level;
+    points.frustumCulled = false;
+    return points;
   }
 
   private petals(registry: DisposalRegistry): Points {
