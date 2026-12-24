@@ -156,7 +156,45 @@ try {
   check("requestAnimationFrame drives the simulation", elapsed > 45, `${elapsed} ticks`);
   check("W walks towards the gate", live1.player.z < live0.player.z - 0.6, `z ${live0.player.z.toFixed(2)} -> ${live1.player.z.toFixed(2)}`);
   check("React hears about events, not frames", live1.uiRevision - live0.uiRevision <= 5, `${live1.uiRevision - live0.uiRevision} updates in ${elapsed} ticks`);
-  check("pixel ratio is capped at 2", live1.render.pixelRatio <= 2, live1.render.pixelRatio);
+
+  // ---------------------------------------------------------------- pause, resize
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(250);
+  const held0 = (await state()).render.frames;
+  await page.waitForTimeout(1000);
+  const held1 = (await state()).render.frames;
+  check("the scene rests behind the pause menu", held1 - held0 <= 15, `${held1 - held0} pictures in a second`);
+  await page.keyboard.press("Escape");
+  await run(() => {
+    // Order of events in each frame: the message arrives after layout, observers and painting.
+    const log = (window.__order = []);
+    const canvas = document.querySelector("canvas.stage");
+    const width = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, "width");
+    Object.defineProperty(canvas, "width", { configurable: true, get: () => width.get.call(canvas), set: (v) => (log.push("size"), width.set.call(canvas, v)) });
+    const gl = canvas.getContext("webgl2");
+    for (const name of ["drawArrays", "drawElements"]) {
+      const real = gl[name];
+      gl[name] = (...args) => (log.at(-1) !== "draw" && log.push("draw"), real.apply(gl, args));
+    }
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => log.push("end");
+    const frame = () => (port2.postMessage(0), (window.__orderFrame = requestAnimationFrame(frame)));
+    frame();
+  });
+  for (let i = 1; i <= 5; i++) {
+    await page.setViewportSize({ width: 1440 - 40 * i, height: 810 - 20 * i });
+    await page.waitForTimeout(120);
+  }
+  await page.setViewportSize({ width: 1440, height: 810 });
+  await page.waitForTimeout(200);
+  const order = await run(() => {
+    cancelAnimationFrame(window.__orderFrame);
+    delete document.querySelector("canvas.stage").width;
+    return window.__order;
+  });
+  const black = order.filter((event, i) => event === "end" && order[i - 1] === "size").length;
+  const sizes = order.filter((event) => event === "size").length;
+  check("resizing never shows an empty frame", sizes >= 5 && black === 0, `${sizes} resizes, ${black} empty frames`);
 
   // ---------------------------------------------------------------- the same script gives the same picture
   await run(() => window.__MEMORY_THIEF__.hold());
@@ -640,6 +678,30 @@ try {
   await step(200);
   check("called: and then the bar goes", (await page.locator(".foe").count()) === 0);
 
+  // ---------------------------------------------------------------- paused means paused
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.step(30);
+    m.lethal();
+  });
+  await until((s) => s.phase === "purge", 120);
+  await run(() => window.__MEMORY_THIEF__.confirmPurge("hoang-hon"));
+  await step(20);
+  await page.keyboard.press("Escape");
+  const frozen0 = await state();
+  await step(120);
+  const frozen1 = await state();
+  await page.keyboard.press("Escape");
+  await step(30);
+  const thawed = await state();
+  check(
+    "a burning card waits behind the pause menu",
+    frozen0.phase === "paused" && frozen0.burn > 0 && frozen1.burn === frozen0.burn && frozen1.world.ink === frozen0.world.ink && (thawed.burn === null || thawed.burn > frozen0.burn),
+    `${frozen0.burn?.toFixed(2)} -> ${frozen1.burn?.toFixed(2)} -> ${thawed.burn?.toFixed(2) ?? "burned"}`,
+  );
+
   // ---------------------------------------------------------------- between two ticks
   await run(() => {
     const m = window.__MEMORY_THIEF__;
@@ -781,6 +843,13 @@ try {
   check("restarting does not leak geometries, textures or materials", new Set(counts.slice(1)).size === 1, counts.join("  "));
   const left = await run(() => window.__MEMORY_THIEF__.teardown());
   check("teardown frees every tracked resource", left.geometries === 0 && left.textures === 0 && left.tracked === 0, JSON.stringify(left));
+
+  // ---------------------------------------------------------------- a dense screen
+  const dense = await openGame({ width: 640, height: 360, scale: 3 });
+  const pixels = await dense.page.evaluate(() => document.querySelector("canvas.stage").width);
+  problems.push(...dense.problems);
+  await dense.close();
+  check("pixel ratio is capped at 2", pixels === 1280, `${pixels} pixels across 640`);
 } catch (error) {
   check("the script ran to the end", false, error.stack);
 } finally {

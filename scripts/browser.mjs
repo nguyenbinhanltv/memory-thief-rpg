@@ -28,12 +28,12 @@ async function launch() {
   throw new Error("No browser: run `pnpm exec playwright install chromium`.");
 }
 
-export async function openGame({ width = 1440, height = 810 } = {}) {
+export async function openGame({ width = 1440, height = 810, scale = 1 } = {}) {
   if (!existsSync(join(root, "dist/index.html"))) throw new Error("dist/ is missing: run `pnpm build` first.");
   const server = await preview({ root, logLevel: "error", preview: { port: 0, strictPort: false, open: false } });
   const url = server.resolvedUrls.local[0];
   const browser = await launch();
-  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale });
   const problems = [];
   page.on("console", (m) => {
     if (m.type() === "error" || (m.type() === "warning" && /THREE|WebGL|shader/i.test(m.text()))) problems.push(`${m.type()}: ${m.text()}`);

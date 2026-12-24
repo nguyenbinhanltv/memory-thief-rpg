@@ -65,7 +65,9 @@ export function createDebugApi(game: Game) {
         npc: { ...npc.state, speaker: npc.speaker, line: ui.line?.id ?? null },
         world: { ...pass.current, reflecting: game.arena?.reflecting ?? false },
         summary: ui.summary,
+        burn: game.vfx?.burn ?? null,
         render: {
+          frames: game.drawn,
           calls: info.render.calls,
           triangles: info.render.triangles,
           geometries: info.memory.geometries,

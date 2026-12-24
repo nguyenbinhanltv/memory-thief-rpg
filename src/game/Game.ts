@@ -10,6 +10,7 @@ import { DisposalRegistry } from "./engine/DisposalRegistry";
 import { Encounter } from "./engine/Encounter";
 import { cappedPixelRatio, GameLoop } from "./engine/GameLoop";
 import { Input } from "./engine/Input";
+import { Resolution } from "./engine/Resolution";
 import type { Command } from "./engine/Input";
 import { MemoryEngine, STOLEN_DECAY } from "./engine/MemoryEngine";
 import type { MemoryCard } from "./engine/MemoryEngine";
@@ -89,7 +90,14 @@ export class Game {
   private ready = false;
   private disposed = false;
   private height = 1;
-  private quality = 1;
+  private readonly quality = new Resolution();
+  /** The canvas has the wrong size. It is resized right before the next picture, never after one. */
+  private stale = false;
+  /** Pixel ratio of the screen at the last resize: a window can move to another one. */
+  private screenRatio = 0;
+  /** When the last picture was drawn behind the pause menu, 0 while the game runs. */
+  private heldAt = 0;
+  private frames = 0;
   private key = 0;
   private barkLeft = 0;
   private purgeIn = 0;
@@ -116,7 +124,6 @@ export class Game {
   private hudClock = 0;
   private denied = { index: -1, left: 0 };
   private perf = { time: 0, frames: 0, worst: 0 };
-  private slowSpans = 0;
   private readonly scratch = new Vector3();
   private readonly chest = new Vector3();
 
@@ -154,7 +161,7 @@ export class Game {
       burning: (on) => this.arm(on),
       playing: () => this.ui.get().phase === "playing" && !this.npc.inConversation,
     });
-    const observer = new ResizeObserver(() => this.resize());
+    const observer = new ResizeObserver(() => (this.stale = true));
     observer.observe(host);
     const hide = () => {
       if (document.hidden && this.ui.get().phase === "playing" && !this.loop.manual) this.setPaused(true);
@@ -284,6 +291,7 @@ export class Game {
     this.reached.clear();
     this.bothCalled = false;
     this.fallen = 0;
+    this.quality.reset();
     this.npc.last = lastEnding();
     // Whoever burned everything last time finds the title still blank. Colour comes back when he walks in.
     this.pass.setTarget(phase === "title" && this.npc.last === "no-self" ? BLANK_WORLD : worldLayers(this.memory), true);
@@ -401,6 +409,11 @@ export class Game {
     return { x, z };
   }
 
+  /** Pictures drawn so far. */
+  get drawn(): number {
+    return this.frames;
+  }
+
   /** The way he is drawn, between two ticks. */
   get roninFacing(): number {
     return this.ronin.root.rotation.y;
@@ -434,7 +447,8 @@ export class Game {
   }
 
   private visual(simDt: number, realDt: number, alpha: number): void {
-    if (!this.ready) return;
+    // Paused means paused: a burning card, a flash or the spreading ink wait behind the menu too.
+    if (!this.ready || (this.halted && simDt === 0)) return;
     this.timers(realDt);
     this.rig.turn(this.input.turning * realDt * 1.9);
     const { player } = this.combat;
@@ -477,9 +491,17 @@ export class Game {
   private render(): void {
     if (!this.ready || this.disposed) return;
     const start = performance.now();
+    if (this.halted && !this.loop.manual && !this.ui.get().perfOpen) {
+      // Nothing moves behind the pause menu. A slow heartbeat is enough, and slow is not a verdict on the GPU.
+      this.perf = { time: 0, frames: 0, worst: 0 };
+      if (this.heldAt && !this.stale && start - this.heldAt < 100) return;
+      this.heldAt = start;
+    } else this.heldAt = 0;
+    if (this.stale) this.resize();
+    this.frames += 1;
     this.renderer.info.reset();
     this.pass.render(this.renderer, this.scene, this.rig.camera);
-    this.measure(start);
+    if (!this.heldAt) this.measure(start);
   }
 
   private timers(realDt: number): void {
@@ -1110,23 +1132,24 @@ export class Game {
         pixelRatio: this.renderer.getPixelRatio(), tracked: this.registry.size, tick: this.loop.tick,
       });
     }
-    // Slow GPU: trade resolution for frame rate, in small steps, never below 60 %. Two seconds in a
-    // row, so a shader compile or a background tab does not count.
-    this.slowSpans = !this.loop.manual && !document.hidden && fps < 42 ? this.slowSpans + 1 : 0;
-    if (this.slowSpans >= 4 && this.quality > 0.6) {
-      this.slowSpans = 0;
-      this.quality = Math.max(0.6, this.quality - 0.1);
-      this.resize();
-    }
+    if (!this.loop.manual && !document.hidden && this.quality.sample(fps)) this.stale = true;
+    if (cappedPixelRatio() !== this.screenRatio) this.stale = true;
     this.perf = { time: now, frames: 0, worst: 0 };
   }
 
+  /** The pause menu is open. The title and the purge dialog also stop the clock, but not the picture. */
+  private get halted(): boolean {
+    return this.ui.get().phase === "paused";
+  }
+
   private resize(): void {
+    this.stale = false;
+    this.screenRatio = cappedPixelRatio();
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
-    const ratio = cappedPixelRatio() * this.quality;
+    const ratio = this.screenRatio * this.quality.scale;
     this.renderer.setPixelRatio(ratio);
-    this.renderer.setSize(width, height);
+    this.renderer.setSize(width, height, false);
     this.height = height * ratio;
     this.pass.resize(width, height, ratio);
     this.rig.resize(width / height);

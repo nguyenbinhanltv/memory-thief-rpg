@@ -348,6 +348,11 @@ export class Vfx {
     if (this.cardEffect.busy) this.advance(this.cardEffect, realDt);
   }
 
+  /** How far the card in the lens has burned, 0..1, or null. */
+  get burn(): number | null {
+    return this.cardEffect.busy ? this.cardEffect.age / this.cardEffect.life : null;
+  }
+
   burnCard(card: MemoryCard, life = 1.5): void {
     this.paintCard(card);
     const e = this.cardEffect;
