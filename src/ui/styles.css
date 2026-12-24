@@ -47,7 +47,9 @@ button.primary {
 }
 button.primary:hover { background: #fff; border-color: #fff; }
 
-:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; box-shadow: 0 0 0 6px var(--ink); }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 kbd {
   display: inline-grid;
@@ -281,7 +283,7 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
   35% { background: var(--seal-deep); }
 }
 
-.card[data-empty] { grid-template-rows: 1fr; align-items: center; background: rgb(22 25 24 / 0.6); border-style: dashed; }
+.card[data-empty] { grid-template-rows: 1fr; align-items: center; background: rgb(22 25 24 / 0.86); border-style: dashed; }
 .card[data-empty] .card-name { font-weight: 400; color: var(--paper-2); }
 
 .pin {
@@ -402,9 +404,23 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 
 .pause { background: rgb(16 19 18 / 0.8); }
 .pause h1 { font-size: 44px; }
+.pause-body { display: grid; grid-template-columns: minmax(0, 560px) max-content; gap: 1.4rem 4rem; align-items: start; }
+.pause .controls { grid-template-columns: 1fr; margin: 0; }
+.carried h2 { font-size: 24px; }
+.carried > p { color: var(--paper-2); margin-bottom: 0.6rem; }
+.carried ul { list-style: none; padding: 0; }
+.carried li { display: grid; grid-template-columns: 26px 34px 1fr auto; gap: 0.75rem; align-items: center; min-height: 52px; padding: 0.35rem 0; border-top: 1px solid var(--line); }
+.carried .glyph { width: 32px; height: 32px; }
+.carried .dot { justify-self: center; width: 6px; height: 6px; border-radius: 50%; background: var(--paper-3); }
+.carried small { color: var(--paper-2); margin-left: 0.3rem; }
+.carried li p { font-size: 14px; line-height: 1.4; color: var(--paper-2); }
+.carried button { padding: 0.35rem 0.75rem; font-size: 14px; }
+.carried [data-pinned] button { border-color: var(--lamp); color: var(--lamp); }
+.carried [data-decay="Voided"] :is(strong, p) { text-decoration: line-through; color: var(--paper-3); }
+.carried [data-decay="Voided"] .glyph { opacity: 0.3; }
 
 .ending { background: linear-gradient(90deg, rgb(16 19 18 / 0.94), rgb(16 19 18 / 0.8) 55%, rgb(16 19 18 / 0.3)); }
-.ending h1:focus { outline: 0; }
+.ending h1:focus { outline: 0; box-shadow: none; }
 .ending h1 { font-size: clamp(44px, 8vw, 100px); }
 .ending[data-ending="no-self"] { background: rgb(240 234 223 / 0.93); color: var(--ink-2); }
 .ending[data-ending="no-self"] button:not(.primary) { color: var(--paper); }
@@ -413,12 +429,15 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 .remains { display: flex; flex-wrap: wrap; gap: 0.6rem 1.3rem; list-style: none; padding: 0; }
 .remains li { display: grid; justify-items: center; width: 92px; text-align: center; font-size: 12.5px; line-height: 1.3; }
 .remains .glyph { width: 42px; height: 42px; }
-.remains [data-decay="Voided"] { opacity: 0.42; }
+.remains [data-decay="Voided"] .glyph { opacity: 0.4; }
+.remains [data-decay="Voided"] :is(span, small) { opacity: 0.78; }
 .remains [data-decay="Voided"] span { text-decoration: line-through; }
 
 /* ---------------------------------------------------------------- small windows */
 
 @media (max-width: 1080px) {
+  .pause { justify-content: start; }
+  .pause-body { grid-template-columns: minmax(0, 1fr); }
   .deck { gap: 12px; }
   .deck-side { position: absolute; right: 0; bottom: 142px; justify-items: end; }
   .dialogue { margin-bottom: 0; }

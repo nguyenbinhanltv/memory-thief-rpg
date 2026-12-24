@@ -41,8 +41,8 @@ function Overlay({ game }: { game: Game }) {
     <>
       {(state.phase === "loading" || state.phase === "error") && <LoadingScreen state={state} />}
       {state.phase === "title" && <TitleScreen game={game} />}
-      {(playing || state.phase === "purge") && <PlayHud game={game} state={state} hidden={state.phase === "purge"} covered={state.phase === "paused"} />}
-      {state.phase === "paused" && !state.logOpen && <PauseMenu game={game} />}
+      {(playing || state.phase === "purge") && <PlayHud game={game} state={state} hidden={state.phase === "purge" || (state.phase === "paused" && !state.logOpen)} covered={state.phase === "paused"} />}
+      {state.phase === "paused" && !state.logOpen && <PauseMenu game={game} state={state} />}
       {state.phase === "purge" && state.purge && <PurgeModal game={game} purge={state.purge} purges={state.memory.purges} />}
       {state.phase === "ended" && state.summary && <EndingScreen game={game} state={state} summary={state.summary} />}
       {state.logOpen && <MemoryLog game={game} memory={state.memory} />}
@@ -54,9 +54,9 @@ function Overlay({ game }: { game: Game }) {
 interface PlayHudProps {
   game: Game;
   state: UiState;
-  /** Faded out behind the purge dialog. */
+  /** Faded out behind the purge dialog and the pause menu. */
   hidden: boolean;
-  /** Visible but out of reach behind the pause menu or the log. */
+  /** Out of reach, but still visible beside the log. */
   covered: boolean;
 }
 

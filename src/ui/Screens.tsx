@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Game } from "../game/Game";
+import { SKILLS } from "../game/combat/moves";
 import { formatTime } from "../game/engine/MemoryEngine";
+import type { MemoryCard } from "../game/engine/MemoryEngine";
 import { ENDINGS } from "../game/narrative/endings";
 import type { RunSummary } from "../game/narrative/endings";
 import { DECAY_LABEL } from "../game/types";
@@ -74,11 +76,56 @@ export function TitleScreen({ game }: { game: Game }) {
   );
 }
 
-export function PauseMenu({ game }: { game: Game }) {
+function CarriedMemories({ game, state }: { game: Game; state: UiState }) {
+  const { active, passive, anchors } = state.memory;
+  const rows = [
+    ...active.map((card, i) => ({ card, key: i + 1 })),
+    ...passive.map((card) => ({ card, key: null })),
+  ].filter((row): row is { card: MemoryCard; key: number | null } => row.card !== null);
+  return (
+    <section className="carried" aria-labelledby="carried-title">
+      <h2 id="carried-title">Ký ức ngươi mang</h2>
+      <p>
+        {anchors > 0
+          ? "Neo Thế Giới giữ một ký ức qua đúng một lần đốt. Ngươi chỉ có một."
+          : rows.some((row) => row.card.pinned)
+            ? "Neo đang giữ một ký ức. Gỡ ra thì đặt lại được chỗ khác."
+            : "Neo Thế Giới đã tan sau lần đốt vừa rồi."}
+      </p>
+      <ul>
+        {rows.map(({ card, key }) => {
+          const burned = card.decay === "Voided";
+          const held = state.swallowed.includes(card.id);
+          return (
+            <li key={card.id} data-decay={card.decay} data-pinned={card.pinned || undefined}>
+              {key ? <kbd>{key}</kbd> : <span className="dot" aria-hidden="true" />}
+              <Glyph id={card.id} />
+              <div>
+                <strong>{card.name}</strong> <small>{held ? "Bị nuốt" : DECAY_LABEL[card.decay]}</small>
+                <p>{!burned && card.skill ? SKILLS[card.skill].hint : card.text}</p>
+              </div>
+              {!burned && (anchors > 0 || card.pinned) && (
+                <button type="button" aria-pressed={card.pinned} onClick={() => game.togglePin(card.id)}>
+                  {card.pinned ? "Gỡ neo" : "Neo lại"}
+                  <span className="sr-only"> {card.name}</span>
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+export function PauseMenu({ game, state }: { game: Game; state: UiState }) {
   return (
     <div className="screen pause" role="dialog" aria-modal="true" aria-labelledby="pause-title">
       <h1 id="pause-title">Tạm dừng</h1>
-      <Controls />
+      <div className="pause-body">
+        <CarriedMemories game={game} state={state} />
+        <Controls />
+      </div>
       <div className="actions">
         <button type="button" className="primary" autoFocus onClick={() => game.setPaused(false)}>
           Tiếp tục
@@ -107,7 +154,7 @@ export function EndingScreen({ game, state, summary }: { game: Game; state: UiSt
         {ending.subtitle}
         {summary.survived ? "" : ". Ngươi gục xuống khi không còn gì để đốt."}
       </p>
-      <p className="lede">{ending.text}</p>
+      <p className="lede">{summary.text}</p>
       <ul className="remains">
         {cards.map((card) => (
           <li key={card.id} data-decay={card.decay}>
