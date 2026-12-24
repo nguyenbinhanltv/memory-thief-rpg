@@ -105,7 +105,7 @@ function Filled({ card, hotkey, small, held, canPin, onPin }: SlotProps & { card
       data-small={small || undefined}
       data-held={held || undefined}
       data-card={card.id}
-      title={`${card.text}${skill && !burned ? `\n${skill.hint}` : ""}`}
+      title={burned ? undefined : `${card.text}${skill ? `\n${skill.hint}` : ""}`}
     >
       {hotkey && skill && !burned && <kbd>{hotkey}</kbd>}
       <span className="domain">{DOMAIN_LABEL[card.domain]}</span>

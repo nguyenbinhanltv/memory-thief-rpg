@@ -80,7 +80,8 @@ export function endingText(memory: MemoryEngine, { ending, survived, mentorDefea
     return "Ngươi quên mình đã thề gì. Người thì nhớ, cả giọng run hôm ấy. Người bảo thế là đủ cho hai người.";
   }
   if (ending === "fragment" && mentorDefeated) {
-    if (mentorKnew) return "Phút cuối, người gọi ngươi là con. Ngươi không hiểu vì sao một tiếng ấy lại nặng hơn cả thanh kiếm.";
+    if (mentorKnew && memory.bondStrength("name") === 0) return "Phút cuối, người gọi ngươi là con. Ngươi không hiểu vì sao một tiếng ấy lại nặng hơn cả thanh kiếm.";
+    if (mentorKnew) return "Phút cuối, người gọi ngươi là con. Ngươi nhớ tên người. Ngươi chỉ quên lời thề không được chém người.";
     if (memory.bondStrength("name") > 0) {
       return "Ngươi vẫn nhớ tên người. Ngươi chỉ quên lời thề không được chém người. Trên sân còn một chiếc đèn, chưa tắt.";
     }

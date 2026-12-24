@@ -115,7 +115,7 @@ function CarriedMemories({ game, state }: { game: Game; state: UiState }) {
           ? "Neo Thế Giới giữ một ký ức qua đúng một lần đốt. Ngươi chỉ có một."
           : rows.some((row) => row.card.pinned)
             ? "Neo đang giữ một ký ức. Gỡ ra thì đặt lại được chỗ khác."
-            : "Neo Thế Giới đã tan sau lần đốt vừa rồi."}
+            : "Neo Thế Giới đã tan. Ngươi chỉ có một."}
       </p>
       <ul>
         {rows.map(({ card, key }) => {
@@ -127,7 +127,7 @@ function CarriedMemories({ game, state }: { game: Game; state: UiState }) {
               <Glyph id={card.id} />
               <div>
                 <strong>{card.name}</strong> <small>{held ? "Bị nuốt" : DECAY_LABEL[card.decay]}</small>
-                <p>{!burned && card.skill ? SKILLS[card.skill].hint : card.text}</p>
+                <p>{burned ? "Ngươi không còn nhớ đây là gì." : card.skill ? SKILLS[card.skill].hint : card.text}</p>
               </div>
               {!burned && (anchors > 0 || card.pinned) && (
                 <button type="button" aria-pressed={card.pinned} onClick={() => game.togglePin(card.id)}>

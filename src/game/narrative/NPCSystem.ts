@@ -235,7 +235,8 @@ export class NPCSystem {
 
   private onPurge(event: PurgeEvent): void {
     this.lastPurge = event;
-    if (event.willing) this.willing += 1;
+    // Throwing away what was never his is no fault in his eyes.
+    if (event.willing && event.card.origin === "own") this.willing += 1;
     const { domain, origin } = event.card;
     if (this.current.defeated) return;
     // A stolen move was never his lesson: burning it costs neither his hints nor his patience.
@@ -318,6 +319,7 @@ export class NPCSystem {
       (when.combatLost === undefined || this.combatLost === when.combatLost) &&
       (when.hollow ?? false) === this.current.hollow &&
       (when.known === undefined || when.known === this.current.known) &&
+      (when.name === undefined || when.name === this.memory.bondStrength("name") > 0) &&
       (when.bossDown === undefined || (this.stage === "aftermath") === when.bossDown)
     );
   }

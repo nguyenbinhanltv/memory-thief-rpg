@@ -5,6 +5,8 @@ import type { NPCSystem } from "./NPCSystem";
 
 export interface BurnPreview {
   card: MemoryCard;
+  /** Where it goes instead, when somebody else has a claim on it. */
+  fate: string[];
   /** What leaves the scene: skill, blade, light, colour. */
   body: string[];
   /** What the Mentor will do. */
@@ -49,6 +51,11 @@ export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSyst
   if (card.bond === "name") body.push("Khung thoại không còn hiện tên người.");
   return {
     card,
+    fate: [
+      ...(fate.owner ? [`${fate.owner} lấy lại đòn này.`] : []),
+      ...(card.skill === "goi_ten" && npc.state.allegiance !== "Ally" ? ["Gọi cũng không ai thưa."] : []),
+      ...(fate.inside ? [`Không ra đòn: nó cháy trong bụng ${fate.inside}.`] : []),
+    ],
     body,
     mentor: npc.preview(card),
     weakened: memory.weakenedBy(card.id).map(({ id, name, decay }) => ({ id, name, to: decay === "Intact" ? "Faded" : "Fractured" })),

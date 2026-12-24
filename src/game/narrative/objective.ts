@@ -2,12 +2,11 @@ import { ENEMIES } from "../combat/moves";
 import type { NPCState, Stage } from "./NPCSystem";
 
 /** The one line that tells the player what the scene wants. Pure, so it can never lag behind the state. */
-export function objectiveFor(stage: Stage, npc: NPCState, talked: boolean): string {
-  const master = ENEMIES.mentor.name;
+export function objectiveFor(stage: Stage, npc: NPCState, talked: boolean, master: string): string {
   const fighting = npc.engaged && !npc.defeated;
   switch (stage) {
     case "prologue":
-      return talked ? "Bước vào giữa sân" : "Nói chuyện với Sư phụ, rồi bước vào giữa sân";
+      return talked || npc.allegiance !== "Ally" ? "Bước vào giữa sân" : "Nói chuyện với Sư phụ, rồi bước vào giữa sân";
     case "wave":
       return "Hạ những kẻ Vô Danh";
     case "boss":

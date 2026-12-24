@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { SKILLS, STOLEN_CARDS } from "../src/game/combat/moves";
 import { MemoryEngine } from "../src/game/engine/MemoryEngine";
 import { bossSays } from "../src/game/narrative/bossVoice";
+import { previewBurn } from "../src/game/narrative/consequences";
 import { DIALOGUE } from "../src/game/narrative/dialogue";
 import { decideEnding, ENDINGS, endingText } from "../src/game/narrative/endings";
 import { HOSTILE_DELAY, NPCSystem, TURN_BEAT } from "../src/game/narrative/NPCSystem";
@@ -113,16 +114,16 @@ describe("Mentor", () => {
 
   it("is named in the objective while he has to be beaten", () => {
     const { memory, npc } = setup();
-    expect(objectiveFor("prologue", npc.state, false)).toContain("Nói chuyện");
-    expect(objectiveFor("prologue", npc.state, true)).toBe("Bước vào giữa sân");
+    expect(objectiveFor("prologue", npc.state, false, npc.speaker)).toContain("Nói chuyện");
+    expect(objectiveFor("prologue", npc.state, true, npc.speaker)).toBe("Bước vào giữa sân");
     npc.setStage("aftermath");
-    expect(objectiveFor("aftermath", npc.state, true)).toBe("Lắng nghe điều còn lại");
+    expect(objectiveFor("aftermath", npc.state, true, npc.speaker)).toBe("Lắng nghe điều còn lại");
     memory.purge("ten-su-phu");
-    expect(objectiveFor("aftermath", npc.state, true)).toContain("Giữ khoảng cách");
+    expect(objectiveFor("aftermath", npc.state, true, npc.speaker)).toContain("Giữ khoảng cách");
     npc.update(HOSTILE_DELAY + 0.1);
     npc.update(TURN_BEAT + 0.1);
-    expect(objectiveFor("boss", npc.state, true)).toBe("Hạ Kẻ Nuốt Tên và Người Cầm Đèn");
-    expect(objectiveFor("aftermath", npc.state, true)).toBe("Hạ Người Cầm Đèn");
+    expect(objectiveFor("boss", npc.state, true, npc.speaker)).toBe("Hạ Kẻ Nuốt Tên và Người cầm đèn");
+    expect(objectiveFor("aftermath", npc.state, true, npc.speaker)).toBe("Hạ Người cầm đèn");
   });
 
   it("answers to his name for as long as he lives, each time from where he stands", () => {
@@ -263,6 +264,48 @@ describe("Mentor", () => {
     expect(last().id).toBe("purge-willing-2");
     memory.purge("ho-soi-trang");
     expect(last().id).toBe("purge-world-pond");
+  });
+
+  it("keeps his promises about stolen moves, and counts from one", () => {
+    const { memory, npc, last } = setup();
+    const card = memory.steal(STOLEN_CARDS.van_danh!)!;
+    expect(npc.preview(memory.find("manh-van-danh")!)[0]).toContain("không trách");
+    expect(card).not.toBeNull();
+    memory.purge("manh-van-danh", true);
+    expect(last().id).toBe("purge-combat-stolen");
+    memory.purge("nhat-thiem", true);
+    expect(last().id).toBe("purge-willing");
+
+    const enemy = setup();
+    enemy.memory.purge("loi-the");
+    enemy.npc.update(99);
+    enemy.memory.steal(STOLEN_CARDS.van_danh!);
+    enemy.memory.purge("manh-van-danh", true);
+    expect(enemy.last().id).toBe("purge-willing-hostile");
+    expect(previewBurn(enemy.memory.find("ten-su-phu")!, enemy.memory, enemy.npc).fate).toEqual(["Gọi cũng không ai thưa."]);
+
+    const dark = setup();
+    dark.memory.purge("ho-soi-trang");
+    dark.memory.purge("den-long");
+    dark.memory.purge("nhat-thiem");
+    expect(dark.last().id).toBe("purge-combat-dark-1");
+    dark.memory.purge("nguyet-luan");
+    expect(dark.last().id).toBe("purge-combat-dark");
+  });
+
+  it("does not say the ronin forgot him while his name is on the screen", () => {
+    const { memory, npc, last } = setup();
+    memory.purge("loi-the");
+    npc.update(99);
+    npc.recognise();
+    expect(last().id).toBe("known-oath");
+    npc.talk();
+    expect(last().id).toBe("known-talk-oath");
+    npc.closeTalk();
+    memory.purge("ten-su-phu");
+    expect(last().id).toBe("known-purge-name");
+    npc.talk();
+    expect(last().id).toBe("known-talk");
   });
 
   it("does not change sides in the middle of a sentence", () => {

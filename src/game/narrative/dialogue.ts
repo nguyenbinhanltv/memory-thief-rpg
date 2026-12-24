@@ -47,6 +47,8 @@ export interface LineCondition {
   pond?: boolean;
   /** The Mentor recognised the ronin and the sword was lowered. */
   known?: boolean;
+  /** Does the ronin still hold his name? */
+  name?: boolean;
   /** The memory was burned by choice, and it was this many times: [min, max]. */
   willing?: [number, number];
 }
@@ -227,9 +229,16 @@ export const DIALOGUE: DialogueLine[] = [
     text: "Của người ta.",
   },
   {
+    id: "purge-combat-dark-1",
+    trigger: "purge",
+    when: { allegiance: "Ally", burned: "Combat", origin: "own", lessons: [1, 1], worldLost: [2, 9] },
+    priority: 6,
+    text: "Giờ tới đường kiếm.",
+  },
+  {
     id: "purge-combat-dark",
     trigger: "purge",
-    when: { allegiance: "Ally", burned: "Combat", origin: "own", worldLost: [2, 9] },
+    when: { allegiance: "Ally", burned: "Combat", origin: "own", lessons: [2, 9], worldLost: [2, 9] },
     priority: 6,
     text: "Lại một đường kiếm nữa. Thôi.",
   },
@@ -270,9 +279,9 @@ export const DIALOGUE: DialogueLine[] = [
     text: "Một kẻ tự đốt mình. Đáng sợ thật.",
   },
 
-  { id: "purge-willing", trigger: "purge", when: { allegiance: "Ally", willing: [1, 1] }, priority: 9, text: "Tuyết Hành cũng bắt đầu như thế." },
-  { id: "purge-willing-2", trigger: "purge", when: { allegiance: "Ally", willing: [2, 2] }, priority: 9, text: "Giờ con không cần ngã mới đốt nữa." },
-  { id: "purge-willing-hostile", trigger: "purge", when: { allegiance: "Hostile", willing: [1, 9] }, priority: 9, text: "Thấy chưa. Chẳng ai ép ngươi cả." },
+  { id: "purge-willing", trigger: "purge", when: { allegiance: "Ally", origin: "own", willing: [1, 1] }, priority: 9, text: "Tuyết Hành cũng bắt đầu như thế." },
+  { id: "purge-willing-2", trigger: "purge", when: { allegiance: "Ally", origin: "own", willing: [2, 2] }, priority: 9, text: "Giờ con không cần ngã mới đốt nữa." },
+  { id: "purge-willing-hostile", trigger: "purge", when: { allegiance: "Hostile", willing: [0, 9] }, priority: 9, text: "Thấy chưa. Chẳng ai ép ngươi cả." },
   { id: "purge-stranger-world", trigger: "purge", when: { allegiance: "Stranger", burned: "World", worldLost: [0, 1] }, priority: 5, text: "Trời vừa nhạt đi. Ngươi làm, phải không?" },
   { id: "purge-stranger-world-dark", trigger: "purge", when: { allegiance: "Stranger", burned: "World", worldLost: [2, 9] }, priority: 5, text: "Lại nhạt nữa." },
   { id: "purge-hostile-combat", trigger: "purge", when: { allegiance: "Hostile", burned: "Combat" }, priority: 5, text: "Kiếm còn chẳng nhớ, ngươi lấy gì đỡ ta?" },
@@ -339,6 +348,7 @@ export const DIALOGUE: DialogueLine[] = [
 
   // The sword is down: he remembers for both of them
   { id: "known", trigger: "known", when: { known: true, worldLost: [0, 1] }, priority: 2, text: "Là con. Ta nhận ra rồi. Con quên ta cũng được, ta nhớ cho cả hai." },
+  { id: "known-oath", trigger: "known", when: { known: true, name: true, worldLost: [0, 1] }, priority: 4, text: "Là con. Ta nhận ra rồi. Con quên lời thề cũng được, ta nhớ cho cả hai." },
   { id: "known-dark", trigger: "known", when: { known: true, worldLost: [2, 9] }, priority: 3, text: "Là con. Đứng gần đèn." },
   {
     id: "known-talk",
@@ -348,8 +358,10 @@ export const DIALOGUE: DialogueLine[] = [
     text: "Con nhìn ta như nhìn người qua đường. Không sao. Hồi ta mới nhặt con về, con cũng nhìn thế.",
     choices: [{ id: "name", label: "Con tên là gì?", goto: "known-name" }, LEAVE],
   },
+  { id: "known-talk-oath", trigger: "talk", when: { known: true, name: true, worldLost: [0, 1] }, priority: 13, text: "Con còn gọi được tên ta mà quên mình đã hứa gì. Không sao. Ta nhớ.", choices: [LEAVE] },
   { id: "known-name", trigger: null, text: "Xuống tới chân núi ta nói. Phải có gì cho con đi theo chứ.", choices: [LEAVE] },
   { id: "known-talk-dark", trigger: "talk", when: { known: true, worldLost: [2, 9] }, priority: 12, text: "Đi theo đèn.", choices: [LEAVE] },
+  { id: "known-purge-name", trigger: "purge", when: { known: true, burnedCard: "ten-su-phu" }, priority: 13, text: "Quên nốt tên ta rồi à. Để ta nhớ giùm." },
   { id: "known-purge", trigger: "purge", when: { known: true, burned: "Bond" }, priority: 12, text: "Quên nốt câu ấy rồi à. Để ta nhớ giùm." },
 
   // Gọi Tên Người: the ronin shouts his name in the middle of a fight
@@ -390,7 +402,8 @@ export const DIALOGUE: DialogueLine[] = [
   // Story beats
   { id: "steal-ally-2", trigger: "steal", when: { allegiance: "Ally", worldLost: [0, 1], thefts: [2, 2] }, priority: 2, text: "Thêm một đòn nữa. Nhớ chừa chỗ cho chính con." },
   { id: "steal-ally-3", trigger: "steal", when: { allegiance: "Ally", worldLost: [0, 1], thefts: [3, 3] }, priority: 2, text: "Con bắt đầu chém giống nó rồi đấy." },
-  { id: "steal-ally-dark", trigger: "steal", when: { allegiance: "Ally", worldLost: [2, 9], thefts: [1, 2] }, priority: 2, text: "Lại của người khác." },
+  { id: "steal-ally-dark-1", trigger: "steal", when: { allegiance: "Ally", worldLost: [2, 9], thefts: [1, 1] }, priority: 2, text: "Của người khác đấy." },
+  { id: "steal-ally-dark", trigger: "steal", when: { allegiance: "Ally", worldLost: [2, 9], thefts: [2, 2] }, priority: 2, text: "Lại của người khác." },
   { id: "steal-stranger", trigger: "steal", when: { allegiance: "Stranger", thefts: [1, 2] }, priority: 2, text: "Ngươi ăn cắp cũng khéo như nó." },
   { id: "boss-ally-dark", trigger: "bossIntro", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 2, text: "Nó đó. Đừng thưa." },
   { id: "steal-ally", trigger: "steal", when: { allegiance: "Ally", worldLost: [0, 1], thefts: [0, 1] }, priority: 2, text: "Con lấy được đòn của nó rồi. Cẩn thận, ký ức của kẻ khác nặng lắm." },
