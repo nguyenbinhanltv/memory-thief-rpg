@@ -15,10 +15,29 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] The purge dialog shows the loss in the courtyard before you confirm it
 - [ ] Nhường Tên: at his last letter the boss begs for a name, and you can give him your master's
 
 ## Rounds
+
+### 18 (2026-12-24): what it would cost
+
+- **Feature.** The purge dialog shows the loss in the courtyard before you confirm it. Choose the dusk and the sky
+  goes grey behind the dialog, choose the lanterns and they go out, choose the oath and the cloak is gone; the next
+  card brings it back. The dialog lies along the lower edge, the ronin kneels above it. Measured: the saturation
+  of the upper half falls from 0.267 to 0.074 and returns to 0.267. Small windows keep the old dialog.
+- **GLSL.** Time stands still behind the dialog, and only the paper that is imagined breathes: its edge comes and
+  goes like water on a beach (`uInkDream`). A real fire leaves an edge that lies still.
+- **Dialogue.** The master sees when you hold his name over the fire and put it down again: "Con cầm tên ta lên,
+  ngắm một lúc, rồi đặt xuống. Ta thấy cả đấy." Five lines, one of them once in a run. From the second fall on the
+  dialog says that `F` exists, until you have used it.
+- **Fixes of its own.** Paper that is already there keeps its place when a second World memory burns. It used to
+  jump to the ronin.
+- **Review of round 17.** Three readers, three sceptics, 18 findings, all confirmed, all fixed with the sceptics'
+  corrections. The worst: the dash of Nhất Thiểm could never reach the reading boss, and `F` burned the memory for
+  nothing. Over the dead boss the scene of the forgetting hid his last words; now it waits for them. With `F` held
+  down the master's question was never on screen.
+- **Checks.** 175 unit tests, 140 WebGL checks. Fifteen features were broken on purpose in a copy, and each time the
+  checks named after them failed.
 
 ### 17 (2026-12-24): he opens his eyes
 

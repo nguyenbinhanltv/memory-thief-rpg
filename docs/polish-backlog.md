@@ -3,59 +3,6 @@
 Details for the open items in [memory-log.md](memory-log.md): the ideas of two designers who played the state after
 round 14, checked against the code, repaired and ranked by a third. Working prototypes were made for several of them.
 
-## The purge dialog shows the loss in the courtyard before you confirm it
-
-*graphics, medium* · `src/game/engine/MemoryEngine.ts`, `src/game/Game.ts`, `src/game/engine/CameraRig.ts`, `src/game/vfx/Vfx.ts`, `src/ui/PurgeModal.tsx`, `src/ui/styles.css`, `tests/memory.test.ts`, `tests/camera.test.ts`, `scripts/verify.mjs`
-
-**Why.** This is the central choice of the game, and today it is a table of text. In artifacts/verify/purge-choice.png a 980 px opaque panel covers the ronin, and the rest of the picture is almost black. A player who reads nothing sees seven icons and one red button, already set to Nhất Thiểm.
-
-The prototype proves the idea: D:/claude-tmp/claude/s/698522844838/scratchpad/review5-out/hands/proto2-purge-hoang-hon.png and D:/claude-tmp/claude/s/698522844838/scratchpad/review5-out/hands/proto2-purge-ten-su-phu.png.
-
-**How.**
-
-Selecting a card changes the world behind the dialog, and another card gives it back. The grade already glides on real time while the clock is stopped.
-
-**MemoryEngine**
-```ts
-/** The deck as it would be after this fire. Nobody is told. */
-imagine(id: string): MemoryEngine {
-  const other = new MemoryEngine(this.clock);
-  other.current = this.current;
-  other.purge(id);
-  return other;
-}
-```
-
-**Game.imagine(id)**, called from PurgeModal with `useEffect(() => game.imagine(chosen), [game, chosen])`:
-- `now = worldLayers(memory)`, `then = worldLayers(memory.imagine(id))`, every field `lerp(now, then, 0.7)`, then `pass.setTarget(then)`. The last third belongs to the fire.
-- `ronin.setOath(after.bondStrength("oath"))`.
-- Ink origin: remember it when the dialog opens. Move it to the ronin only while a World card is selected, and put it back for every other card. The prototype always moves it. Paper left by an earlier burn would then jump while the player looks at a sword card, and stay in the wrong place after confirming.
-
-**What each domain shows**
-- World: paper spreads from the kneeling ronin, the lanterns dim, or the pond dries.
-- Bond: the sect cloak starts to burn or is gone. Do not show the master turning away here. That moment belongs to the shot after the fire ('He opens his eyes'), and showing it twice kills it.
-- Combat: one still, dry grey stroke round the ronin, so these cards do not look free. New `Vfx.ghost(at | null)` holds one ribbon with uDry 1 at progress 0.3. It stays still because simDt is 0.
-
-**Making the picture visible**
-- During the purge phase `pass.focus = 0` and `pass.wound = 0.3` (today about 0.84).
-- CameraRig gets `lift` 0..1, eased on real time. It is applied as `camera.setViewOffset(aspect * 1000, 1000, 0, 200 * lift, aspect * 1000, 1000)`, and as `clearViewOffset()` once it is below 0.001. The aspect form survives a resize, and all other pictures stay identical.
-- CSS inside `@media (min-width: 1000px) and (min-height: 640px)`: `.purge { inset: auto 0 0; margin: 0 auto 12px; width: min(1240px, calc(100vw - 32px)); max-height: 46dvh; background: rgb(22 25 24 / 0.9) }`, `.purge::backdrop { background: none }`, burn button on the right of the card row. Below 740 px height use 52dvh and hide `.tip`.
-- Smaller windows keep today's centred dialog with `lift` 0 and `focus` 1. Ask matchMedia with the same query.
-
-**Confirm.** The purge event already sets the real target and the real cloak. Also call `ghost(null)`, restore the origin unless a World card burns, and set `lift` to 0.
-
-**One more line.** Nothing in play ever says that `F` exists. From the second dialog on, while the player has never burned anything by choice, add this tip:
-'Lần sau khỏi đợi gục: giữ F rồi bấm số, tự tay đốt thì đòn cuối mạnh gấp ba.'
-
-**Done when.** Unit: `memory.imagine(id)` leaves `memory.state` the same object and emits nothing.
-
-verify at 1440x810 with the dialog open:
-- The mean saturation of the upper half of the frame is at least 0.12 lower with 'hoang-hon' selected than with 'nhat-thiem' (the designer measured 0.074 against 0.263), and comes back within 0.02 when 'nhat-thiem' is selected again.
-- The ronin's `frame.y` lies above the dialog's top edge.
-- Confirm 'nhat-thiem' after looking at 'hoang-hon': 200 frames later `world.ink` is 0 and `saturation` is 1.
-- With 'den-long' already burned from another spot, select 'hoang-hon', go back to 'nhat-thiem' and confirm: the floor crop differs by less than 1 % from the same run without the detour. This fails if the origin leaks.
-- After confirming and 120 frames, `camera.view` is null or disabled.
-
 ## Nhường Tên: at his last letter the boss begs for a name, and you can give him your master's
 
 *feature, large* · `src/game/combat/moves.ts`, `src/game/combat/EnemyAI.ts`, `src/game/combat/CombatSystem.ts`, `src/game/engine/MemoryEngine.ts`, `src/game/engine/Encounter.ts`, `src/game/narrative/NPCSystem.ts`, `src/game/narrative/dialogue.ts`, `src/game/narrative/bossVoice.ts`, `src/game/narrative/endings.ts`, `src/game/narrative/objective.ts`, `src/game/world/ActorView.ts`, `src/game/Game.ts`, `src/game/UiBridge.ts`, `src/ui/Hud.tsx`, `src/ui/App.tsx`, `src/ui/MemoryLog.tsx`, `README.md`, `tests/combat.test.ts`, `tests/npc.test.ts`, `tests/memory.test.ts`, `scripts/verify.mjs`

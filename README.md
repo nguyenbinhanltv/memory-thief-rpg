@@ -11,6 +11,8 @@ a blade, the colour of the sky, the reflection on the pond) and changes how your
 | ![World purged](docs/screenshots/world-purged.jpg) | ![Bond purged](docs/screenshots/bond-purged.jpg) |
 | **The moment he forgets you** | **A memory that was cracked before it burned** |
 | ![Forgets](docs/screenshots/forgets.jpg) | ![Cracked card](docs/screenshots/card-cracked.jpg) |
+| **The choice: the courtyard shows what would be gone** | |
+| ![Choice](docs/screenshots/choice.jpg) | |
 
 ## Run it
 
@@ -59,7 +61,8 @@ A card decays Intact → Faded → Fractured → Voided, and its effect weakens 
 
 **Purge.** Lethal damage stops the simulation and asks which memory to burn. That card is Voided, and
 the other cards of its domain decay one step, never as far as Voided. The dialog lists the exact price
-first, computed from the same rules that apply it. With nothing left to burn, the run ends.
+first, computed from the same rules that apply it, and the courtyard behind it shows what would be gone.
+With nothing left to burn, the run ends.
 
 **The words on a card.** Every memory is one sentence, and the sentence wears away with it: whole, faded, cracked,
 gone. A bond taken back from the master is told by him. A move taken from a soldier carries the last thing he knew.
@@ -80,7 +83,7 @@ boss holds a memory of yours.
 | Burned | In the scene | The master |
 | --- | --- | --- |
 | Combat | The skill, its strokes and any stolen blade disappear; basic cuts get thinner. A stolen move goes back to its living owner, unless you burned it by choice | Disappointed, stops calling out parries, unless the move was stolen |
-| World | The sky's colour, the lanterns or the pond's reflection goes; ink on parchment spreads from where you burned it. Without the pond wounds stop closing; without the lanterns the mark of a blow shows late | Speaks less, and darker |
+| World | The sky's colour, the lanterns or the pond's reflection goes; ink on parchment spreads from where you burned the first of them. Without the pond wounds stop closing; without the lanterns the mark of a blow shows late | Speaks less, and darker |
 | Bond | His name leaves the dialogue box, or the sect cloak burns | Ally → Stranger at once, Hostile 9 s later or on the second Bond; joins the boss fight, or waits until it is over |
 
 **Endings.** *Remembered Self* with both Bond memories kept, *No-Self (Vô Ngã)* with every World and
