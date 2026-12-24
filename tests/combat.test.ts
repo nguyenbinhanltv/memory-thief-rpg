@@ -3,6 +3,7 @@ import { BLAZE, INNER_FIRE } from "../src/game/combat/CombatSystem";
 import { EXTRACT_WINDOW } from "../src/game/combat/EnemyAI";
 import { inShape, PARRY_LEAD, RECITE, STOLEN_CARDS } from "../src/game/combat/moves";
 import { CameraRig } from "../src/game/engine/CameraRig";
+import { Emitter } from "../src/game/engine/Emitter";
 import { EULOGY } from "../src/game/engine/Encounter";
 import { FIXED_STEP, GameLoop } from "../src/game/engine/GameLoop";
 import { previewBurn } from "../src/game/narrative/consequences";
@@ -1062,6 +1063,42 @@ describe("Lethal damage", () => {
   });
 });
 
+describe("The last blow from inside", () => {
+  it("leaves the dead man the floor", () => {
+    for (const id of ["nhat-thiem", "ten-su-phu"]) {
+      const run = createRun();
+      const { combat, encounter, memory, npc } = run;
+      encounter.startBoss();
+      const boss = encounter.boss!;
+      boss.state = "approach";
+      const log: string[] = [];
+      npc.events.on("line", (line) => log.push(line.id));
+      combat.events.on("enemyHit", ({ killed }) => killed && log.push("dies"));
+      boss.hit(boss.hp - 100, 0, 0);
+      combat.swallowed.push(id);
+      memory.purge(id, true);
+      expect(log.filter((entry) => entry !== "boss-ally"), id).toEqual(["dies"]);
+      for (let t = 0; t < EULOGY + 0.2; t += FIXED_STEP) encounter.update(FIXED_STEP);
+      expect(log.at(-1), id).toBe(id === "nhat-thiem" ? "purge-willing" : "turn-stranger-name");
+    }
+  });
+});
+
+describe("Emitter", () => {
+  it("lets somebody hear a thing first, and everybody leave", () => {
+    const events = new Emitter<{ hit: number }>();
+    const heard: string[] = [];
+    const off = events.on("hit", () => heard.push("a"));
+    const offFirst = events.on("hit", () => heard.push("b"), true);
+    events.emit("hit", 1);
+    off();
+    events.emit("hit", 1);
+    offFirst();
+    events.emit("hit", 1);
+    expect(heard.join("")).toBe("bab");
+  });
+});
+
 describe("GameLoop", () => {
   const hooks = () => ({ fixed: vi.fn(), visual: vi.fn(), render: vi.fn() });
 
@@ -1180,9 +1217,10 @@ describe("Story timing", () => {
       const boss = died.find((d) => d.kind === "boss")!;
       const lastSoldier = died.filter((d) => d.kind === "grunt").at(-1)!;
       const after = (t: number, within: number) => said.filter((line) => line.at >= t && line.at < t + within).map((line) => line.id);
-      expect(after(boss.at, 3).filter((id) => /^(down|hollow-down|engage)/.test(id)), `seed ${seed}`).toEqual([]);
+      expect(after(boss.at, 3).filter((id) => /^(purge|turn|down|hollow-down|engage)/.test(id)), `seed ${seed}`).toEqual([]);
       expect(after(lastSoldier.at, 1.5).filter((id) => id.startsWith("wave")), `seed ${seed}`).toEqual([]);
-      spoken += after(boss.at, 6).length > 0 ? 1 : 0;
+      // Whatever else he had to say first, his word for the dead is not forgotten, unless he has to fight or is asked.
+      spoken += after(boss.at, 9).some((id) => /^(hollow-)?down/.test(id)) ? 1 : 0;
     }
     // Nobody keeps silent for good, either.
     expect(spoken).toBeGreaterThanOrEqual(19);
@@ -1306,6 +1344,64 @@ describe("Reading his own name", () => {
     return sum;
   }
 
+  /** Lets him read once, and says what it gave him. */
+  function read(before: (run: ReturnType<typeof duel>) => void, cut = false) {
+    const run = duel("boss");
+    const { enemy } = run;
+    before(run);
+    until(run, () => enemy.state === "recite", 3);
+    const hp = enemy.hp;
+    if (cut) enemy.hit(1, 0, 0);
+    until(run, () => enemy.state !== "recite", 3);
+    return enemy.hp - hp;
+  }
+
+  it("gives back what was cut out of him, never more, and nothing to whoever is cut off", () => {
+    expect(read(({ enemy }) => enemy.hit(RECITE.after, 0, 0))).toBeCloseTo(RECITE.heal, 0);
+    expect(read(({ enemy }) => enemy.hit(RECITE.after, 0, 0), true)).toBeLessThanOrEqual(0);
+    const small = read((run) => {
+      run.enemy.digest();
+      for (let t = 0; t < 2.5; t += FIXED_STEP) run.combat.update(FIXED_STEP, still);
+      until(run, () => run.enemy.state === "approach", 4);
+      run.combat.composure = 100;
+      run.enemy.hit(5, 0, 0);
+    });
+    expect(small).toBeLessThanOrEqual(5.01);
+  });
+
+  it("can be cut off by either lesson, even with the master's staff in the ronin's face", () => {
+    for (const slot of [0, 1]) {
+      let cut = 0;
+      for (let i = 0; i < 20; i++) {
+        const run = duel("boss");
+        const { combat, enemy } = run;
+        for (let k = 0; k < i; k++) combat.update(FIXED_STEP, still);
+        const { pos } = combat.player;
+        combat.spawn("mentor", { x: pos.x + 2.4, z: pos.z });
+        combat.events.on("recite", ({ how }) => how === "broken" && (cut += 1));
+        enemy.hit(RECITE.after, 0, 0);
+        until(run, () => enemy.state === "recite" || enemy.state === "approach", 3);
+        combat.composure = 100;
+        // Out of reach the memory goes to whoever stands in front of him, as always.
+        const near = Math.hypot(enemy.pos.x - pos.x, enemy.pos.z - pos.z) < 9;
+        combat.useSlot(slot);
+        until(run, () => enemy.state !== "recite", 3);
+        if (!near) cut += 1;
+      }
+      expect(cut, `slot ${slot}`).toBeGreaterThanOrEqual(17);
+    }
+  });
+
+  it("is not saved by having melted away in front of a crescent", () => {
+    const { combat, enemy } = duel("boss");
+    const bolt = { pos: { ...enemy.pos }, prev: { ...enemy.pos }, yaw: 0, speed: 0, life: 9, damage: 10, struck: new Set<typeof enemy>() };
+    enemy.hit(RECITE.after, 0, 0);
+    expect(enemy.state).toBe("fading");
+    combat.projectiles.push(bolt as never);
+    combat.update(FIXED_STEP, still);
+    expect(bolt.struck.size).toBe(0);
+  });
+
   it("cannot be stopped by feet alone, and costs whoever knows only one key everything", () => {
     const { gone, broken, remembered, finished } = habit({ parry: 0, extract: false, skills: "never" });
     expect(gone / 40).toBeGreaterThan(3);
@@ -1331,6 +1427,12 @@ describe("Reading his own name", () => {
     const run = duel("boss");
     const { combat, enemy, memory } = run;
     enemy.digest();
+    // He still tastes what he has eaten, and says so first.
+    enemy.hit(1, 0, 0);
+    expect(enemy.state).not.toBe("fading");
+    for (let t = 0; t < 2.5; t += FIXED_STEP) combat.update(FIXED_STEP, still);
+    until(run, () => enemy.state === "approach", 4);
+    combat.composure = 100;
     enemy.hit(1, 0, 0);
     expect(enemy.state).toBe("fading");
     combat.recover();

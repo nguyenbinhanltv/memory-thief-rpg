@@ -119,8 +119,8 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 }
 .foe-name .word { display: flex; }
 .foe-name .word > span { transition: opacity 0.9s, filter 0.9s, translate 0.9s; animation: written 0.9s backwards; }
-/* His voice goes along the letters that are left. */
-.foe[data-reading] .foe-name .word > span:not([data-erased]) { animation: read 0.5s calc(var(--read) * 1.3s) both; }
+/* His voice goes along the letters that are left. `written` stays in the list, or it would start again afterwards. */
+.foe[data-reading] .foe-name .word > span:not([data-erased]) { animation: written 0.9s backwards, read 0.5s calc(var(--read) * 1.3s) both; }
 .foe-name [data-erased] { opacity: 0.13; filter: blur(3px); translate: 0 5px; }
 .foe-hint {
   display: inline-block;

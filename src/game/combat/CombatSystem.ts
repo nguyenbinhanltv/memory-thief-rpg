@@ -129,13 +129,14 @@ export class CombatSystem {
       skill: (skill) => this.playerSkill(skill),
     });
     memory.events.on("steal", ({ replaced }) => replaced && this.forgetSwallowed(replaced.id));
+    // Before the master hears of it: a fire in the boss's belly may be the end of him.
     memory.events.on("purge", ({ card, willing }) => {
       this.burnInside(card);
       // A move thrown into the fire by choice is gone for both of them. Only a fall hands it back.
       const owner = willing ? null : this.ownerOf(card);
       const move = card.skill && owner?.recall(card.skill);
       if (owner && move) this.events.emit("recalled", { enemy: owner, move });
-    });
+    }, true);
   }
 
   private forgetSwallowed(id: string): void {
@@ -283,7 +284,7 @@ export class CombatSystem {
     }
     if (this.spent.has(card.id)) return false;
     if (this.swallowed.includes(card.id)) return this.memory.purge(card.id, true) !== null;
-    const target = this.target;
+    const target = this.mark(card.skill);
     if (!this.player.useSkill(card.skill, target ? this.yawTo(target.pos) : null)) {
       this.waiting = { index, left: SKILL_BUFFER, burn: true };
       return false;
@@ -324,7 +325,7 @@ export class CombatSystem {
   useSlot(index: number): boolean {
     const card = this.memory.state.active[index];
     if (!card?.skill || card.decay === "Voided" || this.cooldowns.has(card.skill) || this.swallowed.includes(card.id) || this.spent.has(card.id)) return false;
-    const target = this.target;
+    const target = this.mark(card.skill);
     if (!this.player.useSkill(card.skill, target ? this.yawTo(target.pos) : null)) return false;
     this.cooldowns.set(card.skill, SKILLS[card.skill].cooldown);
     return true;
@@ -508,6 +509,13 @@ export class CombatSystem {
     return Math.atan2(point.x - this.player.pos.x, point.z - this.player.pos.z);
   }
 
+  /** A memory goes to the one who is reading when it can get to him, whoever stands nearer. */
+  private mark(id: SkillId): EnemyAI | null {
+    const { shape, lunge } = SKILLS[id];
+    const reach = shape.kind === "lane" ? shape.length + lunge : shape.radius;
+    return this.enemies.find((e) => e.state === "recite" && this.distanceTo(e) - e.def.radius < reach) ?? this.target;
+  }
+
   private distanceTo(enemy: EnemyAI): number {
     return Math.hypot(enemy.pos.x - this.player.pos.x, enemy.pos.z - this.player.pos.z);
   }
@@ -667,7 +675,8 @@ export class CombatSystem {
       bolt.pos.x += Math.sin(bolt.yaw) * bolt.speed * dt;
       bolt.pos.z += Math.cos(bolt.yaw) * bolt.speed * dt;
       for (const enemy of [...this.enemies]) {
-        if (bolt.struck.has(enemy)) continue;
+        // While he fades there is nobody to be struck. He may stand in its way again in a moment.
+        if (bolt.struck.has(enemy) || enemy.state === "fading") continue;
         if (Math.hypot(enemy.pos.x - bolt.pos.x, enemy.pos.z - bolt.pos.z) < enemy.def.radius + 1) {
           bolt.struck.add(enemy);
           this.damageEnemy(enemy, bolt.damage, 3, true);

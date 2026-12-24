@@ -135,6 +135,8 @@ export function createDebugApi(game: Game) {
       game.encounter.startBoss();
     },
     talk: () => game.npc.talk(),
+    /** Two lines, the second waiting for the first, and then silence. Returns how long they would have gone on. */
+    pileUp: () => game.pileUp(),
     choose: (id: string) => game.npc.choose(id),
     place(x: number, z: number, yaw?: number) {
       const { player } = game.combat;

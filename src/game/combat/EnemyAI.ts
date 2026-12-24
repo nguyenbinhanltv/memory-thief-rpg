@@ -81,6 +81,10 @@ export class EnemyAI {
   /** Damage since the last reading, and what this one may still give back. */
   private worn = 0;
   private mend = 0;
+  /** He has eaten since: the next cut sends him off to read, however little he has lost. */
+  private fed = false;
+  /** Seconds he still tastes what he has eaten. He says what it was, and only then goes off to read. */
+  private chew = 0;
   private broken = false;
   private knockX = 0;
   private knockZ = 0;
@@ -146,6 +150,7 @@ export class EnemyAI {
       return;
     }
     this.pace = ctx.pace;
+    this.chew = Math.max(0, this.chew - dt);
     const step = dt * (this.state === "stagger" ? 1 : ctx.pace);
     this.time += step;
     this.poise = Math.max(0, this.poise - step);
@@ -268,7 +273,7 @@ export class EnemyAI {
     if (this.state === "recite") this.cutOff();
     else if (this.def.kind === "boss") {
       this.worn += damage;
-      if (this.worn >= RECITE.after && this.readings < RECITE.most && (this.state === "approach" || this.state === "recover")) this.fade();
+      if ((this.worn >= RECITE.after || this.fed) && this.readings < RECITE.most && this.chew <= 0 && (this.state === "approach" || this.state === "recover")) this.fade();
     }
     // Light enemies flinch out of anything but a committed strike, until they have had enough.
     if (this.def.kind === "grunt" && this.poise <= 0 && (this.state === "approach" || this.state === "recover")) {
@@ -310,12 +315,14 @@ export class EnemyAI {
 
   /** A memory went down. He wants to be alone with it for a moment, and then he tries it out. */
   digest(): void {
-    this.worn = Math.max(this.worn, RECITE.after);
+    this.fed = true;
+    this.chew = 2.4;
   }
 
   private fade(): void {
     this.mend = Math.min(RECITE.heal, this.worn);
     this.worn = 0;
+    this.fed = false;
     this.readings += 1;
     this.move = null;
     this.enter("fading");

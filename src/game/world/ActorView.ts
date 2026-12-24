@@ -88,6 +88,8 @@ class Actor {
   setErode(value: number, glow = Math.max(0, 1 - value * 1.4)): void {
     for (const m of [this.dress.ink, this.dress.steel]) m.ink.uErode.value = value;
     this.dress.glow.color.copy(this.glowColor).multiplyScalar(glow);
+    // An unlit light is not a black stone hanging in the air.
+    this.dress.glow.visible = glow > 0.05;
   }
 
   setGlow(color: string, power: number): void {
@@ -186,6 +188,11 @@ export class RoninView extends Actor {
   setOath(strength: number, immediate = false): void {
     this.cloakTarget = strength > 0 ? (1 - strength) * 0.42 : 1;
     if (immediate) this.cloakGone = this.cloakTarget;
+  }
+
+  /** What the shader of his coat is told, for checks. */
+  get eroded(): number {
+    return this.dress.ink.ink.uErode.value;
   }
 
   /** The last page of Vô Ngã: nobody is left to stand there. 0 = whole, 1 = nothing. */

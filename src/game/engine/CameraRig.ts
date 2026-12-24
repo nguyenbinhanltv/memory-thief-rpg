@@ -164,8 +164,10 @@ export class CameraRig {
     }
     if (this.mode === "ending") {
       // Always due north: the ronin on the right third, the gate behind him and the moon above.
-      this.wantAt.set(player.x - 1.9, 1.5, player.z + 5.8);
-      this.wantLook.set(player.x - 1.9, 1.62, player.z - 6);
+      // Narrow windows look more to the right, or the sword and the lamp fall off the page.
+      const side = Math.min(1.9, 1.81 * Math.max(1.2, this.camera.aspect) - 0.95);
+      this.wantAt.set(player.x - side, 1.5, player.z + 5.8);
+      this.wantLook.set(player.x - side, 1.62, player.z - 6);
       return;
     }
     if (this.mode === "pond") {

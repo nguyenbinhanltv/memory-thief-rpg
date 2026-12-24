@@ -149,6 +149,8 @@ try {
       const connect = AudioNode.prototype.connect;
       AudioNode.prototype.connect = function (to, ...rest) {
         if (to instanceof AudioDestinationNode && this.context instanceof AudioContext) connect.call(this, (window.__ear = new AnalyserNode(this.context, { fftSize: 32768 })));
+        // The voices alone go into the limiter without passing the veil.
+        if (this instanceof GainNode && to instanceof DynamicsCompressorNode && this.context instanceof AudioContext) connect.call(this, (window.__mouth = new AnalyserNode(this.context, { fftSize: 4096 })));
         return connect.call(this, to, ...rest);
       };
       window.__starts = 0;
@@ -160,12 +162,12 @@ try {
         };
       }
     });
-  const loud = () =>
-    run(() => {
-      const data = new Float32Array(window.__ear.fftSize);
-      window.__ear.getFloatTimeDomainData(data);
+  const loud = (at = "__ear") =>
+    run((name) => {
+      const data = new Float32Array(window[name].fftSize);
+      window[name].getFloatTimeDomainData(data);
       return Math.sqrt(data.reduce((sum, v) => sum + v * v, 0) / data.length);
-    });
+    }, at);
   await listen();
 
   // ---------------------------------------------------------------- real time and real keys
@@ -221,10 +223,36 @@ try {
   await page.keyboard.press("KeyE");
   await page.waitForTimeout(400);
   const talks = await state();
+  // Between two words there is nothing to hear: take the loudest of a few looks.
+  let voice0 = 0;
+  for (let i = 0; i < 6; i++) {
+    voice0 = Math.max(voice0, await loud("__mouth"));
+    await page.waitForTimeout(40);
+  }
   await page.keyboard.press("Escape");
-  await page.waitForTimeout(80);
-  const quiet0 = await state();
-  check("the master's voice stops when his box closes", talks.npc.line === "ally-greet" && talks.speaking && !quiet0.speaking, `${talks.npc.line} ${talks.speaking} -> ${quiet0.speaking}`);
+  await page.waitForTimeout(300);
+  let voice1 = 0;
+  for (let i = 0; i < 8; i++) {
+    voice1 = Math.max(voice1, await loud("__mouth"));
+    await page.waitForTimeout(40);
+  }
+  check("the master's voice stops when his box closes", talks.npc.line === "ally-greet" && voice0 > 0.004 && voice1 < voice0 * 0.02, `${talks.npc.line} ${voice0.toFixed(4)} -> ${voice1.toFixed(5)}`);
+
+  // Three lines in one breath: the last one has the floor, and closing its box leaves nobody talking.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.place(-2.2, 2.4);
+  });
+  await page.waitForTimeout(200);
+  const piled = await run(() => window.__MEMORY_THIEF__.pileUp());
+  await page.waitForTimeout(400);
+  let voice2 = 0;
+  for (let i = 0; i < 8; i++) {
+    voice2 = Math.max(voice2, await loud("__mouth"));
+    await page.waitForTimeout(60);
+  }
+  check("no line goes on under the next one, however they were queued", piled > 3 && voice2 < 0.002, `${piled.toFixed(1)} s waiting, then ${voice2.toFixed(5)}`);
 
   // ---------------------------------------------------------------- pause, resize
   await page.keyboard.press("Escape");
@@ -749,12 +777,16 @@ try {
   });
   const reads = await state();
   const lit = await page.locator(".foe[data-reading]").count();
+  const letters = () => run(() => [...document.querySelectorAll(".foe-name .word > span:not([data-erased])")].map((n) => Number(getComputedStyle(n).opacity)));
+  const walks = await run(() => document.getAnimations().filter((a) => a.animationName === "read").length);
   const aloud = await page.locator('.toast[data-voice="boss"]').textContent();
   await run(() => {
     window.__MEMORY_THIEF__.hurt(1);
     window.__MEMORY_THIEF__.step(2);
   });
   const stopped = await state();
+  const kept = Math.min(...(await letters()));
+  check("the name does not go out when he is cut off", walks >= 7 && kept > 0.99, `${walks} letters follow his voice, then ${kept.toFixed(2)}`);
   check(
     "reading: he says his name aloud, the bar follows, and one cut stops him",
     reads.enemies[0].state === "recite" && lit === 1 && aloud.includes("Là ta") && reads.npc.line === "recite-ally" && stopped.enemies[0].state === "stagger" && stopped.extract === null && (await page.locator(".foe[data-reading]").count()) === 0,
@@ -1230,13 +1262,15 @@ try {
   };
   const EVERYTHING = [["World", "hoang-hon"], ["World", "ho-soi-trang"], ["World", "den-long"], ["Bond", "ten-su-phu"], ["Bond", "loi-the"], ["Combat", "nhat-thiem"], ["Combat", "nguyet-luan"]];
   const nobody0 = await endWith(EVERYTHING);
-  await step(440);
+  await step(200);
+  const half = (await state()).last;
+  await step(240);
   const nobody1 = await state();
   await shot("ending-sword");
   check(
     "in No-Self only a sword is left",
-    nobody0.summary.ending === "no-self" && nobody0.last.ronin && nobody0.last.sword === null && !nobody1.last.ronin && nobody1.last.sword === "katana" && nobody1.last.lamp === null,
-    `${JSON.stringify(nobody0.last)} -> ${JSON.stringify(nobody1.last)}`,
+    nobody0.summary.ending === "no-self" && nobody0.last.ronin && nobody0.last.sword === null && !nobody1.last.ronin && nobody1.last.sword === "katana" && nobody1.last.lamp === null && half.ronin && half.erode > 0.15 && half.erode < 0.95,
+    `${JSON.stringify(nobody0.last)} -> ${half.erode.toFixed(2)} -> ${JSON.stringify(nobody1.last)}`,
   );
   const fell = await endWith(EVERYTHING, false);
   await step(440);
@@ -1245,7 +1279,16 @@ try {
   await step(120);
   await shot("ending-lamp");
   const lamp = (await state()).last.lamp;
-  check("a lamp still burns where the master fell", widow.summary.mentorDefeated && lamp !== null && Math.abs(lamp.x) < 0.95 && Math.abs(lamp.y) < 0.95, JSON.stringify(lamp));
+  // A nearly square window: the text names the lamp, so it has to be in the picture there too.
+  await page.setViewportSize({ width: 1280, height: 1024 });
+  await page.waitForTimeout(400);
+  await step(120);
+  const square = (await state()).last.lamp;
+  await shot("ending-lamp-square");
+  await page.setViewportSize({ width: 1440, height: 810 });
+  await page.waitForTimeout(400);
+  await step(4);
+  check("a lamp still burns where the master fell", widow.summary.mentorDefeated && lamp !== null && lamp.light > 1 && Math.abs(lamp.x) < 0.95 && Math.abs(lamp.y) < 0.95 && Math.abs(square.x) < 0.95, `${JSON.stringify(lamp)}, square ${square.x.toFixed(2)}`);
   await run(() => window.__MEMORY_THIEF__.restart());
   await step(5);
   const fresh = (await state()).last;

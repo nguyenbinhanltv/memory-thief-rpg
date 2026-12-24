@@ -66,9 +66,9 @@ uniform float uScrub;     // < 0: off. Otherwise replaces uProgress everywhere (
 uniform float uInk;       // shared: how far the world has turned to ink on paper
 uniform float uSeed;
 uniform float uOpacity;
-uniform float uFill;      // telegraph charge 0..1
+uniform float uFill;      // telegraph charge 0..1. Card: how much of its ink had gone before the fire
 uniform float uArc;       // telegraph half angle, radians
-uniform float uDry;       // 1 = a stroke whose memory is gone: a few stray hairs and falling ash. Card: how worn it was
+uniform float uDry;       // 1 = a stroke whose memory is gone: a few stray hairs and falling ash. Card: 1 = cracked
 uniform vec2 uAspect;
 uniform vec3 uColor;
 uniform vec3 uEdge;
@@ -191,7 +191,7 @@ void main() {
   vec2 q = vUv * uAspect;
   vec2 at = vUv;
   float whole = 1.0;
-  if (uDry > 0.75) {
+  if (uDry > 0.0) {
     // It was cracked long before the fire: straight breaks, and pieces that no longer quite fit.
     vec2 s = q * 1.9 + uSeed;
     vec2 shard = vec2(0.0);
@@ -206,7 +206,7 @@ void main() {
   }
   vec4 face = texture2D(uMap, at);
   // What had already been forgotten: the ink has sunk back into the paper, patch by patch.
-  float sunk = smoothstep(0.66 - 0.26 * uDry, 0.40 - 0.26 * uDry, 1.0 - ink_fbm(q * 3.4 + uSeed * 1.7)) * step(0.01, uDry);
+  float sunk = uFill * smoothstep(0.47, 0.73, ink_fbm(q * 3.4 + uSeed * 1.7));
   face.rgb = mix(face.rgb, max(face.rgb, vec3(0.871, 0.823, 0.737)), sunk * 0.78);
   float fray = (ink_noise(q * vec2(52.0, 38.0) + uSeed) - 0.5) * 0.045;
   float front = ink_fbm(q * 4.0 + uSeed) * 0.75 + (vUv.y * 0.75 + vUv.x * 0.25) * 0.72 + fray;

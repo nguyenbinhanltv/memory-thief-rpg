@@ -55,9 +55,13 @@ export function wireSound(sound: Soundscape, { combat, memory, npc, encounter }:
     const range = allegiance === "Ally" ? 1 : 0.3 + 0.7 * memory.bondStrength("name");
     // One after the other: the call, the pupil who heard it too, the master. And over the dead, the one note first.
     // He lets the soldier finish: what was taken is said first, and then what he thinks of it.
-    const wait = id.startsWith("steal-") ? Math.min(2.4, sound.left) : id.startsWith("both-") ? CALL + 0.85 : id.startsWith("called-") ? CALL : id.includes("down-") ? 1.2 : forgetting() ? WORD : 0;
+    const wait = id.startsWith("steal-") ? Math.min(2.4, sound.left) : id.startsWith("both-") ? CALL + 0.85 : id.startsWith("called-") ? CALL : /^(hollow-)?down/.test(id) ? 1.2 : forgetting() ? WORD : 0;
     sound.say(text, { ...THROATS.master, range }, mode === "bark" ? LONGEST_BARK - wait : undefined, wait);
   });
   npc.events.on("allegiance", ({ to }) => sound.play(to === "Ally" ? "home" : "turned", forgetting() ? DARK : 0));
-  encounter.events.on("ended", ({ survived, ending }) => survived && ending !== "no-self" && sound.play("home"));
+  encounter.events.on("ended", ({ survived, ending }) => {
+    // Every box closes with the run.
+    sound.silence();
+    if (survived && ending !== "no-self") sound.play("home");
+  });
 }

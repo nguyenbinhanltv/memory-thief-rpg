@@ -30,8 +30,10 @@ import { inkShared } from "./inkMaterial";
 import { MemoryWindow } from "./MemoryWindow";
 import type { ErosionKind, ErosionMaterial } from "./inkErosionShader";
 
-/** How much of a card had gone before anybody set fire to it. */
-const WORN: Record<Decay, number> = { Intact: 0, Faded: 0.5, Fractured: 1, Voided: 1 };
+/** What had happened to a card before anybody set fire to it: is it cracked, and how much of its ink has gone. */
+const WORN: Record<Decay, { cracked: number; pale: number }> = {
+  Intact: { cracked: 0, pale: 0 }, Faded: { cracked: 0, pale: 1 }, Fractured: { cracked: 1, pale: 0.6 }, Voided: { cracked: 1, pale: 1 },
+};
 
 export const TONES = {
   moon: { color: "#e6eefc", edge: "#fff3d6" },
@@ -413,7 +415,10 @@ export class Vfx {
     const { uniforms } = e.mesh.material;
     uniforms.uMap.value = scene ? this.window.texture : this.cardTexture;
     uniforms.uSeed.value = this.next() * 40;
-    uniforms.uDry.value = WORN[card.decay];
+    const { cracked, pale } = WORN[card.decay];
+    uniforms.uDry.value = cracked;
+    // What came out of the master's head is broken, but he had not forgotten a word of it.
+    uniforms.uFill.value = card.origin === "stolen" ? 0 : pale;
     e.age = 0;
     e.life = life;
     e.busy = true;

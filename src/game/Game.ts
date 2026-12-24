@@ -462,6 +462,14 @@ export class Game {
     return this.sound.talking;
   }
 
+  pileUp(): number {
+    this.sound.say(lastWords(3, false), THROATS.soldier);
+    this.sound.say(lastWords(0, false), THROATS.master, undefined, 2);
+    const { left } = this.sound;
+    this.sound.silence();
+    return left;
+  }
+
   get soundState(): string {
     return this.sound.state;
   }
@@ -478,7 +486,7 @@ export class Game {
   get lastPage() {
     const lamp = this.last?.lamp;
     const at = lamp && this.rig.look3d(lamp.x, lamp.y, lamp.z);
-    return { ronin: this.ronin?.root.visible ?? true, sword: this.last?.standing ?? null, lamp: at ? { x: at.x, y: at.y } : null };
+    return { ronin: this.ronin?.root.visible ?? true, sword: this.last?.standing ?? null, lamp: at ? { x: at.x, y: at.y, light: this.mentor.lamp.intensity } : null, erode: this.ronin?.eroded ?? 0 };
   }
 
   /** Pictures drawn so far. */
@@ -977,11 +985,13 @@ export class Game {
     });
     c.on("recite", ({ enemy, how }) => {
       if (how === "gone" || how === "start") vfx.vortex(this.point(enemy), 4, "spirit", 0.9);
-      if (how === "start") this.bossSays("read", { reading: enemy.readings });
+      // The first time the master warns him in the same breath, and that is what has to be heard.
+      if (how === "start") this.bossSays("read", { reading: enemy.readings }, !(enemy.readings === 1 && ui.get().line?.id.startsWith("recite-")));
       else if (how === "broken") {
         this.rig.punch(0.6);
         vfx.splat(this.point(enemy, enemy.def.height * 0.6), 1.5, "spirit", 0.6);
-        this.bossSays("cut");
+        // A fire in his belly has just made him say something better.
+        if (this.voiceLeft < VOICE_TIME) this.bossSays("cut");
       }
     });
     c.on("startled", ({ enemy }) => {
@@ -1163,9 +1173,10 @@ export class Game {
     return new Vector3(enemy.pos.x, y, enemy.pos.z);
   }
 
-  private bossSays(moment: BossMoment, facts?: BossFacts): void {
+  private bossSays(moment: BossMoment, facts?: BossFacts, aloud = true): void {
     const words = bossSays(moment, facts);
     this.speak(words, "boss");
+    if (!aloud) return;
     // Called by the voice he once obeyed, and dying with his name back, he sounds like a man again.
     this.sound.say(words, { ...THROATS.boss, range: moment === "called" || moment === "dying" ? 1 : 0 }, undefined, moment === "called" ? CALL : 0);
   }

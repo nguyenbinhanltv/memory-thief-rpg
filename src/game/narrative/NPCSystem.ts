@@ -201,11 +201,13 @@ export class NPCSystem {
   }
 
   /** The silence is over. What happened in the meantime comes first, then a word for the dead. */
-  breakSilence(): void {
+  breakSilence(): boolean {
     this.hushed = false;
     const { held } = this;
     this.held = null;
-    this.bark(held ?? "bossDown");
+    if (held && this.bark(held)) return true;
+    this.bark("bossDown");
+    return false;
   }
 
   /** The ronin parried him with a guard he once taught. */

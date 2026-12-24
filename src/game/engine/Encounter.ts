@@ -52,6 +52,8 @@ export class Encounter {
   private sinceLine = 99;
   /** Seconds of silence left over the dead boss. */
   private eulogy = 0;
+  /** He had something else to say first. His word for the dead is still to come. */
+  private owed = false;
   /** Seconds until the late one of the pair arrives. */
   private straggler: number | null = null;
   /** The master has seen the boss use one of his lessons. */
@@ -65,6 +67,10 @@ export class Encounter {
     this.mentorAt = { ...points.mentor };
     combat.events.on("parry", ({ enemy }) => {
       if (enemy === this.mentorFoe) npc.echo();
+    });
+    // Silence begins with the blow and not a tick later: whatever burned to strike it is no longer his to discuss.
+    combat.events.on("enemyHit", ({ enemy, killed }) => {
+      if (killed && enemy === this.boss) npc.hushed = combat.enemies.every((e) => !e.alive);
     });
     combat.events.on("frayed", ({ on }) => on && npc.bark("frayed"));
     npc.events.on("line", () => (this.sinceLine = 0));
@@ -138,8 +144,14 @@ export class Encounter {
           // Recognised, or emptied, in the meantime? Those words are worth more than any about the dead.
           const reunion = (this.npc.state.known || this.npc.state.hollow) && this.sinceLine < HEARD + 1;
           if ((this.eulogy = Math.max(this.eulogy - dt, reunion ? dt : 0)) > 0) break;
-          this.npc.breakSilence();
+          this.owed = this.npc.breakSilence();
           this.npc.setStage("aftermath");
+        }
+        // Not in the middle of a duel, and not after a talk, when the story is about to close.
+        if (this.owed && (this.npc.inConversation || this.npc.state.engaged)) this.owed = false;
+        else if (this.owed && this.sinceLine > HEARD + 1) {
+          this.owed = false;
+          this.npc.bark("bossDown");
         }
         // A Stranger who is still deciding holds the story open, and so does an enemy who still stands.
         if (this.npc.state.turning !== null || (this.npc.state.allegiance === "Hostile" && !this.npc.state.defeated)) this.rest = 0;
@@ -188,6 +200,7 @@ export class Encounter {
   reset(deal = 0): void {
     this.deal = deal;
     this.eulogy = 0;
+    this.owed = false;
     this.sinceLine = 99;
     this.straggler = null;
     this.lessonLost = false;
