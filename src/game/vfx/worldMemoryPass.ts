@@ -30,10 +30,35 @@ void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
 
 const brightFragment = /* glsl */ `
 uniform sampler2D tSource;
-uniform int uMode;  // 0 blur, 1 shrink, 2 shrink and keep only what glows
+uniform int uMode;  // 0 blur, 1 shrink, 2 shrink and keep only what glows, 3 smooth the finished picture
 uniform vec2 uStep;
 varying vec2 vUv;
+// The outlines are drawn from a depth buffer without samples, so they come out as stairs. Blend along
+// the edge where the contrast is high (after FXAA 3 console); washes and paper grain stay untouched.
+vec3 smoothed() {
+  const vec3 L = vec3(0.299, 0.587, 0.114);
+  vec3 here = texture2D(tSource, vUv).rgb;
+  float c = dot(here, L);
+  float nw = dot(texture2D(tSource, vUv + vec2(-1.0, 1.0) * uStep).rgb, L);
+  float ne = dot(texture2D(tSource, vUv + vec2(1.0, 1.0) * uStep).rgb, L);
+  float sw = dot(texture2D(tSource, vUv + vec2(-1.0, -1.0) * uStep).rgb, L);
+  float se = dot(texture2D(tSource, vUv + vec2(1.0, -1.0) * uStep).rgb, L);
+  float lo = min(c, min(min(nw, ne), min(sw, se)));
+  float hi = max(c, max(max(nw, ne), max(sw, se)));
+  if (hi - lo < max(0.06, hi * 0.12)) return here;
+  vec2 dir = vec2((sw + se) - (nw + ne), (nw + sw) - (ne + se));
+  dir /= min(abs(dir.x), abs(dir.y)) + max((nw + ne + sw + se) * 0.03125, 0.0078);
+  dir = clamp(dir, -8.0, 8.0) * uStep;
+  vec3 near = 0.5 * (texture2D(tSource, vUv - dir / 6.0).rgb + texture2D(tSource, vUv + dir / 6.0).rgb);
+  vec3 wide = 0.5 * near + 0.25 * (texture2D(tSource, vUv - dir * 0.5).rgb + texture2D(tSource, vUv + dir * 0.5).rgb);
+  float w = dot(wide, L);
+  return w < lo || w > hi ? near : wide;
+}
 void main() {
+  if (uMode == 3) {
+    gl_FragColor = vec4(smoothed(), 1.0);
+    return;
+  }
   vec3 sum = vec3(0.0);
   if (uMode > 0) {
     for (int x = 0; x < 2; x++) for (int y = 0; y < 2; y++)
@@ -170,6 +195,8 @@ export class WorldMemoryPass {
   private readonly source: WebGLRenderTarget;
   private readonly glow: [WebGLRenderTarget, WebGLRenderTarget];
   private readonly wide: [WebGLRenderTarget, WebGLRenderTarget];
+  /** The graded picture, before its edges are smoothed on the way to the screen. */
+  private readonly graded: WebGLRenderTarget;
   private readonly blur: ShaderMaterial;
   private readonly composite: ShaderMaterial;
 
@@ -191,6 +218,7 @@ export class WorldMemoryPass {
     this.source = target(true);
     this.glow = [target(false), target(false)];
     this.wide = [target(false), target(false)];
+    this.graded = registry.track(new WebGLRenderTarget(1, 1, { minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false }));
 
     const triangle = registry.track(new BufferGeometry());
     triangle.setAttribute("position", new Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
@@ -263,6 +291,7 @@ export class WorldMemoryPass {
     const w = Math.max(1, Math.floor(width * pixelRatio));
     const h = Math.max(1, Math.floor(height * pixelRatio));
     this.source.setSize(w, h);
+    this.graded.setSize(w, h);
     for (const rt of this.glow) rt.setSize(Math.ceil(w / 4), Math.ceil(h / 4));
     for (const rt of this.wide) rt.setSize(Math.ceil(w / 12), Math.ceil(h / 12));
     (this.composite.uniforms.uTexel!.value as Vector2).set(1 / w, 1 / h);
@@ -295,7 +324,18 @@ export class WorldMemoryPass {
     this.blurInto(renderer, this.source.texture, this.source, this.glow);
     this.blurInto(renderer, this.glow[0].texture, this.glow[0], this.wide);
     this.mesh.material = this.composite;
-    renderer.setRenderTarget(null);
+    renderer.setRenderTarget(this.graded);
+    renderer.render(this.scenePlane, this.camera);
+    this.draw(renderer, this.graded.texture, 3, 1 / this.graded.width, 1 / this.graded.height, null);
+  }
+
+  private draw(renderer: WebGLRenderer, source: Texture, mode: number, x: number, y: number, to: WebGLRenderTarget | null): void {
+    const { tSource, uMode, uStep } = this.blur.uniforms;
+    this.mesh.material = this.blur;
+    tSource!.value = source;
+    uMode!.value = mode;
+    (uStep!.value as Vector2).set(x, y);
+    renderer.setRenderTarget(to);
     renderer.render(this.scenePlane, this.camera);
   }
 
@@ -305,18 +345,8 @@ export class WorldMemoryPass {
     size: WebGLRenderTarget,
     [a, b]: [WebGLRenderTarget, WebGLRenderTarget],
   ): void {
-    const { tSource, uMode, uStep } = this.blur.uniforms;
-    const step = uStep!.value as Vector2;
-    this.mesh.material = this.blur;
-    const draw = (source: Texture, mode: number, x: number, y: number, to: WebGLRenderTarget) => {
-      tSource!.value = source;
-      uMode!.value = mode;
-      step.set(x, y);
-      renderer.setRenderTarget(to);
-      renderer.render(this.scenePlane, this.camera);
-    };
-    draw(from, size === this.source ? 2 : 1, 2 / size.width, 2 / size.height, a);
-    draw(a.texture, 0, 1 / a.width, 0, b);
-    draw(b.texture, 0, 0, 1 / a.height, a);
+    this.draw(renderer, from, size === this.source ? 2 : 1, 2 / size.width, 2 / size.height, a);
+    this.draw(renderer, a.texture, 0, 1 / a.width, 0, b);
+    this.draw(renderer, b.texture, 0, 0, 1 / a.height, a);
   }
 }

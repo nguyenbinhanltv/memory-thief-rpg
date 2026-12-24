@@ -31,6 +31,8 @@ export const TONES = {
   spirit: { color: "#a9a2ff", edge: "#f0ecff" },
   lamp: { color: "#ffb45e", edge: "#fff1c9" },
   ink: { color: "#1d2126", edge: "#c4452f" },
+  /** A stroke of the ronin's that the boss has had in his mouth. */
+  eaten: { color: "#dfe6fa", edge: "#8a74ff" },
 } as const;
 
 export type Tone = keyof typeof TONES;
@@ -401,6 +403,7 @@ export class Vfx {
     uniforms.uProgress.value = 0;
     uniforms.uFill.value = 0;
     uniforms.uDry.value = 0;
+    uniforms.uBite.value = tone === "eaten" ? 1 : 0;
     uniforms.uSeed.value = this.next() * 60;
     uniforms.uOpacity.value = opacity;
     uniforms.uColor.value.set(TONES[tone].color).multiplyScalar(0.82);

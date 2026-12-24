@@ -60,6 +60,7 @@ uniform vec2 uAspect;
 uniform vec3 uColor;
 uniform vec3 uEdge;
 uniform sampler2D uMap;
+uniform float uBite;      // 0 or 1: the boss has had this stroke in his mouth
 uniform vec3 uSeeA;       // shared: the ronin's chest
 varying vec2 vUv;
 varying vec3 vWorld;
@@ -101,6 +102,25 @@ void main() {
   }
   rim = laid * smoothstep(0.20, 0.0, density - need) * body;
   rim = max(rim, smoothstep(0.84, 0.955, vUv.y) * laid * (1.0 - eat)) * (1.0 - uDry);
+  if (uBite > 0.0) {
+    // Chewed: big bites out of the outer edge, a few small holes inside. They go on opening while it hangs there.
+    vec2 q = vec2(vUv.x * 13.0, vUv.y * 3.0);
+    float gap = 1.0;
+    for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+      vec2 cell = floor(q) + vec2(i, j);
+      float h = ink_hash(cell + uSeed);
+      vec2 mouth = cell + 0.2 + 0.6 * vec2(h, ink_hash(cell + uSeed + 4.7));
+      float k = ink_hash(cell + uSeed + 8.1);
+      float size = mix(mix(-0.25, 0.20, k), mix(0.15, 0.80, k), smoothstep(1.3, 2.7, mouth.y)) * (0.75 + 0.6 * p);
+      gap = min(gap, length(q - mouth) - size);
+    }
+    // Tooth marks
+    gap += (ink_noise(q * 9.0 + uSeed) - 0.5) * 0.07;
+    float left = smoothstep(0.0, 0.035, gap);
+    body *= left;
+    rim = max(rim * left, laid * (1.0 - eat) * left * smoothstep(0.15, 0.02, gap) * step(0.02, body));
+    body = max(body, rim * 0.9);
+  }
 #elif KIND == 1
   // Ground shock ring.
   float radius = 0.96 * (1.0 - pow(1.0 - p, 3.0));
@@ -250,6 +270,7 @@ export type ErosionMaterial = ShaderMaterial & {
     uFill: { value: number };
     uArc: { value: number };
     uDry: { value: number };
+    uBite: { value: number };
     uAspect: { value: Vector2 };
     uColor: { value: Color };
     uEdge: { value: Color };
@@ -271,6 +292,7 @@ export function createErosionMaterial(kind: ErosionKind, options: ErosionOptions
       uFill: { value: 0 },
       uArc: { value: Math.PI },
       uDry: { value: 0 },
+      uBite: { value: 0 },
       uAspect: { value: options.aspect ?? new Vector2(1, 1) },
       uColor: { value: options.color ?? new Color("#dfe8f2") },
       uEdge: { value: options.edge ?? new Color("#ffb45e") },
