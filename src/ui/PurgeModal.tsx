@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Game } from "../game/Game";
+import type { MemoryState } from "../game/engine/MemoryEngine";
 import type { UiState } from "../game/UiBridge";
 import { DECAY_LABEL, DOMAIN_LABEL } from "../game/types";
 import { AnchorIcon, Cracks, Glyph } from "./Glyph";
@@ -7,11 +8,12 @@ import { AnchorIcon, Cracks, Glyph } from "./Glyph";
 interface PurgeProps {
   game: Game;
   purge: NonNullable<UiState["purge"]>;
-  purges: number;
+  memory: MemoryState;
+  swallowed: readonly string[];
 }
 
 /** The game over that is not one: choose what to forget. The simulation is stopped behind it. */
-export function PurgeModal({ game, purge, purges }: PurgeProps) {
+export function PurgeModal({ game, purge, memory, swallowed }: PurgeProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [chosen, setChosen] = useState(() => purge.options.find((o) => !o.card.pinned)!.card.id);
   // The dialog opens in the middle of a fight: a mashed click must not choose for the player.
@@ -52,14 +54,38 @@ export function PurgeModal({ game, purge, purges }: PurgeProps) {
         <header>
           <h1 id="purge-title">Đốt một ký ức để sống</h1>
           <p>
-            Ngươi gục trước {purge.cause}. {purges > 0 ? `Đã đốt ${purges} lần.` : "Đây là lần đầu."}
+            Ngươi gục trước {purge.cause}. {memory.purges > 0 ? `Đã đốt ${memory.purges} lần.` : "Đây là lần đầu."}
           </p>
         </header>
 
         <fieldset>
           <legend>Chọn ký ức</legend>
-          {purge.options.map(({ card }) => (
-            <label key={card.id} className="card" data-domain={card.domain} data-decay={card.decay} data-pinned={card.pinned || undefined}>
+          {purge.options.map(({ card }) => {
+            const slot = memory.active.findIndex((c) => c?.id === card.id);
+            const held = swallowed.includes(card.id);
+            const fades = preview.weakened.find((w) => w.id === card.id);
+            const status = card.pinned
+              ? "Đang neo"
+              : held
+                ? "Bị nuốt"
+                : fades
+                  ? `→ ${DECAY_LABEL[fades.to]}`
+                  : card.decay !== "Intact"
+                    ? DECAY_LABEL[card.decay]
+                    : card.origin === "stolen"
+                      ? "Đoạt được"
+                      : "";
+            return (
+            <label
+              key={card.id}
+              className="card"
+              data-domain={card.domain}
+              data-decay={card.decay}
+              data-pinned={card.pinned || undefined}
+              data-held={held || undefined}
+              data-stolen={card.origin === "stolen" || undefined}
+              data-fading={fades !== undefined || undefined}
+            >
               <input
                 type="radio"
                 name="memory"
@@ -69,10 +95,11 @@ export function PurgeModal({ game, purge, purges }: PurgeProps) {
                 autoFocus={chosen === card.id}
                 onChange={() => setChosen(card.id)}
               />
+              {slot >= 0 && <kbd>{slot + 1}</kbd>}
               <span className="domain">{DOMAIN_LABEL[card.domain]}</span>
               <Glyph id={card.id} />
               <span className="card-name">{card.name}</span>
-              <span className="decay">{card.pinned ? "Đang neo" : card.decay !== "Intact" ? DECAY_LABEL[card.decay] : ""}</span>
+              <span className="decay">{status}</span>
               {card.decay === "Fractured" && <Cracks />}
               {card.pinned && (
                 <span className="pin" aria-hidden="true">
@@ -80,7 +107,8 @@ export function PurgeModal({ game, purge, purges }: PurgeProps) {
                 </span>
               )}
             </label>
-          ))}
+            );
+          })}
         </fieldset>
 
         <section className="price" aria-live="polite">
@@ -99,13 +127,16 @@ export function PurgeModal({ game, purge, purges }: PurgeProps) {
               ))}
             </div>
             <div>
-              <dt>Phai theo</dt>
-              <dd>{preview.weakened.length ? preview.weakened.join(", ") : "Không ký ức nào khác."}</dd>
+              <dt>Phai theo, vì cùng là ký ức {DOMAIN_LABEL[preview.card.domain]}</dt>
+              <dd>{preview.weakened.length ? preview.weakened.map((w) => w.name).join(", ") : "Không ký ức nào khác."}</dd>
             </div>
           </dl>
           <button type="submit" className="primary" disabled={!armed}>
             Đốt “{preview.card.name}”
           </button>
+          {memory.anchors > 0 && (
+            <p className="tip">Ngươi còn Neo Thế Giới. Đặt nó trong màn tạm dừng (Esc) để giữ một ký ức qua lần đốt sau.</p>
+          )}
         </section>
       </form>
     </dialog>

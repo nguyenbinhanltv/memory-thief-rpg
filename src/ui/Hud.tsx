@@ -22,6 +22,14 @@ export function StatusPanel({ state }: { state: UiState }) {
               ? "Không còn trợ lực. Người ấy đang nhìn thanh kiếm của ngươi."
               : "Không còn trợ lực"}
       </p>
+      {state.frayed && (
+        <p className="frayed">
+          Mực đang khép lại.{" "}
+          {state.memory.passive.some((card) => card?.layer === "reflection" && card.decay !== "Voided")
+            ? "Tránh đòn 6 giây để vết thương tự lành."
+            : "Không còn hồ để tự lành."}
+        </p>
+      )}
     </div>
   );
 }
@@ -73,10 +81,11 @@ export function TopBar({ game }: { game: Game }) {
   );
 }
 
-export function ParryCue() {
+export function ParryCue({ lesson }: { lesson: boolean }) {
   return (
     <p className="cue parry-cue" role="status">
       <kbd>K</kbd> Đỡ!
+      {lesson && <small>Bấm khi lưỡi đao vừa lóe</small>}
     </p>
   );
 }

@@ -53,7 +53,7 @@ function Overlay({ game }: { game: Game }) {
       {state.phase === "title" && <TitleScreen game={game} />}
       {(playing || state.phase === "purge") && <PlayHud game={game} state={state} hidden={state.phase === "purge" || (state.phase === "paused" && !state.logOpen)} covered={state.phase === "paused"} />}
       {state.phase === "paused" && !state.logOpen && <PauseMenu game={game} state={state} />}
-      {state.phase === "purge" && state.purge && <PurgeModal game={game} purge={state.purge} purges={state.memory.purges} />}
+      {state.phase === "purge" && state.purge && <PurgeModal game={game} purge={state.purge} memory={state.memory} swallowed={state.swallowed} />}
       {state.phase === "ended" && state.summary && <EndingScreen game={game} state={state} summary={state.summary} />}
       {state.logOpen && <MemoryLog game={game} memory={state.memory} />}
       {state.perfOpen && <PerfOverlay game={game} />}
@@ -76,7 +76,7 @@ function PlayHud({ game, state, hidden, covered }: PlayHudProps) {
       <StatusPanel state={state} />
       <FoeName foe={state.foe} />
       <TopBar game={game} />
-      {state.parryCue !== null && !state.extract && <ParryCue key={state.parryCue} />}
+      {state.parryCue !== null && !state.extract && <ParryCue key={state.parryCue.key} lesson={state.parryCue.lesson} />}
       {state.extract && <ExtractPrompt key={state.extract.key} game={game} extract={state.extract} />}
       {state.toast && <Toast key={state.toast.key} text={state.toast.text} />}
       <div className="lower">

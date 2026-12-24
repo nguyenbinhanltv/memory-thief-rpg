@@ -19,13 +19,15 @@ export function MemoryDeck({ game, memory, blade, swallowed }: DeckProps) {
   // Cooldowns are continuous: write them straight to the DOM.
   useEffect(
     () =>
-      game.ui.onHud(({ cooldowns }) => {
+      game.ui.onHud(({ cooldowns, seconds, denied }) => {
         const slots = active.current?.children;
         if (!slots) return;
         cooldowns.forEach((left, i) => {
           const slot = slots[i] as HTMLElement | undefined;
           slot?.style.setProperty("--cool", left.toFixed(3));
-          slot?.toggleAttribute("data-cooling", left > 0);
+          slot?.toggleAttribute("data-denied", denied === i);
+          if (left > 0) slot?.setAttribute("data-cooling", String(seconds[i]));
+          else slot?.removeAttribute("data-cooling");
         });
       }),
     [game],
