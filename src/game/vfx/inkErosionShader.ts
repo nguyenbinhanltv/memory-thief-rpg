@@ -111,12 +111,22 @@ void main() {
   // Memory card: burns from the lower corner, ember line first, then nothing.
   vec4 face = texture2D(uMap, vUv);
   vec2 q = vUv * uAspect;
-  float front = ink_fbm(q * 4.0 + uSeed) * 0.75 + (vUv.y * 0.75 + vUv.x * 0.25) * 0.72;
+  float fray = (ink_noise(q * vec2(52.0, 38.0) + uSeed) - 0.5) * 0.045;
+  float front = ink_fbm(q * 4.0 + uSeed) * 0.75 + (vUv.y * 0.75 + vUv.x * 0.25) * 0.72 + fray;
   float need = p * 1.5 - 0.06;
   body = face.a * smoothstep(need, need + 0.015, front);
   float near = front - need;
-  rim = body * smoothstep(0.085, 0.0, near) * step(0.001, p);
-  paint = mix(face.rgb, INK, smoothstep(0.24, 0.05, near) * 0.85 * step(0.001, p));
+  // Four bands from paper to hole: brown scorch, black char, one thin live ember, nothing.
+  float burning = step(0.001, p);
+  float scorch = smoothstep(0.24, 0.08, near) * burning;
+  float charr = smoothstep(0.095, 0.040, near) * burning;
+  float ember = smoothstep(0.030, 0.008, near) * burning;
+  float flick = 0.65 + 0.7 * ink_noise(q * 34.0 + vec2(p * 46.0, -p * 31.0));
+  paint = face.rgb * mix(vec3(1.0), vec3(0.42, 0.24, 0.13), scorch * 0.85);
+  paint = mix(paint, INK * 0.5, charr);
+  // A few sparks still alive inside the char
+  float spark = step(0.93, ink_noise(q * 60.0 + floor(p * 40.0)));
+  rim = body * (ember * flick + charr * (1.0 - ember) * spark * 0.6);
 #elif KIND == 4 || KIND == 5
   // Telegraphs: a thin outline that fills with ink until the strike lands.
   float inside, along, edge;
@@ -151,7 +161,7 @@ void main() {
   body *= uOpacity;
   if (body < 0.004) discard;
 #if KIND == 3
-  vec3 color = paint + uEdge * rim * 1.5;
+  vec3 color = paint + uEdge * rim * 2.2;
 #else
   #if KIND == 4 || KIND == 5
     // Danger is the one thing that is never allowed to turn to ink: a seal stamped on the page.
