@@ -15,9 +15,35 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] Do not answer (Đừng thưa) (feature, medium)
+- [ ] Hold it up before you burn it (Cầm lên rồi hãy đốt) (graphics, small)
+- [ ] Where he stands, the stone forgets its colour (Chỗ nó đứng, đá mất màu) (glsl, small)
+- [ ] Three taps of the staff: the guard he taught you (Ba cái gõ) (feature, medium)
+- [ ] The soldier who found what you burned (Kẻ nhặt được) (feature, medium)
+- [ ] One story for every time you come back (Kể con nghe một chuyện) (dialogue, small)
 
 ## Rounds
+
+### 24 (2026-12-25): do not answer
+
+The last round of the loop. The user stopped it here.
+
+- **Feature.** "Something under the gate is reading your name. Do not answer", said the master, and then nothing happened
+  for five seconds. Now it calls three times into that silence, a mouth and a few embers over the water, a step nearer
+  every time, and `E` answers. Whoever says nothing is not found at once: it stands open for a moment, looking round.
+  Whoever says yes is eaten from the first hit and not only below half, but it says the name before every blow, so
+  each can be heard coming. And when it falls it gives the name back: Vãn Quy, Latehome. The screen never shows it
+  before. Walking on towards the gate ends the wait.
+- **GLSL.** Somebody is sitting on the moon. It was a white hole in the sky. Now there is a banyan on it and the man from
+  the old tale under it, for as long as the pond that mirrors him is remembered. Then only the tree is left.
+- **Dialogue.** Two words about the answer, two about the name, a name for whoever asks for his own, and one about the man on
+  the moon.
+- **Review of round 23.** Two readers, two sceptics, 14 findings, 13 different ones. The worst: the soldier on his way home
+  walked through the ronin, the master and the boss, and nobody could hear the other half of his sentence because the
+  master talked over it. His cleaver stood in the stone, and he could hide the ronin from the lens.
+- **Checks.** 251 unit tests, 193 WebGL checks, 45 on a touch screen. Nine things broken on purpose in a copy: eight were
+  noticed. Not proven: that the sound really waits for the soldier on his way home (only the rule for it is tested), and
+  the petals and far joints of round 23. Of the reference states only intact changed, by its moon. This round has not
+  had the review by two readers that every round before it had.
 
 ### 23 (2026-12-25): whoever is robbed puts the sword down
 

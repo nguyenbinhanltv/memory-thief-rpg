@@ -19,6 +19,8 @@ a blade, the colour of the sky, the reflection on the pond) and changes how your
 | ![Way down](docs/screenshots/way-down.jpg) | ![Water](docs/screenshots/water-pools.jpg) |
 | **A robbed soldier. What was his can be given back** | **Everything burned: near is wet, far is water** |
 | ![Soldier](docs/screenshots/soldier-empty.jpg) | ![Ink depth](docs/screenshots/ink-depth.jpg) |
+| **Something under the gate says your name** | |
+| ![Voice](docs/screenshots/gate-voice.jpg) | |
 
 ## Run it
 
@@ -124,6 +126,10 @@ boss holds a memory of yours.
 | Combat | The skill, its strokes and any stolen blade disappear; basic cuts get thinner. A stolen move goes back to its living owner, unless you burned it by choice | Disappointed, stops calling out parries, unless the move was stolen |
 | World | The sky's colour, the lanterns or the pond's reflection goes; ink on parchment spreads from where you burned the first of them. Without the pond wounds stop closing; without the lanterns the mark of a blow shows late | Speaks less, and darker |
 | Bond | His name leaves the dialogue box, or the sect cloak burns | Ally → Stranger at once, Hostile 9 s later or on the second Bond; joins the boss fight, or waits until it is over |
+
+**Do not answer.** Between the last soldier and the boss something under the gate calls you by your name. Say nothing and it
+has to look for you. Answer, and it eats a memory with every hit, but you hear each of them coming, and the name is
+yours again when it falls.
 
 **Whoever is robbed.** A soldier without his move has nothing left to fight for. He puts the blade down and goes to stand
 at a stone lantern. When the fight is over, `E` beside him gives it back. There is one card for all of them: a second
