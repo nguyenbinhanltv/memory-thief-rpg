@@ -1,3 +1,4 @@
+import { Vector3 } from "three";
 import { describe, expect, it } from "vitest";
 import { CameraRig } from "../src/game/engine/CameraRig";
 import type { CameraMode, CameraSubject } from "../src/game/engine/CameraRig";
@@ -64,5 +65,36 @@ describe("One enemy", () => {
       return rig.camera.position.clone();
     };
     expect(run(true).distanceTo(run(false))).toBeLessThan(0.05);
+  });
+});
+
+describe("Cuts", () => {
+  const heading = (rig: CameraRig) => rig.camera.getWorldDirection(new Vector3());
+
+  it("never turns the picture over on the way to a staged view", () => {
+    for (let i = 0; i < 24; i++) {
+      const angle = (i / 24) * Math.PI * 2;
+      const rig = new CameraRig();
+      rig.resize(16 / 9);
+      const player = { x: Math.sin(i) * 4, z: Math.cos(i * 2) * 4 };
+      const near = { x: player.x + Math.sin(angle) * 3, z: player.z + Math.cos(angle) * 3 };
+      for (let t = 0; t < 240; t++) rig.update(1 / 60, 1 / 60, subject({ player, focus: near, focusHeight: 1.9 }));
+      const boss = { x: 0, z: -6.2 };
+      const last = heading(rig);
+      const now = new Vector3();
+      let whip = 0;
+      for (let t = 0; t < 150; t++) {
+        const time = t / 60;
+        const reveal = time < 1.4 ? Math.min(1, time / 0.3, (1.4 - time) / 0.45) : 0;
+        rig.update(1 / 60, 1 / 60, subject({ player, focus: boss, focusHeight: 3.1, reveal }));
+        now.copy(heading(rig));
+        const turned = now.angleTo(last);
+        // One clean cut is fine. Several fast frames in a row are a whip pan.
+        whip = turned > 0.21 ? whip + 1 : 0;
+        expect(whip, `start ${i}, frame ${t}`).toBeLessThan(3);
+        expect(now.y, `start ${i}, frame ${t}`).toBeGreaterThan(-0.75);
+        last.copy(now);
+      }
+    }
   });
 });

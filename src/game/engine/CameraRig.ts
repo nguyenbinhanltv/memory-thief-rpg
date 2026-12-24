@@ -94,14 +94,22 @@ export class CameraRig {
     return new Vector3(x, y, z).project(this.camera);
   }
 
+  /** Heading of the view the rig is on its way to. */
+  private get wanted(): number {
+    return Math.atan2(this.wantLook.x - this.wantAt.x, this.wantLook.z - this.wantAt.z);
+  }
+
   /** `realDt` drives shake, so hits still rattle the frame during hit-stop. */
   update(simDt: number, realDt: number, subject: CameraSubject, cut = false): void {
     this.clock += realDt;
     if (subject.threat) Object.assign(this.second, subject.threat);
     const crowded = subject.threat && subject.focus ? 1 : 0;
     this.crowd = cut ? crowded : this.crowd + (crowded - this.crowd) * (1 - Math.exp(-simDt * 6));
+    const before = this.wanted;
     this.frame(simDt, subject, cut);
-    const k = cut ? 1 : 1 - Math.exp(-realDt * (this.mode === "follow" ? 6.5 : 4));
+    // Halfway between two opposite views lies only ground or sky. When the wanted view turns round in one step, cut.
+    const flip = Math.abs(angleDelta(before, this.wanted)) > 1.2;
+    const k = cut || flip ? 1 : 1 - Math.exp(-realDt * (this.mode === "follow" ? 6.5 : 4));
     this.at.lerp(this.wantAt, k);
     this.look.lerp(this.wantLook, k);
 
@@ -258,11 +266,13 @@ export class CameraRig {
       height * (0.6 + 0.4 * this.zoom),
       player.z - fz * distance - fx * shift,
     );
-    if (focus && s.reveal > 0) {
+    if (focus && s.reveal > 0 && !this.calm) {
       // A staged shot from the ground. He cannot be fought yet, so the ronin may leave the frame.
       const side = player.x >= focus.x ? -1.8 : 1.8;
-      this.wantAt.lerp(stageAt.set(focus.x + side, 0.6, focus.z + 5.4), s.reveal);
-      this.wantLook.lerp(stageLook.set(focus.x, 2, focus.z), s.reveal);
+      // The stage looks north. A view that looks south cannot be blended into it, only cut.
+      const stage = Math.cos(a) < 0 ? s.reveal : Math.round(s.reveal);
+      this.wantAt.lerp(stageAt.set(focus.x + side, 0.6, focus.z + 5.4), stage);
+      this.wantLook.lerp(stageLook.set(focus.x, 2, focus.z), stage);
     }
   }
 }
