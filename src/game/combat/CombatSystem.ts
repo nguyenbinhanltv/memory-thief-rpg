@@ -300,12 +300,9 @@ export class CombatSystem {
     this.memory.purge(id, true);
   }
 
-  /**
-   * What was stolen and still glows is already spent: it turns to ash before the deck changes. His own
-   * memories keep their glow, so that whoever was called still has time to answer.
-   */
+  /** Whatever still glows is already spent: it turns to ash before the deck changes. Only a called name keeps its glow, so that he has time to answer. */
   private burnOut(): void {
-    for (const id of [...this.spent]) if (this.memory.find(id)?.origin === "stolen") this.consume(id);
+    for (const id of [...this.spent]) if (this.memory.find(id)?.skill !== "goi_ten") this.consume(id);
   }
 
   /** Use the memory in an active slot (0-4). */

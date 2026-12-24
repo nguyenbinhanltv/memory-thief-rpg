@@ -86,6 +86,9 @@ export class NPCSystem {
   private readonly said = new Set<string>();
   /** The ronin admitted that he did not remember, and was told. */
   told = false;
+  /** Somebody has just died with his name on his lips. What the master has to say about anything else can wait. */
+  hushed = false;
+  private held: Trigger | null = null;
   private talking: DialogueLine | null = null;
   private drawIn: number | null = null;
   private readonly unsubscribe: () => void;
@@ -136,8 +139,11 @@ export class NPCSystem {
 
   setStage(stage: Stage): void {
     this.stage = stage;
-    // If he turned a moment before the boss fell, let him finish the sentence.
-    if (!(stage === "aftermath" && this.drawIn !== null)) this.maybeEngage();
+    // His line over the dead gets its own beat, whatever he was about to do.
+    if (stage === "aftermath" && this.drawIn !== null) this.drawIn = TURN_BEAT;
+    else this.maybeEngage();
+    const { turning } = this.current;
+    if (stage === "aftermath" && turning !== null) this.current = { ...this.current, turning: Math.max(turning, TURN_BEAT) };
   }
 
   /** Simulation time only: a paused game never turns the Mentor. */
@@ -176,11 +182,23 @@ export class NPCSystem {
   /** Say the best matching line for a story beat, if there is one. */
   bark(trigger: Trigger): boolean {
     if (this.current.defeated && trigger !== "defeated") return false;
+    if (this.hushed) {
+      if (trigger === "purge" || trigger === "turnStranger" || trigger === "turnHostile") this.held = trigger;
+      return false;
+    }
     const line = this.pick(trigger);
     if (!line) return false;
     this.talking = null;
     this.speak(line, "bark");
     return true;
+  }
+
+  /** The silence is over. What happened in the meantime comes first, then a word for the dead. */
+  breakSilence(): void {
+    this.hushed = false;
+    const { held } = this;
+    this.held = null;
+    this.bark(held ?? "bossDown");
   }
 
   /** The ronin parried him with a guard he once taught. */
@@ -246,6 +264,8 @@ export class NPCSystem {
     this.noticed.clear();
     this.said.clear();
     this.told = false;
+    this.hushed = false;
+    this.held = null;
     this.drawIn = null;
     this.talking = null;
     this.events.emit("change", this.current);

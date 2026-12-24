@@ -600,6 +600,23 @@ describe("One memory pays once", () => {
     expect(memory.state.purges).toBe(1);
   });
 
+  it("costs one memory and not two when a theft follows in its glow", () => {
+    const { combat, enemy, memory } = duel("boss");
+    memory.steal(STOLEN_CARDS.thich_hon!);
+    combat.sacrifice(1);
+    wait(combat, 0.6);
+    expect(combat.burning).toBe(true);
+    enemy.force("b_slam");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    expect(combat.tryExtract()).toBe(true);
+    wait(combat, 1.2);
+    // The new move took the burned card's place, whole, and nobody else had to go.
+    expect(memory.find("nguyet-luan")).toBeNull();
+    expect(memory.find("manh-van-danh")?.decay).toBe("Intact");
+    expect(memory.find("manh-thich-hon")).not.toBeNull();
+  });
+
   it("does not offer the burning card again when the next blow is fatal", () => {
     const run = duel("grunt");
     const { combat, enemy, memory } = run;
@@ -1093,20 +1110,84 @@ describe("Story timing", () => {
     for (let seed = 1; seed <= 20; seed++) {
       const died: { kind: string; at: number }[] = [];
       const said: { id: string; at: number }[] = [];
+      const over: string[] = [];
       const run = play(seed, { parry: 0.6, extract: true }, 600, ({ combat, npc, encounter }) => {
         combat.events.on("enemyHit", ({ enemy, killed }) => killed && died.push({ kind: enemy.def.kind, at: encounter.time }));
-        npc.events.on("line", (line) => said.push({ id: line.id, at: encounter.time }));
+        npc.events.on("line", (line) => {
+          said.push({ id: line.id, at: encounter.time });
+          if (encounter.hushed) over.push(line.id);
+        });
+        // The natural finisher: the last blow is a memory in flames, and it turns to ash in the silence.
+        combat.events.on("enemyHit", ({ enemy }) => {
+          if (enemy.def.kind === "boss" && enemy.hp < 200 && seed % 2) combat.sacrifice(seed % 5);
+        });
       });
       expect(run.summary).not.toBeNull();
+      expect(over, `seed ${seed}`).toEqual([]);
       const boss = died.find((d) => d.kind === "boss")!;
       const lastSoldier = died.filter((d) => d.kind === "grunt").at(-1)!;
       const after = (t: number, within: number) => said.filter((line) => line.at >= t && line.at < t + within).map((line) => line.id);
       expect(after(boss.at, 3).filter((id) => /^(down|hollow-down|engage)/.test(id)), `seed ${seed}`).toEqual([]);
       expect(after(lastSoldier.at, 1.5).filter((id) => id.startsWith("wave")), `seed ${seed}`).toEqual([]);
-      spoken += said.filter((line) => line.id.startsWith("down")).length;
+      spoken += after(boss.at, 6).length > 0 ? 1 : 0;
     }
     // Nobody keeps silent for good, either.
-    expect(spoken).toBeGreaterThanOrEqual(18);
+    expect(spoken).toBeGreaterThanOrEqual(19);
+  });
+
+  it("lets every one of the master's lines be heard before the next", () => {
+    /** Everything he says from now on, with its time. */
+    const listen = ({ npc, encounter }: ReturnType<typeof createRun>) => {
+      const said: { id: string; at: number }[] = [];
+      npc.events.on("line", (line) => said.push({ id: line.id, at: encounter.time }));
+      return said;
+    };
+    const go = (run: ReturnType<typeof createRun>, seconds: number) => {
+      for (let t = 0; t < seconds; t += FIXED_STEP) {
+        run.combat.composure = 100;
+        run.encounter.update(FIXED_STEP);
+      }
+    };
+    const kill = (run: ReturnType<typeof createRun>) => run.combat.enemies.forEach((e) => e.alive && e.hit(1e6, 0, 0));
+
+    // A memory burned to win the wave: his answer comes 0.9 s after the last blow.
+    const wave = createRun();
+    wave.encounter.begin();
+    kill(wave);
+    go(wave, 2);
+    kill(wave);
+    const first = listen(wave);
+    go(wave, 0.9);
+    wave.memory.purge("nhat-thiem", true);
+    go(wave, 9);
+    expect(first.slice(0, 3).map((l) => l.id)).toEqual(["purge-willing", "wave-ally", "boss-ally"]);
+    expect(first[1]!.at - first[0]!.at).toBeGreaterThan(3);
+
+    // He knows him again while the boss is still falling: nothing talks over that.
+    const reunion = createRun();
+    reunion.memory.purge("ten-su-phu");
+    reunion.encounter.startBoss();
+    go(reunion, 14);
+    expect(reunion.encounter.mentorFoe?.alive).toBe(true);
+    reunion.encounter.boss!.hit(1e6, 0, 0);
+    go(reunion, 0.5);
+    const second = listen(reunion);
+    reunion.encounter.mentorFoe!.leave();
+    reunion.npc.recognise();
+    go(reunion, 9);
+    expect(second.map((l) => l.id).slice(0, 2)).toEqual(["known", "down-ally"]);
+    expect(second[1]!.at - second[0]!.at).toBeGreaterThan(4);
+
+    // About to turn when the boss dies: his words over the dead come first, and in full.
+    const turning = createRun();
+    turning.encounter.startBoss();
+    turning.memory.purge("ten-su-phu");
+    go(turning, 11);
+    turning.encounter.boss!.hit(1e6, 0, 0);
+    const third = listen(turning);
+    go(turning, 9);
+    expect(third.map((l) => l.id).slice(0, 2)).toEqual(["down-hostile", "engage-after"]);
+    expect(third[1]!.at - third[0]!.at).toBeGreaterThan(3);
   });
 
   it("does not send the next wave into a conversation", () => {

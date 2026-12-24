@@ -55,6 +55,15 @@ describe("Resolution", () => {
     expect(scales.at(-1)).toBeGreaterThan(0.8);
   });
 
+  it("finds its way back when a new run begins in the middle of a descent", () => {
+    for (const spans of [2, 6, 10, 14, 18, 19]) {
+      const resolution = new Resolution();
+      run(resolution, spans, () => 30);
+      resolution.reset();
+      expect(run(resolution, 80, () => 30).at(-1), `after ${spans}`).toBe(1);
+    }
+  });
+
   it("tries again in a new run", () => {
     const resolution = new Resolution();
     run(resolution, 60, () => 30);

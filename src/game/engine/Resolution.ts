@@ -78,7 +78,9 @@ export class Resolution {
   reset(): void {
     this.slow = this.smooth = this.least = 0;
     this.sinceUp = Infinity;
-    this.pointless = this.trial = this.before = 0;
+    this.pointless = this.trial = 0;
+    // In the middle of a descent the old frame rate is still the one to beat.
+    if (this.step === 0) this.before = 0;
     this.proven = false;
   }
 }
