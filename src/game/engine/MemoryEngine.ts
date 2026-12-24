@@ -28,6 +28,8 @@ export interface MemoryCard {
   readonly voice?: number;
   /** Handed over, not burned. */
   readonly given?: true;
+  /** And it was whole when he gave it. */
+  readonly whole?: boolean;
 }
 
 export type LogKind = "given" | "stolen" | "purged" | "decayed" | "anchored" | "released";
@@ -346,7 +348,7 @@ export class MemoryEngine {
     const card = this.find(id);
     if (!card || card.decay === "Voided") return null;
     const log = [...this.current.log];
-    this.map((c) => (c.id === id ? { ...c, decay: "Voided", pinned: false, given: true } : c));
+    this.map((c) => (c.id === id ? { ...c, decay: "Voided", pinned: false, given: true, whole: card.decay === "Intact" } : c));
     const gone = this.find(id)!;
     this.write(log, "given", gone, "Trao cho Tuyết Hành");
     this.set({ log, anchors: this.current.anchors + (card.pinned ? 1 : 0) });

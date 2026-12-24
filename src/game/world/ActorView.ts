@@ -5,7 +5,7 @@ import type { BaseId, Clip, Pose } from "../anim/clips";
 import { Cloth } from "../anim/Cloth";
 import { Puppet } from "../anim/Puppet";
 import type { EnemyAI } from "../combat/EnemyAI";
-import { angleDelta } from "../combat/moves";
+import { angleDelta, ASH } from "../combat/moves";
 import type { EnemyKind } from "../combat/moves";
 import type { Player } from "../combat/Player";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
@@ -18,6 +18,7 @@ import { WITNESS } from "../narrative/witness";
 import { Eyes } from "./Eyes";
 import type { EyeParts } from "./Eyes";
 import { holds } from "./LastPicture";
+import { NameRing } from "./NameRing";
 import { tr } from "../../i18n";
 
 const SPECIES: Record<EnemyKind | "ronin", { asset: AssetName; base: BaseId; glow: [string, number]; blade: BladeId | null }> = {
@@ -40,7 +41,8 @@ class Actor {
   private readonly chestY: number;
   /** Every surface the hole goes through. */
   protected readonly torn: InkMaterial[];
-  private readonly sleeves: InkMaterial[];
+  /** Surfaces of their own: they share what happens to all of him, and not what happens to one part. */
+  private readonly parts: InkMaterial[] = [];
   private tornNow = 0;
 
   constructor(kind: EnemyKind | "ronin", assets: Assets, materials: InkMaterials, registry: DisposalRegistry, phase = 0) {
@@ -53,18 +55,24 @@ class Actor {
     dress(this.root, this.dress);
     // The hole goes through the trunk only.
     const { ink, steel } = this.dress;
-    this.sleeves = [materials.surface("ink", ink.ink), materials.surface("steel", steel.ink)];
+    const sleeves = [this.part(materials, ink), this.part(materials, steel)] as const;
     for (const arm of ["arm_upper_L", "arm_upper_R"]) {
       this.root.getObjectByName(arm)?.traverse((node) => {
         const mesh = node as Mesh;
-        if (mesh.material === ink) mesh.material = this.sleeves[0]!;
-        else if (mesh.material === steel) mesh.material = this.sleeves[1]!;
+        if (mesh.material === ink) mesh.material = sleeves[0];
+        else if (mesh.material === steel) mesh.material = sleeves[1];
       });
     }
     this.puppet = new Puppet(this.root, base, phase);
     this.chest = this.socket("torso");
     this.chestY = kind === "boss" ? 0.52 : 0.27;
     this.torn = [this.dress.ink, this.dress.steel];
+  }
+
+  protected part(materials: InkMaterials, body: InkMaterial): InkMaterial {
+    const surface = materials.surface(body === this.dress.steel ? "steel" : "ink", body.ink);
+    this.parts.push(surface);
+    return surface;
   }
 
   socket(name: string): Object3D {
@@ -138,7 +146,7 @@ class Actor {
 
   dispose(): void {
     this.root.removeFromParent();
-    for (const m of [this.dress.ink, this.dress.steel, ...this.sleeves]) {
+    for (const m of [this.dress.ink, this.dress.steel, ...this.parts]) {
       if (m.shadow) this.registry.release(m.shadow);
       this.registry.release(m);
     }
@@ -272,7 +280,16 @@ export class RoninView extends Actor {
 
 export class EnemyView extends Actor {
   readonly enemy: EnemyAI;
-  private readonly halo: Object3D | undefined;
+  readonly ring: NameRing | null = null;
+  private readonly robe: InkMaterial | null = null;
+  private readonly scorched: InkMaterial | null = null;
+  /** He has been on his knees: he does not get up to die. */
+  private knelt = false;
+  private kneel = 0;
+  /** How many tablets the ronin's fires have taken. */
+  private burnt = 0;
+  /** Seconds since the ring let go of him. */
+  private fallen = 0;
   /** The light inside the boss before and after somebody gave him a name. */
   private readonly cold = new Color(SPECIES.boss.glow[0]).multiplyScalar(SPECIES.boss.glow[1]);
   private readonly warm = new Color("#ffb45e").multiplyScalar(2.6);
@@ -281,11 +298,30 @@ export class EnemyView extends Actor {
     super(enemy.def.kind, assets, materials, registry, phase);
     this.enemy = enemy;
     if (enemy.def.kind === "mentor") new Eyes(this.socket("head"), parts).set(1);
-    this.halo = this.root.getObjectByName("halo") ?? undefined;
+    const halo = this.root.getObjectByName("halo");
+    if (halo) {
+      const { ink } = this.dress;
+      this.ring = new NameRing(halo);
+      this.robe = this.part(materials, ink);
+      this.scorched = this.part(materials, ink);
+      this.torn.push(this.robe);
+      const give = (mesh: Mesh, surface: InkMaterial) => {
+        if (mesh.material !== ink) return;
+        mesh.material = surface;
+        mesh.customDepthMaterial = surface.shadow;
+      };
+      give(this.socket("hips") as Mesh, this.robe);
+      halo.traverse((node) => give(node as Mesh, this.scorched!));
+    }
     scene.add(this.root);
     this.setErode(1);
     this.place(enemy.pos, enemy.pos, enemy.yaw, enemy.yaw, 1);
     this.puppet.settle(this.pose());
+  }
+
+  /** How low he is, where the ring of names hangs or lies, and how many of them have burned. For checks. */
+  get names() {
+    return this.ring && this.robe && this.scorched ? { fold: this.robe.ink.uFold.value, ring: this.ring.height, burnt: this.scorched.ink.uBurnt.value } : null;
   }
 
   /** How bright the seams are, for checks. */
@@ -303,14 +339,34 @@ export class EnemyView extends Actor {
     this.puppet.update(simDt, this.pose());
     const robbed = enemy.stolen.size;
     this.tear(!robbed || enemy.state === "pupil" ? 0 : enemy.def.kind === "boss" ? 0.09 + 0.06 * robbed : 0.105, realDt);
-    if (this.halo) this.halo.rotation.z += simDt * (enemy.state === "spawn" || enemy.state === "fading" || enemy.state === "recite" ? 3.4 : enemy.attacking ? 1.5 : 0.35);
+    this.knelt ||= enemy.state === "begging";
+    const down = enemy.state === "begging" || (enemy.state === "pupil" && enemy.time < STANDS_UP) || (enemy.state === "dead" && this.knelt);
+    if (this.robe) {
+      this.kneel += ((down ? 1 : 0) - this.kneel) * (1 - Math.exp(-simDt * 5));
+      this.robe.ink.uFold.value = this.kneel < 0.001 ? 0 : this.kneel;
+    }
+    if (this.ring && this.knelt) {
+      this.fallen = enemy.state === "begging" ? enemy.time : this.fallen + simDt;
+      this.ring.fall(this.fallen, this.root);
+      this.ring.show(this.root.visible);
+    } else this.ring?.spin(simDt * (enemy.state === "spawn" || enemy.state === "fading" || enemy.state === "recite" ? 3.4 : enemy.attacking ? 1.5 : 0.35));
     // Written in on arrival, scarred at half, erased on death.
     const mend = mended(enemy);
     if (mend > 0) this.mend(mend, this.cold, this.warm);
     const gone = dissolve(enemy);
-    if (gone) this.setErode(gone.body, gone.glow);
+    // On his knees the fire is low, so that his face is the brightest thing about him. It comes back to finish.
+    const low = this.kneel * (1 - mend);
+    if (gone) this.setErode(gone.body * (1 - 0.55 * low * (1 - gone.body)), gone.glow * (1 - 0.65 * low));
     else this.setErode(0);
+    // Whoever has a name of his own needs none of theirs.
+    this.burnt = Math.min(ASH.letters * enemy.ash, this.burnt + (simDt * ASH.letters) / NAME_BURNS);
+    if (this.scorched) this.scorched.ink.uBurnt.value = Math.max(this.burnt, NAMES * mend);
     this.fade(realDt);
+  }
+
+  override dispose(): void {
+    this.ring?.dispose();
+    super.dispose();
   }
 
   private pose() {
@@ -321,7 +377,7 @@ export class EnemyView extends Actor {
     else if (enemy.state === "recite") held = HELD.read;
     else if (enemy.state === "begging") held = HELD.beg;
     else if (enemy.state === "pupil") held = enemy.time < STANDS_UP ? HELD.beg : HELD.pupil;
-    else if (enemy.state === "dead") held = enemy.def.kind === "boss" ? HELD.stagger : HELD.kneel;
+    else if (enemy.state === "dead") held = this.knelt ? HELD.bow : enemy.def.kind === "boss" ? HELD.stagger : HELD.kneel;
     // Circling enemies move sideways, closing ones forward.
     return {
       speed: enemy.speedNow,
@@ -335,7 +391,10 @@ export class EnemyView extends Actor {
 }
 
 /** Seconds until the one who was given a name gets up from his knees: the master has greeted him by then. */
-const STANDS_UP = 3.6;
+export const STANDS_UP = 3.6;
+/** Tablets in his ring, and the seconds two of them take to burn. */
+const NAMES = 11;
+const NAME_BURNS = 1.4;
 /** The hand that was held out comes down. */
 const FORGETS: Pose = { hips: [0, -8, 0], torso: [-2, -4, 0], head: [-3, 12, 5], arm_upper_L: [-2, 0, 4], arm_lower_L: [-8, 0, 0] };
 

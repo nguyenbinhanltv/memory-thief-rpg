@@ -190,8 +190,13 @@ export const SKILL_CLIPS: Record<SkillId, Clip> = {
 export const HELD = {
   /** The boss on his knees, both hands open. */
   beg: {
-    hips: [4, 0, 0], torso: [20, 0, 0], head: [-30, 0, 0], arm_upper_L: [-46, -14, 12], arm_lower_L: [-34, 0, 0], arm_upper_R: [-46, 14, -12], arm_lower_R: [-34, 0, 0],
-    weapon_grip: [96, 0, 0], leg_upper_L: [-62, 8, 6], leg_lower_L: [118, 0, 0], leg_upper_R: [8, -8, -6], leg_lower_R: [84, 0, 0], lift: -0.52,
+    hips: [0, 0, 0], torso: [12, 0, 0], head: [-34, 0, 0], arm_upper_L: [-34, -10, 10], arm_lower_L: [-58, 0, 0], arm_upper_R: [-34, 10, -10], arm_lower_R: [-58, 0, 0],
+    weapon_grip: [96, 0, 0], lift: -1.02,
+  },
+  /** Nobody gave him one. The hands are down, and he looks at the stone. */
+  bow: {
+    hips: [0, 0, 0], torso: [30, 0, 0], head: [28, 0, 0], arm_upper_L: [-26, -6, 8], arm_lower_L: [-14, 0, 0], arm_upper_R: [-26, 6, -8], arm_lower_R: [-14, 0, 0],
+    weapon_grip: [96, 0, 0], lift: -1.04,
   },
   /** Standing as pupils stand, sword down, head bowed. */
   pupil: {

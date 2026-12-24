@@ -75,6 +75,8 @@ interface Outcome {
   mentorDefeated: boolean;
   /** He recognised the ronin before he fell. */
   mentorKnew: boolean;
+  /** How many of his own memories he burned by hand to bring the boss down. */
+  fires?: number;
   /** The master told him again what he had burned. */
   told?: boolean;
 }
@@ -90,12 +92,18 @@ export function endingText(memory: MemoryEngine, outcome: Outcome): string {
 }
 
 /** Told about this run and not about runs like it. First match wins. */
-function ownWords(memory: MemoryEngine, { ending, survived, mentorDefeated, mentorKnew, told }: Outcome): string {
+function ownWords(memory: MemoryEngine, { ending, survived, mentorDefeated, mentorKnew, told, fires = 0 }: Outcome): string {
   const burned = memory.state.log.filter((entry) => entry.kind === "purged");
   const kept = memory.cards().find((card) => card.pinned);
   if (!survived && kept) return tr`Ngươi giữ “${kept.name}” đến cùng. Nó ở lại. Ngươi thì không.`;
   if (!survived && ending === "no-self") {
     return "Không còn gì để đốt. Sáng mai dưới cổng núi có thêm một Kẻ Vô Danh, tay cầm thanh kiếm không nhớ là của ai.";
+  }
+  if (fires >= 3 && survived && (ending === "fragment" || ending === "no-self")) {
+    return "Ngươi thắng nhanh lắm. Ngươi đứng giữa sân, cố nhớ mình đã thắng vì ai.";
+  }
+  if (ending === "given" && memory.cards().some((card) => card.given && !card.whole)) {
+    return "Tuyết Hành chỉ nhớ được nửa cái tên. Ngươi thì không nhớ gì. Ba người cùng xuống núi, và hai người cứ hỏi nhỏ nhau: nửa kia là gì?";
   }
   if (ending === "known" && memory.bondStrength("name") > 0) {
     return "Ngươi quên mình đã thề gì. Người thì nhớ, cả giọng run hôm ấy. Người bảo thế là đủ cho hai người.";
@@ -110,6 +118,9 @@ function ownWords(memory: MemoryEngine, { ending, survived, mentorDefeated, ment
       return "Ngươi vẫn nhớ tên người. Ngươi chỉ quên lời thề không được chém người. Trên sân còn một chiếc đèn, chưa tắt.";
     }
     return "Một ông lão nằm cạnh chiếc đèn. Ngươi khép mắt cho ông, rồi đứng mãi, không biết vì sao chưa đi.";
+  }
+  if (ending === "remembered" && fires >= 3 && survived) {
+    return "Ngươi thắng nhanh lắm. Người gọi, ngươi vẫn thưa. Nhưng người hỏi con đánh thế nào, và ngươi không kể lại được.";
   }
   if (ending === "remembered" && memory.allVoided("World")) {
     return "Trời trắng, nước trắng. Ngươi không còn biết đây là đâu. Nhưng có người nắm tay áo ngươi, và ngươi biết tên người ấy.";

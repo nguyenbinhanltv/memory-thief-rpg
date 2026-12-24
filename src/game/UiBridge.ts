@@ -34,7 +34,8 @@ export interface UiState {
   swallowed: readonly string[];
   canTalk: boolean;
   /** `reading`: he is reading the letters that are left, one after the other. */
-  foe: { name: string; erased: number; hint: string; reading?: boolean } | null;
+  /** `charred`: how many of the erased letters have burned, and will not be read back. */
+  foe: { name: string; erased: number; charred?: number; hint: string; reading?: boolean } | null;
   objective: string;
   blade: { id: BladeId; name: string; count: number };
   toast: { key: number; text: string } | null;

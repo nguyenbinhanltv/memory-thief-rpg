@@ -2,10 +2,13 @@ import { MathUtils, PerspectiveCamera, Vector3 } from "three";
 import type { Vec2 } from "../types";
 import { angleDelta } from "../combat/moves";
 
-export type CameraMode = "follow" | "mentor" | "overview" | "duel" | "pond" | "title" | "ending" | "witness";
+export type CameraMode = "follow" | "mentor" | "overview" | "duel" | "pond" | "title" | "ending" | "witness" | "plea";
 
-/** Modes offered in the debug panel. "title" and "ending" belong to their screens. */
-export const CAMERA_MODES: Exclude<CameraMode, "title" | "ending" | "witness">[] = ["follow", "duel", "mentor", "overview", "pond"];
+/** Modes that belong to a screen or to a scene. Nobody can choose them. */
+export type StagedCamera = "title" | "ending" | "witness" | "plea";
+
+/** Modes offered in the debug panel. */
+export const CAMERA_MODES: Exclude<CameraMode, StagedCamera>[] = ["follow", "duel", "mentor", "overview", "pond"];
 
 export interface CameraSubject {
   player: Vec2;
@@ -21,6 +24,9 @@ export interface CameraSubject {
   /** 0..1 while the boss is being written into the world: the camera goes low and looks up at it. */
   reveal: number;
 }
+
+/** How far round the lens goes to see both of them from the side. */
+const PLEA_SIDE = 1.35;
 
 const stageAt = new Vector3();
 const stageLook = new Vector3();
@@ -51,6 +57,10 @@ export class CameraRig {
   /** How much the second enemy counts, eased so that a death does not snap the view. */
   private crowd = 0;
   private readonly second = { x: 0, z: 0 };
+  /** Which side the lens has taken between the ronin and the one on his knees. It keeps it, whoever walks where. */
+  private beside = 0;
+  /** From the ronin to the one on his knees, as long as that picture lasts. */
+  private line = 0;
 
   /** 1 while a panel covers the lower part of the screen: the picture moves up to stay beside it. */
   lift = 0;
@@ -127,10 +137,17 @@ export class CameraRig {
     const crowded = subject.threat && subject.focus ? 1 : 0;
     this.crowd = cut ? crowded : this.crowd + (crowded - this.crowd) * (1 - Math.exp(-simDt * 6));
     const before = this.wanted;
+    // Between two pictures of a man on his knees there is nothing to see but the way there.
+    const staged = this.mode === "plea" && this.beside === 0;
+    if (this.mode !== "plea" && this.beside) {
+      // They may have passed each other. Come back behind the ronin, or the other one stands in front of the lens.
+      if (this.mode === "follow" && Math.abs(angleDelta(this.line, this.yaw)) > 1) this.yaw = this.line + 0.4 * this.beside;
+      this.beside = 0;
+    }
     this.frame(simDt, subject, cut);
     // Halfway between two opposite views lies only ground or sky. When the wanted view turns round in one step, cut.
     const flip = Math.abs(angleDelta(before, this.wanted)) > 1.2;
-    const k = cut || flip ? 1 : 1 - Math.exp(-realDt * (this.mode === "follow" ? 6.5 : 4));
+    const k = cut || flip || staged ? 1 : 1 - Math.exp(-realDt * (this.mode === "follow" ? 6.5 : 4));
     this.at.lerp(this.wantAt, k);
     this.look.lerp(this.wantLook, k);
 
@@ -211,6 +228,20 @@ export class CameraRig {
       // Narrow windows push him less to the side, or his lamp goes out where nobody can see it.
       const side = 0.31 * MathUtils.clamp(this.camera.aspect / (16 / 9), 0.65, 1) * d;
       this.wantLook.set(mentor.x + fz * side, 1.62 + 0.12 * k, mentor.z - fx * side);
+      return;
+    }
+    if (this.mode === "plea" && focus) {
+      // From the side, low, both faces in it. `yaw` stays as it was, and so does the meaning of the keys.
+      const line = Math.atan2(focus.x - player.x, focus.z - player.z);
+      const middle = { x: (focus.x + player.x) / 2, z: (focus.z + player.z) / 2 };
+      // The master, who sees it, belongs in the background.
+      const depth = (angle: number) => (mentor.x - middle.x) * Math.sin(angle) + (mentor.z - middle.z) * Math.cos(angle);
+      this.beside ||= depth(line + PLEA_SIDE) > depth(line - PLEA_SIDE) ? 1 : -1;
+      const a = line + PLEA_SIDE * this.beside;
+      this.line = line;
+      const d = Math.max(5.4, this.fit(middle, [player, focus], a).needed);
+      this.wantAt.set(middle.x - Math.sin(a) * d, 1.3, middle.z - Math.cos(a) * d);
+      this.wantLook.set(middle.x, 0.8, middle.z);
       return;
     }
     if (this.mode === "mentor") {

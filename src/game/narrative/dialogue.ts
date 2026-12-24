@@ -237,9 +237,9 @@ export const DIALOGUE: DialogueLine[] = [
     when: { bossDown: true, plea: "given" },
     priority: 14,
     text: "Nó nhớ ra ta rồi, còn con thì quên. Ta có hai đứa học trò, mà chưa lúc nào đủ cả hai.",
-    choices: [{ id: "who", label: "Con từng biết người à?", goto: "given-who" }, LEAVE],
+    choices: [{ id: "who", label: "Con từng biết người à?", goto: "given-who" }, SIGN, LEAVE],
   },
-  { id: "given-who", trigger: null, text: "Biết. Con gọi tên ta nghe hay lắm. Thôi, để nó gọi thay một lúc.", choices: [LEAVE] },
+  { id: "given-who", trigger: null, text: "Biết. Con gọi tên ta nghe hay lắm. Thôi, để nó gọi thay một lúc.", choices: [SIGN, LEAVE] },
   { id: "down-refused", trigger: "bossDown", when: { allegiance: "Ally", plea: "refused", worldLost: [0, 1] }, priority: 9, text: "Con giữ tên ta lại. Không sao. Ngày trước nó xin ở lại, ta cũng không cho." },
   { id: "down-waited", trigger: "bossDown", when: { allegiance: "Ally", plea: "waited", worldLost: [0, 1] }, priority: 9, text: "Con chỉ đứng đợi, và nó tự nhớ ra. Ta chưa từng nghĩ tới cách ấy." },
 
@@ -253,7 +253,7 @@ export const DIALOGUE: DialogueLine[] = [
     text: "Sáng đầu tiên ta dạy con Nhất Thiểm, trời thế nào, con nhớ không?",
     choices: [{ id: "wrong", label: "Nắng gắt", goto: "ask-wrong" }, { id: "right", label: "Tuyết rơi", goto: "ask-right" }, { id: "honest", label: "Con không nhớ", goto: "told-nhat-thiem" }, LEAVE],
   },
-  { id: "told-nhat-thiem", trigger: null, text: "Tuyết rơi. Con run cầm cập mà không chịu về. Ta kể lại rồi đấy, giữ lấy.", choices: [LEAVE] },
+  { id: "told-nhat-thiem", trigger: null, text: "Tuyết rơi. Con run cầm cập mà không chịu về. Ta kể lại rồi đấy, giữ lấy.", choices: [SIGN, LEAVE] },
   {
     id: "ask-nguyet-luan",
     trigger: "talk",
@@ -263,7 +263,7 @@ export const DIALOGUE: DialogueLine[] = [
     text: "Đêm chém được Nguyệt Luân, con kể với ta con thấy gì trên lưỡi kiếm?",
     choices: [{ id: "right", label: "Vầng trăng vỡ làm đôi", goto: "ask-right" }, { id: "wrong", label: "Mặt của chính con", goto: "ask-wrong" }, { id: "honest", label: "Con không nhớ", goto: "told-nguyet-luan" }, LEAVE],
   },
-  { id: "told-nguyet-luan", trigger: null, text: "Trăng vỡ làm đôi. Con cười suốt đêm, đòi ghép lại cho ta.", choices: [LEAVE] },
+  { id: "told-nguyet-luan", trigger: null, text: "Trăng vỡ làm đôi. Con cười suốt đêm, đòi ghép lại cho ta.", choices: [SIGN, LEAVE] },
   {
     id: "ask-hoang-hon",
     trigger: "talk",
@@ -273,7 +273,7 @@ export const DIALOGUE: DialogueLine[] = [
     text: "Màu trời con mang theo bấy lâu, là của ngày nào?",
     choices: [{ id: "wrong", label: "Ngày con lên núi", goto: "ask-wrong" }, { id: "right", label: "Ngày con rời núi", goto: "ask-right" }, { id: "honest", label: "Con không nhớ", goto: "told-hoang-hon" }, LEAVE],
   },
-  { id: "told-hoang-hon", trigger: null, text: "Ngày con rời núi. Con ngoái lại bảy lần. Ta đứng đếm.", choices: [LEAVE] },
+  { id: "told-hoang-hon", trigger: null, text: "Ngày con rời núi. Con ngoái lại bảy lần. Ta đứng đếm.", choices: [SIGN, LEAVE] },
   {
     id: "ask-den-long",
     trigger: "talk",
@@ -283,7 +283,7 @@ export const DIALOGUE: DialogueLine[] = [
     text: "Đêm hội năm ấy có bao nhiêu ngọn đèn?",
     choices: [{ id: "right", label: "Một ngàn", goto: "ask-right" }, { id: "wrong", label: "Một trăm", goto: "ask-wrong" }, { id: "honest", label: "Con không nhớ", goto: "told-den-long" }, LEAVE],
   },
-  { id: "told-den-long", trigger: null, text: "Một ngàn. Ngọn nào con cũng đòi thổi. Ta nắm tay con suốt đêm vì sợ lạc.", choices: [LEAVE] },
+  { id: "told-den-long", trigger: null, text: "Một ngàn. Ngọn nào con cũng đòi thổi. Ta nắm tay con suốt đêm vì sợ lạc.", choices: [SIGN, LEAVE] },
   {
     id: "ask-ho-soi-trang",
     trigger: "talk",
@@ -293,9 +293,9 @@ export const DIALOGUE: DialogueLine[] = [
     text: "Hồi bé con hay cúi xuống mặt hồ. Con tìm gì ở đó?",
     choices: [{ id: "wrong", label: "Tìm trăng", goto: "ask-wrong" }, { id: "right", label: "Tìm khuôn mặt mình", goto: "ask-right" }, { id: "honest", label: "Con không nhớ", goto: "told-ho-soi-trang" }, LEAVE],
   },
-  { id: "told-ho-soi-trang", trigger: null, text: "Khuôn mặt con. Con sợ sáng dậy nó đổi khác. Nó chưa từng đổi.", choices: [LEAVE] },
-  { id: "ask-right", trigger: null, text: "Đúng. Nhưng mắt con không sáng lên. Con đọc lại thôi, có phải nhớ đâu.", choices: [LEAVE] },
-  { id: "ask-wrong", trigger: null, text: "Không phải. Thôi, không sao. Ta nhớ là được.", choices: [LEAVE] },
+  { id: "told-ho-soi-trang", trigger: null, text: "Khuôn mặt con. Con sợ sáng dậy nó đổi khác. Nó chưa từng đổi.", choices: [SIGN, LEAVE] },
+  { id: "ask-right", trigger: null, text: "Đúng. Nhưng mắt con không sáng lên. Con đọc lại thôi, có phải nhớ đâu.", choices: [SIGN, LEAVE] },
+  { id: "ask-wrong", trigger: null, text: "Không phải. Thôi, không sao. Ta nhớ là được.", choices: [SIGN, LEAVE] },
 
   // Talking to a Stranger
   {

@@ -5,7 +5,7 @@ import type { NPCSystem } from "../narrative/NPCSystem";
 import type { SkillId, Vec2 } from "../types";
 import { EnemyAI, EXTRACT_WINDOW } from "./EnemyAI";
 import type { Reading } from "./EnemyAI";
-import { BLADES, inShape, MOVES, PLEA, SKILLS, STOLEN_CARDS, SWALLOWED_MOVE } from "./moves";
+import { ASH, BLADES, inShape, MOVES, PLEA, SKILLS, STOLEN_CARDS, SWALLOWED_MOVE } from "./moves";
 import type { AttackDef, EnemyKind, MoveDef, SkillDef } from "./moves";
 import { Player } from "./Player";
 import type { MoveIntent } from "./Player";
@@ -44,6 +44,10 @@ export interface CombatEvents {
   innerFire: { enemy: EnemyAI; card: MemoryCard };
   /** He is on his knees and asks for a name. */
   begging: { enemy: EnemyAI };
+  /** A memory burned by hand has taken letters out of his name for good. */
+  charred: { enemy: EnemyAI; card: MemoryCard };
+  /** Still no answer. He looks at what has fallen from him. */
+  pleading: { enemy: EnemyAI };
   /** `kept`: how whole the name still was, 0..1. */
   given: { enemy: EnemyAI; card: MemoryCard; kept: number };
   /** Somebody called the master's name, and an old pupil stopped to listen. */
@@ -141,7 +145,7 @@ export class CombatSystem {
     memory.events.on("steal", ({ replaced }) => replaced && this.forgetSwallowed(replaced.id));
     // Before the master hears of it: a fire in the boss's belly may be the end of him.
     memory.events.on("purge", ({ card, willing }) => {
-      this.burnInside(card);
+      this.burnInside(card, willing);
       const { plea } = this;
       if (plea && card.bond === "name") this.endPlea(plea, "burned");
       // A move thrown into the fire by choice is gone for both of them. Only a fall hands it back.
@@ -258,6 +262,7 @@ export class CombatSystem {
       });
     }
     const { plea } = this;
+    if (plea && plea.time >= PLEA.again && plea.time - dt < PLEA.again) this.events.emit("pleading", { enemy: plea });
     if (plea && plea.time >= PLEA.time) this.endPlea(plea, "waited");
     this.collide();
     this.fly(dt);
@@ -273,6 +278,7 @@ export class CombatSystem {
 
   /** A skill key was pressed. Too early in a cut, it waits for its moment like the other keys do. */
   pressSlot(index: number): void {
+    if (this.deaf) return;
     if (this.useSlot(index)) return;
     const card = this.memory.state.active[index] ?? null;
     const reason: DenyReason | null = !card?.skill
@@ -391,6 +397,12 @@ export class CombatSystem {
     return this.enemies.find((e) => e.state === "begging") ?? null;
   }
 
+  /** He has only just gone down. No key counts yet: a stroke that begins now would land when he can hear it. */
+  get deaf(): boolean {
+    const { plea } = this;
+    return plea !== null && plea.time < PLEA.deaf;
+  }
+
   /** Would this blow end him, and is there still a name to ask for? Only somebody whose master stands beside him has one to give. */
   private begs(enemy: EnemyAI, damage: number): boolean {
     if (enemy.def.kind !== "boss" || enemy.state === "begging" || enemy.hp > damage || this.npc.state.allegiance !== "Ally") return false;
@@ -407,7 +419,8 @@ export class CombatSystem {
   /** [E] while he asks. It is handed over, not burned. */
   private give(enemy: EnemyAI): boolean {
     if (enemy.time < PLEA.deaf) return false;
-    const name = this.memory.cards().find((card) => card.bond === "name");
+    // What is already on fire cannot be handed to anybody.
+    const name = this.memory.cards().find((card) => card.bond === "name" && !this.spent.has(card.id));
     const card = name && this.memory.give(name.id);
     if (!card) return false;
     this.answer = "given";
@@ -574,7 +587,8 @@ export class CombatSystem {
     if (!enemy.alive || enemy.state === "spawn" || (enemy.state === "fading" && !inner)) return;
     const support = this.npc.state.buff?.damage ?? 1;
     const open = enemy.state === "stagger" ? 1.35 : 1;
-    const damage = amount * support * open;
+    // A fire asks nobody for help.
+    const damage = inner ? amount : amount * support * open;
     if (enemy.state === "begging") {
       // A key that was already being mashed is no answer.
       if (enemy.time < PLEA.deaf) return;
@@ -582,6 +596,8 @@ export class CombatSystem {
     } else if (this.begs(enemy, damage)) {
       enemy.beg();
       this.extractState = null;
+      // Whatever was waiting for its moment was meant for somebody who could still fight.
+      this.waiting = null;
       this.events.emit("enemyHit", { enemy, damage, killed: false, heavy });
       this.spill(enemy);
       this.events.emit("begging", { enemy });
@@ -611,7 +627,12 @@ export class CombatSystem {
     this.events.emit("swallow", { enemy, card });
   }
 
-  /** Burning a memory the boss has swallowed burns him too. */
+  /** The boss who would lose two letters for good if this memory were burned by hand now. Other people's memories do nothing to him. */
+  feeds(card: MemoryCard): EnemyAI | null {
+    if (card.origin !== "own") return null;
+    return this.enemies.find((e) => e.def.kind === "boss" && e.alive && e.state !== "spawn" && e.state !== "begging") ?? null;
+  }
+
   /** Whatever he has swallowed goes back to whom it belongs to. */
   private spill(enemy: EnemyAI): void {
     const cards = this.swallowed.splice(0).map((id) => this.memory.find(id)).filter((card) => card !== null);
@@ -619,13 +640,20 @@ export class CombatSystem {
     if (cards.length) this.events.emit("regurgitate", { enemy, cards, torn: false });
   }
 
-  private burnInside(card: MemoryCard): void {
-    if (!this.swallowed.includes(card.id)) return;
-    this.forgetSwallowed(card.id);
-    const boss = this.enemies.find((e) => e.alive && e.def.kind === "boss");
+  /** Burning a memory the boss has swallowed burns him too, and one that is burned by hand burns him wherever it is. */
+  private burnInside(card: MemoryCard, willing: boolean): void {
+    const inside = this.swallowed.includes(card.id);
+    if (inside) this.forgetSwallowed(card.id);
+    const fed = willing ? this.feeds(card) : null;
+    const boss = fed ?? (inside ? this.enemies.find((e) => e.alive && e.def.kind === "boss") : null);
     if (!boss) return;
-    this.events.emit("innerFire", { enemy: boss, card });
-    this.damageEnemy(boss, INNER_FIRE, 0, true, true);
+    if (inside) this.events.emit("innerFire", { enemy: boss, card });
+    if (fed) {
+      fed.ash += 1;
+      this.events.emit("charred", { enemy: fed, card });
+    }
+    this.damageEnemy(boss, fed ? ASH.damage : INNER_FIRE, 0, true, true);
+    if (!inside) return;
     // He was in the middle of using it: the stroke burns out of his hands.
     const move = this.moveIn(card);
     if (boss.attacking && boss.move?.id === move && !boss.availableMoves().includes(move!)) boss.falter();

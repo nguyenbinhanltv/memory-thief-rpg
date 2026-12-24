@@ -23,6 +23,8 @@ export interface BurnFate {
   owner?: string | null;
   /** The enemy that has swallowed it. */
   inside?: string | null;
+  /** The boss stands there, and this fire would take letters out of his name for good. */
+  feeds?: boolean;
 }
 
 const LAYER_LOSS: Record<WorldLayer, string[]> = {
@@ -66,6 +68,7 @@ export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSyst
       ...(fate.owner ? [tr`${fate.owner} lấy lại đòn này.`, again] : []),
       ...(card.skill === "goi_ten" && npc.state.allegiance !== "Ally" ? ["Gọi cũng không ai thưa."] : []),
       ...(fate.inside ? [tr`Không ra đòn: nó cháy trong bụng ${fate.inside}.`] : []),
+      ...(fate.feeds ? ["Xóa hẳn hai chữ trong tên nó."] : []),
     ],
     body,
     mentor: npc.preview(card),

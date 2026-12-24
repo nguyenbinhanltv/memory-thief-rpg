@@ -74,6 +74,7 @@ export function createDebugApi(game: Game) {
         speaking: game.someoneTalks,
         last: game.lastPage,
         pupil: game.pupil,
+        boss: game.bossShape,
         master: game.besides,
         plaque: game.arena?.plaque.reads ?? "",
         smoulder: game.arena?.plaque.smoulder ?? 0,

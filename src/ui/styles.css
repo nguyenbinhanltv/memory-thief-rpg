@@ -122,6 +122,8 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 /* His voice goes along the letters that are left. `written` stays in the list, or it would start again afterwards. */
 .foe[data-reading] .foe-name .word > span:not([data-erased]) { animation: written 0.9s backwards, read 0.5s calc(var(--read) * 1.3s) both; }
 .foe-name [data-erased] { opacity: 0.13; filter: blur(3px); translate: 0 5px; }
+/* Burned, and not only worn: charcoal, and it stays where it was. */
+.foe-name [data-charred] { opacity: 0.85; filter: none; translate: none; color: #3a3431; -webkit-text-stroke-color: rgb(158 59 46 / 0.55); transition: color 1.4s, opacity 0.9s, filter 0.9s; }
 .foe-hint {
   display: inline-block;
   margin-top: 0.2rem;
@@ -150,13 +152,17 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 .extract kbd { position: absolute; top: 23px; font-size: 24px; border: 0; }
 .extract p { padding: 0.15rem 0.7rem; background: var(--panel); border-radius: 3px; font-weight: 600; white-space: nowrap; }
 .extract[data-empty] { opacity: 0.75; }
-.plea { gap: 0.5rem; }
+/* The picture is his. The cards leave it, and the two answers take their place, clear of both of them. */
+.hud:has(.plea):not(:has(.prices)) .deck { position: absolute; visibility: hidden; }
+.hud:has(.plea):not(:has(.prices)) .lower { bottom: 144px; }
+/* A click between the two answers is not one of them. */
+.cue.plea { top: auto; bottom: 36px; gap: 0.5rem; pointer-events: auto; }
 .plea svg { width: 54px; }
 .plea .time { stroke: var(--lamp); }
 /* As long as he is deaf to a mashed key. */
-.plea ul { display: grid; gap: 0.35rem; padding: 0; list-style: none; transition: opacity 0.35s; }
+.plea ul { display: grid; grid-auto-flow: column; gap: 0.5rem; padding: 0; list-style: none; transition: opacity 0.35s; }
 .plea[data-deaf] ul { opacity: 0.3; }
-.plea button { width: 100%; padding: 0.35rem 0.9rem; font-weight: 600; text-align: left; white-space: nowrap; background: var(--panel); }
+.plea button { padding: 0.35rem 0.9rem; font-weight: 600; white-space: nowrap; background: var(--panel); }
 .plea kbd { position: static; margin-right: 0.35rem; font-size: 14px; border: 1px solid var(--line); }
 
 
@@ -631,10 +637,6 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
   .prices ul { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1.2rem; }
   .prices li, .prices span { font-size: 11.5px; line-height: 1.3; }
 }
-
-/* The master's words stand at the left. In narrower windows the two answers move aside for them, or above them. */
-@media (min-width: 761px) and (max-width: 1190px) { .cue.plea { left: 590px; } }
-@media (max-width: 760px) { .cue.plea { top: auto; bottom: 364px; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }

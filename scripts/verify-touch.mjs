@@ -321,6 +321,13 @@ try {
     await page.screenshot({ path: join(out, "844x390-plea.png") });
     const words = await page.locator('.toast[data-voice="boss"]').innerText();
     check("the Name Eater speaks the language of the player", words.includes("Give me a name"), words);
+    const measure = () => {
+      const m = window.__MEMORY_THIEF__;
+      const { player, enemies } = m.snapshot();
+      const feet = Math.max(...[player, enemies[0]].map(({ x, z }) => ((1 - m.project(x, 0, z).y) / 2) * innerHeight));
+      return { feet, top: document.querySelector(".plea ul").getBoundingClientRect().top };
+    };
+    const under = [await run(measure)];
     check("both answers to the Name Eater fit", (await page.locator(".plea button").count()) === 2 && (await run(inspect)).length === 0, (await run(inspect)).join(" | "));
     // The hand can be opened while he asks: then the cards are back.
     await tap(1, ".pad.burn");
@@ -333,6 +340,8 @@ try {
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.waitForTimeout(400);
     const tablet = await run(inspect);
+    under.push(await run(measure));
+    check("on a phone and on a tablet the answers lie under the two figures", under.every(({ feet, top }) => top > feet), JSON.stringify(under));
     await page.screenshot({ path: join(out, "1024x768-plea.png") });
     await tap(1, ".pad.burn");
     await step(2);

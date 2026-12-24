@@ -135,7 +135,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
  * The blow that would end him does not: he goes down on his knees and asks for a name. Seconds he asks, seconds in
  * which neither a mashed `J` nor a mashed `E` is an answer, when the master speaks up for him, and when he greets him.
  */
-export const PLEA = { time: 7, deaf: 1.4, master: 2, welcome: 3 } as const;
+export const PLEA = { time: 7, deaf: 1.4, master: 2, again: 4.7, welcome: 3 } as const;
 
 /**
  * The boss cannot hold a name for long. After this much damage he melts away, comes back far off and reads
@@ -143,6 +143,12 @@ export const PLEA = { time: 7, deaf: 1.4, master: 2, welcome: 3 } as const;
  * goes, `edge` how close to the rim, `most` how often in one fight.
  */
 export const RECITE = { after: 300, gone: 0.45, time: 1.6, heal: 100, reach: 9, edge: 7.4, most: 4 };
+
+/**
+ * A memory of the ronin's own, thrown into the fire by hand, takes two of the nine letters out of the boss's name.
+ * No reading brings them back.
+ */
+export const ASH = { damage: 300, letters: 2 } as const;
 
 /** Damage and guard multipliers the boss gains once half its name is gone. */
 export const BOSS_PHASE_TWO = { at: 0.5, windup: 0.86, cooldown: 0.7 };

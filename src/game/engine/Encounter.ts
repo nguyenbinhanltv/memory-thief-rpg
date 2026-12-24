@@ -214,6 +214,7 @@ export class Encounter {
       mentorDefeated: this.npc.state.defeated,
       mentorKnew: this.npc.recognised,
       told: this.npc.told,
+      fires: this.boss?.ash ?? 0,
     };
     this.events.emit("ended", {
       ...outcome,

@@ -484,6 +484,17 @@ describe("The question", () => {
     };
     const five = ["nhat-thiem", "nguyet-luan", "hoang-hon", "ho-soi-trang", "den-long"];
     expect([0, 1, 3, 4, 5].map((n) => sign(...five.slice(0, n)))).toEqual(["sign-whole", "sign-few", "sign-few", "sign-than", "sign-han"]);
+    // After the fight his first word is often a question of his own. The board can still be asked about.
+    for (const id of five) {
+      const { memory, npc, last } = setup();
+      memory.purge(id);
+      npc.setStage("aftermath");
+      npc.talk();
+      expect(last().id).toBe(`ask-${id}`);
+      npc.choose("honest");
+      npc.choose("sign");
+      expect(last().id, id).toBe("sign-few");
+    }
     // Whoever is known by him may have lost everything.
     const { memory, npc, last } = setup();
     npc.recognise();
@@ -591,6 +602,20 @@ describe("Endings", () => {
     expect(tell(["den-long"])).toContain("quên một đêm hội");
     expect(tell([...["hoang-hon", "ho-soi-trang", "den-long"], "ten-su-phu", "loi-the"], { survived: false })).toContain("thêm một Kẻ Vô Danh");
     expect(tell(world)).toContain("nắm tay áo");
+    expect(tell(world, { fires: 3 })).toContain("không kể lại được");
+    expect(tell(["ten-su-phu"], { fires: 3, mentorDefeated: true })).toContain("thắng vì ai");
+    expect(tell([...world, "ten-su-phu", "loi-the"], { fires: 4 })).toContain("thắng vì ai");
+    expect(tell([...world, "ten-su-phu", "loi-the"], { fires: 4, survived: false })).toContain("Kẻ Vô Danh");
+    expect(tell(["nhat-thiem"], { fires: 2 })).toMatch(/^Ngươi quên/);
+    // What the boss could not say on his knees he cannot say on the last page either.
+    const gift = (burned: string[]) => {
+      const memory = new MemoryEngine();
+      for (const id of burned) memory.purge(id);
+      memory.give("ten-su-phu");
+      return endingText(memory, { ending: decideEnding(memory, true), survived: true, mentorDefeated: false, mentorKnew: false });
+    };
+    expect(gift([])).toBe(ENDINGS.given.text);
+    expect(gift(["loi-the"])).toContain("nửa cái tên");
     const killed = { mentorDefeated: true };
     const oathOnly = tell(["loi-the"], killed);
     const nameOnly = tell(["ten-su-phu"], killed);

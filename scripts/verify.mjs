@@ -554,6 +554,49 @@ try {
   check("F and a number burn a memory for one great blow", hpBefore - spent.enemies[0].hp > 90 && spent.deck.find((c) => c.id === "nhat-thiem").decay === "Voided", `${(hpBefore - spent.enemies[0].hp).toFixed(0)} damage`);
   check("the prices leave with the key", (await page.locator(".prices").count()) === 0);
 
+  {
+  // Against the boss it is the fire that wins: two letters, for good, and he knows how it was done.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.step(30);
+    m.boss();
+    m.step(150);
+    m.place(0.6, 3.4, Math.PI);
+    m.rest();
+  });
+  await page.keyboard.down("KeyF");
+  await step(2);
+  const bait = await page.locator(".prices li span").allInnerTexts();
+  await page.keyboard.press("Digit3");
+  await step(2);
+  await page.keyboard.up("KeyF");
+  const order = [];
+  for (let i = 0; i < 60; i++) {
+    // Standing him up would stop the cast. After it he only has to stay alive.
+    await run((cast) => {
+      const m = window.__MEMORY_THIEF__;
+      if (cast) m.rest();
+      m.place(0.6, 3.4, Math.PI);
+      m.step(5);
+    }, i > 14);
+    const now = await state();
+    const said = await page.locator('.toast[data-voice="boss"]').allInnerTexts();
+    if (now.npc.line === "purge-willing" && !order.length) order.push("master");
+    if (said.join().includes("ta cũng làm thế này") && !order.includes("boss")) order.push("boss");
+  }
+  const ashen = await state();
+  const spelled = await page.locator(".foe-name .word > span").evaluateAll((all) => all.map((n) => ("charred" in n.dataset ? "x" : "erased" in n.dataset ? "-" : n.textContent)).join(""));
+  await shot("letters-burnt");
+  check("the price tag says what it does to him", bait.length === 4 && bait.every((text) => text.includes("Xóa hẳn hai chữ trong tên nó.")), bait[0]);
+  check(
+    "a memory burned by hand takes two letters out of his name for good",
+    ashen.enemies[0].hp === 1200 && spelled === "KẻNuốtTxx" && ashen.boss.burnt === 2 && order.join() === "master,boss",
+    `${ashen.enemies[0].hp}, ${spelled}, ${ashen.boss.burnt} tablets, ${order.join(" then ")}`,
+  );
+  }
+
   // F and a conversation: never a talk nobody sees, never a fire without its price.
   await run(() => {
     const m = window.__MEMORY_THIEF__;
@@ -1426,11 +1469,44 @@ try {
   await page.keyboard.press("KeyE");
   await step(4);
   const deaf = await state();
+  // A cut that begins while both answers are dim would land when they are not.
+  await until((s) => s.plea > 1.15, 200);
+  await page.keyboard.press("KeyJ");
+  await page.keyboard.press("Digit2");
+  await until((s) => s.plea === null || s.plea > 2.5, 400);
+  const patient = await state();
+  check("a key pressed while the answers are dim does not land later as one of them", patient.plea !== null && patient.enemies[0].state === "begging", `${patient.enemies[0].state}, ${patient.plea}`);
   await until((s) => s.plea > 3, 400);
   await step(2);
   await shot("plea");
   const speaksUp = (await state()).npc.line;
   check("the answers light up when he can hear them, and one letter of his name still stands", dimAtFirst && !(await dim()) && bar0.includes("đã xóa 8 trên 9"), `${dimAtFirst}, ${bar0}`);
+  // He kneels: robe on the stone, names around his knees, his face below the ronin's hat, and the answers under both of them.
+  const kneels = await state();
+  const layout = await run(({ boss, player }) => {
+    const m = window.__MEMORY_THIEF__;
+    const down = (x, z) => ((1 - m.project(x, 0, z).y) / 2) * innerHeight;
+    const hat = m.project(player.view.x, 1.95, player.view.z);
+    return { top: document.querySelector(".plea ul").getBoundingClientRect().top, feet: Math.max(down(boss.x, boss.z), down(player.x, player.z)), hat: hat.y, between: Math.abs(hat.x - m.project(boss.x, 1.4, boss.z).x), deck: getComputedStyle(document.querySelector(".deck")).visibility };
+  }, { boss: kneels.enemies[0], player: kneels.player });
+  check(
+    "he goes on his knees, and the picture is his",
+    kneels.boss.camera === "plea" && kneels.boss.fold > 0.98 && kneels.boss.ring < 0.1 && kneels.boss.y < layout.hat && layout.between > 0.15 && layout.top > layout.feet + 10 && layout.deck === "hidden",
+    JSON.stringify({ ...kneels.boss, ...layout }),
+  );
+  check("and that compiles no new shader", kneels.render.programs === compiled, `${compiled} at the title, ${kneels.render.programs} now`);
+  // The gap between the two answers, and the ring above them, belong to the question.
+  const gap = await run(() => {
+    const [a, b] = [...document.querySelectorAll(".plea li")].map((n) => n.getBoundingClientRect());
+    const ring = document.querySelector(".plea svg").getBoundingClientRect();
+    return [[(a.right + b.left) / 2, a.top + a.height / 2], [ring.left + ring.width / 2, ring.top + ring.height / 2]];
+  });
+  for (const [x, y] of gap) {
+    await page.mouse.click(x, y);
+    await step(24);
+  }
+  const missed = await state();
+  check("a click between the two answers is not an answer", missed.plea !== null, `${missed.enemies[0].state}`);
   /** Share of a strip of his robe, clear of the light in his chest, that is gold. */
   const goldOnHim = async () => {
     const { x, z } = (await state()).enemies[0];
@@ -1474,6 +1550,7 @@ try {
   await shot("given");
   const gilt = await goldOnHim();
   check("the master greets him, the bar writes his name, and the burns close with gold", greeted.npc.line === "given-ally" && bar.startsWith("Tuyết Hành, đã xóa 0") && greeted.pupil?.mended > 0.95 && gilt > 0.02, `${greeted.npc.line}, ${bar}, ${(gilt * 100).toFixed(1)}% gold`);
+  check("and the names of the others are gone from the stone", greeted.boss.burnt > 10.9 && greeted.boss.ring < 0.1 && greeted.boss.camera === "plea", JSON.stringify(greeted.boss));
   const besideHim = [Math.hypot(greeted.master.at.x - greeted.enemies[0].x, greeted.master.at.z - greeted.enemies[0].z)];
   await until((s) => s.phase === "ended", 900);
   await step(240);
@@ -1508,7 +1585,7 @@ try {
     m.forcePurge("World", "hoang-hon");
     while (m.snapshot().plea < 1.6) m.advance(1);
     m.extract();
-    m.step(330);
+    m.step(208);
   });
   await shot("given-paper");
   const onPaper = await goldOnHim();

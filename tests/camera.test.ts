@@ -123,3 +123,43 @@ describe("Cuts", () => {
     }
   });
 });
+
+describe("Beside the man on his knees", () => {
+  it("shows both faces, takes one side and keeps it, and leaves the keys as they were", () => {
+    const random = createRandom(9);
+    const spot = (r: number) => {
+      const a = random() * Math.PI * 2;
+      const d = Math.sqrt(random()) * r;
+      return { x: Math.sin(a) * d, z: Math.cos(a) * d };
+    };
+    let behind = 0;
+    for (let i = 0; i < 200; i++) {
+      const player = spot(7);
+      const focus = spot(7);
+      if (Math.hypot(player.x - focus.x, player.z - focus.z) < 1.4) continue;
+      const mentor = spot(8.2);
+      const rig = new CameraRig();
+      rig.resize(i % 2 ? 16 / 9 : 1.2);
+      for (let t = 0; t < 120; t++) rig.update(1 / 60, 1 / 60, subject({ player, focus, mentor, focusHeight: 2.9 }));
+      const { yaw } = rig;
+      rig.mode = "plea";
+      rig.update(1 / 60, 1 / 60, subject({ player, focus, mentor, focusHeight: 2.9 }));
+      const see = (p: { x: number; z: number }, y: number) => rig.look3d(p.x, y, p.z);
+      const [he, him] = [see(player, 1.7), see(focus, 1.7)];
+      // The first picture is already the whole one: it is a cut.
+      for (const at of [he, him]) {
+        expect(Math.abs(at.x), `layout ${i}`).toBeLessThan(0.95);
+        expect(Math.abs(at.y), `layout ${i}`).toBeLessThan(0.9);
+      }
+      expect(Math.abs(he.x - him.x), `layout ${i}`).toBeGreaterThan(0.2);
+      expect(rig.yaw).toBe(yaw);
+      const master = see(mentor, 1);
+      if (master.z < 1 && Math.abs(master.x) < 1) behind += 1;
+      // He walks past behind them. The lens does not jump to the other side.
+      const at = rig.camera.position.clone();
+      for (let t = 0; t < 60; t++) rig.update(1 / 60, 1 / 60, subject({ player, focus, mentor: spot(8), focusHeight: 2.9 }));
+      expect(rig.camera.position.distanceTo(at), `layout ${i}`).toBeLessThan(0.05);
+    }
+    expect(behind).toBeGreaterThan(80);
+  });
+});

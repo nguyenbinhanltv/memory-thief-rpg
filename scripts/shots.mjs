@@ -191,6 +191,13 @@ const SCENES = {
     }
     m.step(60);
   },
+  "letters-burnt"(m) {
+    m.step(30);
+    m.boss();
+    m.step(150);
+    for (const id of ["hoang-hon", "nhat-thiem"]) m.forcePurge(id === "hoang-hon" ? "World" : "Combat", id, true);
+    for (let i = 0; i < 200; i++) m.rest(), m.place(0.6, 2.4, Math.PI), m.step(1);
+  },
   "boss-begging"(m) {
     m.step(30);
     m.place(0.6, -1.2, Math.PI);

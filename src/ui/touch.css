@@ -20,7 +20,7 @@
 /* What the lit button does, and what it costs, stands above the buttons. */
 [data-touch] .cue.extract:not(.plea) { inset: auto calc(12px + var(--safe-r)) calc(236px + var(--safe-b)) auto; translate: none; }
 /* Two answers side by side, for two thumbs. */
-[data-touch] .cue.plea { top: auto; bottom: 316px; left: 50%; }
+[data-touch] .cue.plea { bottom: calc(36px + var(--safe-b)); left: 50%; }
 /* The hand is open: the prices have the room, and the lit button still gives. */
 [data-touch]:has(.prices) .cue.plea { visibility: hidden; }
 [data-touch] .pads[data-deaf] .pad.steal { opacity: 0.4; }

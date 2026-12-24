@@ -34,6 +34,10 @@ export const SCAR = 0.12;
 
 export interface InkUniforms {
   uErode: { value: number };
+  /** 0..1: a robe that hung in the air lies on the stone, because the man in it kneels. */
+  uFold: { value: number };
+  /** How many of the names in his ring have burned, counted from the left. */
+  uBurnt: { value: number };
   /** 0..1: burned places that have closed again, with gold in the seams. */
   uMend: { value: number };
   uFlash: { value: number };
@@ -68,9 +72,32 @@ export type Surface = "ink" | "steel" | "cloth" | "foliage" | "scenery";
 
 /** Which part of a surface is already gone. Shared by the picture and its shadow. */
 const ERODE_GLSL = /* glsl */ `
+uniform float uErode, uBurnt;
 float ink_line(float e) { return mix(0.17, 0.86, e); }
 float ink_eaten(vec3 at) { return ink_fbm(at.xy * 7.0 + at.z * 5.0); }
+float ink_gone(vec3 at) {
+  if (uBurnt <= 0.0) return uErode;
+  // Eleven tablets, 25 degrees apart. The bronze they hang on lies further in and does not burn.
+  float tablet = floor((atan(at.x, at.y) + 2.182) / 0.4363 + 0.5);
+  return max(uErode, step(0.715, length(at.xy)) * clamp(uBurnt - tablet, 0.0, 1.0));
+}
 `;
+/** The boss has no legs. When he kneels, the robe itself goes down: flat, wide, and wider behind him. */
+const FOLD_GLSL = /* glsl */ `
+#ifdef INK_INK
+uniform float uFold;
+vec3 ink_spread(float y) {
+  float down = pow(clamp(-y / 1.4, 0.0, 1.0), 0.8);
+  return vec3(1.0 + 0.45 * down, 0.42, 1.0 + 0.65 * down);
+}
+vec3 ink_fold(vec3 at) {
+  vec3 to = at * ink_spread(at.y);
+  to.z += step(0.0, at.z) * 0.25 * pow(clamp(-at.y / 1.4, 0.0, 1.0), 0.8);
+  return mix(at, to, uFold);
+}
+#endif
+`;
+const FOLD_AT = "#ifdef INK_INK\nif (uFold > 0.0) transformed = ink_fold(transformed);\n#endif";
 const LOCAL_GLSL = "#include <project_vertex>\n#ifdef INK_CLOTH\nvInkLocal = aRest;\n#else\nvInkLocal = position;\n#endif";
 const LOCAL_HEAD = "varying vec3 vInkLocal;\n#ifdef INK_CLOTH\nattribute vec3 aRest;\n#endif";
 
@@ -84,10 +111,12 @@ export class InkMaterials {
     this.ramp = registry.track(washRamp());
   }
 
-  /** `body` shares everything but the hole: arms swing in front of a chest without being cut by it. */
+  /** `body` shares what happens to all of him. A hole, a fold and burned names belong to one part. */
   surface(kind: Surface, body?: InkUniforms): InkMaterial {
     const uniforms: InkUniforms = {
       uErode: { value: 0 },
+      uFold: { value: 0 },
+      uBurnt: { value: 0 },
       uMend: { value: 0 },
       uFlash: { value: 0 },
       uFlashColor: { value: new Color("#ffffff") },
@@ -107,10 +136,15 @@ export class InkMaterials {
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms, inkShared);
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", `#include <common>\nuniform float uTime;\nvarying vec3 vInkWorld;\n${LOCAL_HEAD}`)
+        .replace("#include <common>", `#include <common>\nuniform float uTime;\nvarying vec3 vInkWorld;\n${LOCAL_HEAD}\n${FOLD_GLSL}`)
+        .replace(
+          "#include <beginnormal_vertex>",
+          "#include <beginnormal_vertex>\n#ifdef INK_INK\nif (uFold > 0.0) objectNormal = normalize(mix(objectNormal, objectNormal / ink_spread(position.y), uFold));\n#endif",
+        )
         .replace(
           "#include <begin_vertex>",
           /* glsl */ `#include <begin_vertex>
+          ${FOLD_AT}
           #ifdef INK_FOLIAGE
             float sway = smoothstep(0.5, 6.0, position.y);
             transformed.x += sin(uTime * 1.1 + position.x * 0.6 + position.y * 0.4) * 0.07 * sway;
@@ -125,7 +159,7 @@ export class InkMaterials {
         .replace(
           "#include <common>",
           /* glsl */ `#include <common>
-          uniform float uErode, uMend, uFlash, uInk, uTime, uTorn;
+          uniform float uMend, uFlash, uInk, uTime, uTorn;
           uniform vec3 uFlashColor, uRim, uTornAt, uTornDir;
           varying vec3 vInkWorld;
           varying vec3 vInkLocal;
@@ -140,14 +174,15 @@ export class InkMaterials {
             ${CUTAWAY_TEST}
           #endif
           float inkEmber = 0.0;
-          if (uErode > 0.0) {
+          float inkGone = ink_gone(vInkLocal);
+          if (inkGone > 0.0) {
             float eaten = ink_eaten(vInkLocal);
-            float line = ink_line(uErode);
-            if (uErode >= 1.0 || eaten < line - 0.04) discard;
+            float line = ink_line(inkGone);
+            if (inkGone >= 1.0 || eaten < line - 0.04) discard;
             inkEmber = smoothstep(line + 0.032, line - 0.01, eaten);
             // Embers breathe, and the cloth ahead of them is already charcoal.
             inkEmber *= 0.62 + 0.55 * ink_noise(vInkLocal.xy * 19.0 + vec2(vInkLocal.z * 13.0, uTime * 5.0));
-            float inkChar = smoothstep(line + 0.20, line + 0.045, eaten) * smoothstep(0.0, 0.08, uErode);
+            float inkChar = smoothstep(line + 0.20, line + 0.045, eaten) * smoothstep(0.0, 0.08, inkGone);
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.011, 0.012), inkChar * 0.9);
           }
           float inkSeam = 0.0;
@@ -216,21 +251,22 @@ export class InkMaterials {
     return this.registry.track(material);
   }
 
-  /** A shadow that is torn wherever the body is torn. */
-  private shadow(kind: Surface, { uErode }: InkUniforms): MeshDepthMaterial {
+  /** A shadow that is torn wherever the body is torn, and lies down with it. */
+  private shadow(kind: Surface, { uErode, uBurnt, uFold }: InkUniforms): MeshDepthMaterial {
     const material = new MeshDepthMaterial();
-    if (kind === "cloth") material.defines = { ...material.defines, INK_CLOTH: "" };
+    material.defines = { ...material.defines, [`INK_${kind.toUpperCase()}`]: "" };
     material.customProgramCacheKey = () => `ink-shadow-${kind}`;
     material.onBeforeCompile = (shader) => {
-      shader.uniforms.uErode = uErode;
+      Object.assign(shader.uniforms, { uErode, uBurnt, uFold });
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", `#include <common>\n${LOCAL_HEAD}`)
+        .replace("#include <common>", `#include <common>\n${LOCAL_HEAD}\n${FOLD_GLSL}`)
+        .replace("#include <begin_vertex>", `#include <begin_vertex>\n${FOLD_AT}`)
         .replace("#include <project_vertex>", LOCAL_GLSL);
       shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\nuniform float uErode;\nvarying vec3 vInkLocal;\n${NOISE_GLSL}\n${ERODE_GLSL}`)
+        .replace("#include <common>", `#include <common>\nvarying vec3 vInkLocal;\n${NOISE_GLSL}\n${ERODE_GLSL}`)
         .replace(
           "#include <alphatest_fragment>",
-          "#include <alphatest_fragment>\nif (uErode > 0.0 && (uErode >= 1.0 || ink_eaten(vInkLocal) < ink_line(uErode) - 0.04)) discard;",
+          "#include <alphatest_fragment>\nfloat inkGone = ink_gone(vInkLocal);\nif (inkGone > 0.0 && (inkGone >= 1.0 || ink_eaten(vInkLocal) < ink_line(inkGone) - 0.04)) discard;",
         );
     };
     return this.registry.track(material);

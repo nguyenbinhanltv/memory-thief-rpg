@@ -57,7 +57,7 @@ export function FoeName({ foe }: { foe: UiState["foe"] }) {
               index += 1;
               // Erased from the end, so the name reads shorter and shorter.
               return (
-                <span key={l} data-erased={index >= total - foe.erased || undefined} style={{ "--read": index / Math.max(1, total - foe.erased) } as React.CSSProperties}>
+                <span key={l} data-erased={index >= total - foe.erased || undefined} data-charred={index >= total - (foe.charred ?? 0) || undefined} style={{ "--read": index / Math.max(1, total - foe.erased) } as React.CSSProperties}>
                   {letter}
                 </span>
               );
@@ -115,7 +115,7 @@ export function PleaPrompt({ game }: { game: Game }) {
     [game],
   );
   return (
-    <div className="cue extract plea" role="status" ref={ref} data-deaf="">
+    <div className="cue extract plea" role="status" ref={ref} data-deaf="" onContextMenu={(event) => event.preventDefault()}>
       <svg viewBox="0 0 64 64" aria-hidden="true">
         <circle cx="32" cy="32" r="28" className="track" />
         <circle cx="32" cy="32" r="28" className="time" pathLength="1" />

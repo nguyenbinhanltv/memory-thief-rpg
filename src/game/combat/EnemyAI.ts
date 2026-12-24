@@ -1,5 +1,5 @@
 import type { SkillId, Vec2 } from "../types";
-import { angleDelta, BOSS_PHASE_TWO, ENEMIES, MOVES, RECITE } from "./moves";
+import { ASH, angleDelta, BOSS_PHASE_TWO, ENEMIES, MOVES, RECITE } from "./moves";
 import type { EnemyDef, EnemyKind, MoveDef, MoveId } from "./moves";
 
 export type EnemyState =
@@ -79,6 +79,8 @@ export class EnemyAI {
   private poise = 0;
   /** Nothing in reach is ready, but something shorter is: walk in instead of circling. */
   private closing = false;
+  /** How many memories have been burned against him. What they took out of his name stays out. */
+  ash = 0;
   /** How often he has read his name in this fight. */
   readings = 0;
   /** Damage since the last reading, and what this one may still give back. */
@@ -102,6 +104,11 @@ export class EnemyAI {
 
   get alive(): boolean {
     return this.state !== "dead" && this.state !== "left" && this.state !== "pupil";
+  }
+
+  /** All the strength he can still have. */
+  private get most(): number {
+    return this.def.hp - ASH.damage * this.ash;
   }
 
   /** Half his name was gone at some point. Reading gives strength back, but not that. */
@@ -199,7 +206,7 @@ export class EnemyAI {
         break;
       case "recite": {
         this.turn(facing, step, 5);
-        const back = Math.min(this.mend, (RECITE.heal / RECITE.time) * step);
+        const back = Math.max(0, Math.min(this.mend, (RECITE.heal / RECITE.time) * step, this.most - this.hp));
         this.mend -= back;
         this.hp += back;
         if (this.time < RECITE.time) break;
@@ -278,7 +285,8 @@ export class EnemyAI {
     }
     if (this.state === "recite") this.cutOff();
     else if (this.def.kind === "boss") {
-      this.worn += damage;
+      // He reads to get back what the sword took. For a fire there is nothing to read.
+      if (!inner) this.worn += damage;
       if ((this.worn >= RECITE.after || this.fed) && this.readings < RECITE.most && this.chew <= 0 && (this.state === "approach" || this.state === "recover")) this.fade();
     }
     // Light enemies flinch out of anything but a committed strike, until they have had enough.

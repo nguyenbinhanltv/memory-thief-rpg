@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { BLAZE, INNER_FIRE } from "../src/game/combat/CombatSystem";
 import { EXTRACT_WINDOW } from "../src/game/combat/EnemyAI";
-import { inShape, PARRY_LEAD, PLEA, RECITE, STOLEN_CARDS } from "../src/game/combat/moves";
+import { ASH, ENEMIES, inShape, PARRY_LEAD, PLEA, RECITE, STOLEN_CARDS } from "../src/game/combat/moves";
 import { CameraRig } from "../src/game/engine/CameraRig";
 import { Emitter } from "../src/game/engine/Emitter";
 import { EULOGY } from "../src/game/engine/Encounter";
@@ -1175,6 +1175,34 @@ describe("A name for the one who eats them", () => {
     expect(enemy.state).toBe("begging");
   });
 
+  it("hears no stroke that began before he could listen", () => {
+    const run = knees();
+    const { combat, enemy } = run;
+    expect(combat.deaf).toBe(true);
+    // Moonwheel needs half a second to arrive. Begun now, it would land as an answer.
+    wait(run, PLEA.deaf - 0.4);
+    combat.pressSlot(1);
+    wait(run, 1.2);
+    expect(enemy.state).toBe("begging");
+    expect(combat.deaf).toBe(false);
+    expect(combat.cooldowns.has("nguyet_luan")).toBe(false);
+    combat.pressSlot(1);
+    wait(run, 1.2);
+    expect(enemy.state).toBe("dead");
+  });
+
+  it("cannot be paid with a name that is already burning", () => {
+    const run = knees();
+    const { combat, enemy, memory } = run;
+    wait(run, PLEA.deaf + 0.1);
+    expect(combat.sacrifice(3)).toBe(true);
+    wait(run, 0.6);
+    expect(memory.find("ten-su-phu")!.decay).not.toBe("Voided");
+    expect(combat.tryExtract()).toBe(false);
+    until(run, () => enemy.state === "dead", 3);
+    expect(combat.answer).toBe("burned");
+  });
+
   it("is not talked over by whoever has something to say about the last fire", () => {
     const run = duel("boss");
     const { combat, encounter, enemy, npc } = run;
@@ -1691,5 +1719,122 @@ describe("Full run", () => {
     const b = play(9, { parry: 0.5, extract: true });
     expect(a.summary).toEqual(b.summary);
     expect(a.memory.state.log).toEqual(b.memory.state.log);
+  });
+});
+
+describe("The fire that wins", () => {
+  /** By hand, and all the way: the last cast, and then the memory is gone. */
+  const throwIn = (run: ReturnType<typeof duel>, id: string) => {
+    const index = run.memory.state.active.findIndex((card) => card?.id === id);
+    run.combat.cooldowns.clear();
+    expect(run.combat.sacrifice(index)).toBe(true);
+    until(run, () => run.memory.find(id)!.decay === "Voided", 4);
+  };
+
+  it("takes two letters for good, and no reading brings them back", () => {
+    const run = duel("boss");
+    const { combat, enemy } = run;
+    const charred = vi.fn();
+    combat.events.on("charred", charred);
+    // The dusk hits nobody. All of it is the fire.
+    throwIn(run, "hoang-hon");
+    expect(charred).toHaveBeenCalledOnce();
+    expect(enemy.ash).toBe(1);
+    expect(enemy.hp).toBe(ENEMIES.boss.hp - ASH.damage);
+    // A cut and a reading: he gets back what the sword took, and not a letter more.
+    enemy.hit(RECITE.after, 0, 0);
+    enemy.hp = ENEMIES.boss.hp - ASH.damage - 10;
+    until(run, () => enemy.state === "recite", 8);
+    until(run, () => enemy.state !== "recite", 8);
+    expect(enemy.hp).toBeCloseTo(ENEMIES.boss.hp - ASH.damage, 5);
+    // Nor does he go off to read because of a fire.
+    const other = duel("boss");
+    other.enemy.hit(RECITE.after, 0, 0, true);
+    expect(other.enemy.readings).toBe(0);
+  });
+
+  it("wants a memory of one's own, thrown by hand, at a boss who stands there", () => {
+    const fallen = duel("boss");
+    fallen.memory.purge("hoang-hon");
+    expect(fallen.enemy).toMatchObject({ ash: 0, hp: ENEMIES.boss.hp });
+
+    const stolen = duel("boss");
+    stolen.memory.steal(STOLEN_CARDS.thich_hon!);
+    const theirs = stolen.memory.state.active[4]!;
+    expect(stolen.combat.feeds(theirs)).toBeNull();
+    stolen.memory.purge(theirs.id, true);
+    expect(stolen.enemy).toMatchObject({ ash: 0, hp: ENEMIES.boss.hp });
+
+    const soldier = duel("grunt");
+    expect(soldier.combat.feeds(soldier.memory.find("hoang-hon")!)).toBeNull();
+    const early = duel("boss");
+    early.enemy.state = "spawn";
+    expect(early.combat.feeds(early.memory.find("hoang-hon")!)).toBeNull();
+  });
+
+  it("burns once and not twice when he had swallowed it", () => {
+    const { combat, enemy, memory } = duel("boss");
+    combat.swallowed.push("nguyet-luan");
+    memory.purge("nguyet-luan", true);
+    expect(enemy.hp).toBe(ENEMIES.boss.hp - ASH.damage);
+    // After a fall it only burns his belly.
+    const other = duel("boss");
+    other.combat.swallowed.push("nguyet-luan");
+    other.memory.purge("nguyet-luan");
+    expect(other.enemy.hp).toBe(ENEMIES.boss.hp - INNER_FIRE);
+    expect(other.enemy.ash).toBe(0);
+  });
+
+  it("still lets him ask, unless the name itself was the fire", () => {
+    const run = duel("boss");
+    run.enemy.hp = 200;
+    run.memory.purge("hoang-hon", true);
+    expect(run.enemy.state).toBe("begging");
+    const last = duel("boss");
+    last.enemy.hp = 200;
+    last.memory.purge("ten-su-phu", true);
+    expect(last.enemy.state).toBe("dead");
+    expect(last.combat.answer).toBeNull();
+  });
+
+  it("is on the price tag only while it is true", () => {
+    const { combat, enemy, memory, npc } = duel("boss");
+    const card = memory.find("hoang-hon")!;
+    const tag = () => previewBurn(card, memory, npc, { feeds: combat.feeds(card) !== null }).fate;
+    expect(tag()).toEqual(["Xóa hẳn hai chữ trong tên nó."]);
+    enemy.beg();
+    expect(tag()).toEqual([]);
+  });
+
+  it("makes the fight shorter for everybody, and shortest for whoever keeps nothing", () => {
+    const lessons = ["nhat-thiem", "nguyet-luan"];
+    const fight = (parry: number, fires: string[]) => {
+      let time = 0;
+      let falls = 0;
+      for (let seed = 1; seed <= 30; seed++) {
+        let start = 0;
+        play(seed, { parry, extract: true, plea: "wait", fires }, 600, ({ combat, encounter }) => {
+          combat.events.on("lethal", () => (falls += Number(encounter.stage === "boss")));
+          encounter.events.on("stage", (stage) => {
+            if (stage === "boss") start = encounter.time;
+            else if (stage === "aftermath") time += encounter.time - start;
+          });
+        });
+      }
+      return { time, falls };
+    };
+    for (const parry of [0.9, 0.1]) {
+      const none = fight(parry, []);
+      const dusk = fight(parry, ["hoang-hon"]);
+      const cut = fight(parry, ["nhat-thiem"]);
+      const three = fight(parry, [...lessons, "hoang-hon"]);
+      const all = fight(parry, [...lessons, "hoang-hon", "ten-su-phu"]);
+      expect(dusk.time).toBeLessThan(none.time * 0.9);
+      expect(cut.time).toBeLessThan(none.time * 0.95);
+      expect(three.time).toBeLessThan(none.time * 0.55);
+      expect(all.time).toBeLessThan(none.time * 0.3);
+      // The weak are tempted most.
+      if (parry < 0.5) expect(three.falls).toBeLessThan(none.falls * 0.5);
+    }
   });
 });
