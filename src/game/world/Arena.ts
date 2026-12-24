@@ -139,22 +139,25 @@ void main() {
 `;
 
 const petalVertex = /* glsl */ `
-uniform float uTime, uSize;
+uniform float uTime, uPixelHeight;
 attribute vec4 aSeed;
+varying float vGrow;
 varying float vTone;
 varying float vSpin;
 void main() {
   float t = uTime * (0.35 + aSeed.w * 0.35);
   vec3 p = position;
   p.y = mod(position.y - t, 7.5) - 0.3;
-  p.x += sin(t * 1.7 + aSeed.x * 6.28) * 0.9 + mod(uTime * 0.45 + aSeed.y * 24.0, 24.0) - 12.0;
+  p.x += sin(t * 1.7 + aSeed.x * 6.28) * 0.9 + uTime * 0.45 + aSeed.y * 24.0;
   p.x = mod(p.x + 14.0, 28.0) - 14.0;
+  // Both wraps, falling and drifting, happen while the petal has no size.
+  vGrow = smoothstep(7.2, 6.4, p.y) * smoothstep(14.0, 12.8, abs(p.x));
   p.z += cos(t * 1.3 + aSeed.y * 6.28) * 0.7;
   vTone = aSeed.z;
   vSpin = t * 3.0 + aSeed.x * 6.28;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
-  gl_PointSize = uSize * (0.6 + 0.8 * aSeed.z) / max(1.0, -mv.z);
+  gl_PointSize = uPixelHeight * 0.085 * (0.6 + 0.8 * aSeed.z) * vGrow / max(1.0, -mv.z);
 }
 `;
 
@@ -162,7 +165,9 @@ const petalFragment = /* glsl */ `
 uniform float uInk;
 varying float vTone;
 varying float vSpin;
+varying float vGrow;
 void main() {
+  if (vGrow < 0.02) discard;
   vec2 c = gl_PointCoord * 2.0 - 1.0;
   float s = sin(vSpin), k = cos(vSpin);
   c = mat2(k, -s, s, k) * c;
@@ -192,7 +197,7 @@ export class Arena {
     uInk: inkShared.uInk,
     uTime: inkShared.uTime,
     uFog: { value: new Color() },
-    uSize: { value: 60 },
+    uPixelHeight: inkShared.uPixelHeight,
     uInkOrigin: inkOrigin,
     uInkSky: inkSky,
   };
@@ -255,7 +260,15 @@ export class Arena {
     pondUniforms.uFog = this.uniforms.uFog;
     pondUniforms.uInkOrigin = this.uniforms.uInkOrigin;
     pondUniforms.uInkSky = this.uniforms.uInkSky;
-    this.mirrorRender = this.pond.onBeforeRender;
+    // Points are sized in pixels, and the mirror has fewer of them.
+    const draw = this.pond.onBeforeRender;
+    this.mirrorRender = (...args) => {
+      const { uPixelHeight } = inkShared;
+      const full = uPixelHeight.value;
+      uPixelHeight.value = Math.round(reflection * 0.6);
+      draw.apply(this.pond, args);
+      uPixelHeight.value = full;
+    };
     registry.track(this.pond);
 
     const skyMaterial = registry.track(
@@ -302,11 +315,10 @@ export class Arena {
     return this.pond.onBeforeRender === this.mirrorRender;
   }
 
-  update(pass: WorldMemoryPass, time: number, pixelHeight: number): void {
+  update(pass: WorldMemoryPass, time: number): void {
     const { ink, lantern, reflection } = pass.current;
     inkShared.uTime.value = time;
     this.uniforms.uFog.value.copy(pass.fogColor);
-    this.uniforms.uSize.value = pixelHeight * 0.085;
     this.fog.color.copy(pass.fogColor);
     const flicker = 0.92 + 0.08 * Math.sin(time * 9.1) * Math.sin(time * 5.3);
     // Dead lanterns are grey paper, not black holes.

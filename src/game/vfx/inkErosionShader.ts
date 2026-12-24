@@ -70,6 +70,8 @@ void main() {
   vec2 c = vUv * 2.0 - 1.0;
   float r = length(c);
   float a = atan(c.x, c.y);
+  // Noise is sampled on the circle: on the angle itself it would tear where atan wraps.
+  vec2 dir = c / max(r, 1e-4);
 
 #if KIND == 0
   // Brush ribbon: u runs along the swing, v from the inner to the outer edge.
@@ -90,15 +92,15 @@ void main() {
   // Ground shock ring.
   float radius = 0.96 * (1.0 - pow(1.0 - p, 3.0));
   float width = mix(0.34, 0.05, p);
-  float wobble = (ink_fbm(vec2(a * 2.6 + uSeed, r * 3.0)) - 0.5) * 0.22;
+  float wobble = (ink_fbm(dir * 2.6 + uSeed + r * vec2(1.7, -2.3)) - 0.5) * 0.22;
   float d = abs(r + wobble * (0.3 + p) - radius + width * 0.5);
-  float streak = ink_fbm(vec2(a * 14.0 + uSeed, r * 2.0 - p));
+  float streak = ink_fbm(dir * 14.0 + uSeed + vec2(0.0, r * 2.0 - p));
   body = smoothstep(width * 0.5, 0.0, d) * smoothstep(p * 0.95 - 0.12, p * 0.95 + 0.10, streak + 0.18);
   rim = body * smoothstep(width * 0.18, 0.0, d);
   body *= step(r, 1.0);
 #elif KIND == 2
   // Splat: ink thrown outward in fingers.
-  float fingers = ink_fbm(vec2(a * 3.4 + uSeed * 3.0, uSeed)) * 0.62 + ink_noise(vec2(a * 11.0, uSeed)) * 0.22;
+  float fingers = ink_fbm(dir * 3.4 + uSeed * 3.0) * 0.62 + ink_noise(dir * 11.0 + uSeed) * 0.22;
   float reach = (0.26 + fingers) * (1.0 - pow(1.0 - min(1.0, p * 2.4), 3.0));
   float mass = smoothstep(reach, reach - 0.14, r);
   float grit = ink_fbm(c * 5.0 + uSeed);
@@ -154,7 +156,7 @@ void main() {
   float arms = 0.5 + 0.5 * sin(swirl + ink_fbm(c * 3.0 + uSeed) * 3.0);
   float env = smoothstep(1.0, 0.72, r) * smoothstep(0.02, 0.16, r);
   float life = smoothstep(0.0, 0.18, p) * smoothstep(1.0, 0.62, p);
-  body = env * smoothstep(0.42, 0.72, arms * (0.55 + 0.6 * ink_fbm(vec2(a * 4.0, r * 9.0 + p * 6.0)))) * life;
+  body = env * smoothstep(0.42, 0.72, arms * (0.55 + 0.6 * ink_fbm(dir * 4.0 + vec2(0.0, r * 9.0 + p * 6.0)))) * life;
   rim = body * smoothstep(0.55, 0.05, r);
 #endif
 

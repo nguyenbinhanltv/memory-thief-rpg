@@ -1,4 +1,4 @@
-import { Color, DataTexture, DoubleSide, LinearFilter, MeshBasicMaterial, MeshToonMaterial, RedFormat, Vector3 } from "three";
+import { Color, DataTexture, DoubleSide, LinearFilter, MeshBasicMaterial, MeshDepthMaterial, MeshToonMaterial, RedFormat, Vector3 } from "three";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
 import { NOISE_GLSL } from "./inkErosionShader";
 
@@ -7,6 +7,8 @@ export const inkShared = {
   uTime: { value: 0 },
   uInk: { value: 0 },
   uRim: { value: new Color("#8fa6d8") },
+  /** Height in pixels of the target being drawn: point sizes depend on it, and the pond has its own. */
+  uPixelHeight: { value: 800 },
   /** The two points the camera must always see: the ronin and the current opponent. */
   uSeeA: { value: new Vector3() },
   uSeeB: { value: new Vector3() },
@@ -33,7 +35,7 @@ export interface InkUniforms {
   uFlashColor: { value: Color };
 }
 
-export type InkMaterial = MeshToonMaterial & { ink: InkUniforms };
+export type InkMaterial = MeshToonMaterial & { ink: InkUniforms; /** Shadow pass that dissolves with the body. */ shadow?: MeshDepthMaterial };
 
 /** Soft three-tone wash: shadow, body, light, with bleeding borders instead of hard cel steps. */
 function washRamp(): DataTexture {
@@ -53,7 +55,15 @@ function washRamp(): DataTexture {
   return texture;
 }
 
-export type Surface = "ink" | "steel" | "foliage" | "scenery";
+export type Surface = "ink" | "steel" | "cloth" | "foliage" | "scenery";
+
+/** Which part of a surface is already gone. Shared by the picture and its shadow. */
+const ERODE_GLSL = /* glsl */ `
+float ink_line(float e) { return mix(0.17, 0.86, e); }
+float ink_eaten(vec3 at) { return ink_fbm(at.xy * 7.0 + at.z * 5.0); }
+`;
+const LOCAL_GLSL = "#include <project_vertex>\n#ifdef INK_CLOTH\nvInkLocal = aRest;\n#else\nvInkLocal = position;\n#endif";
+const LOCAL_HEAD = "varying vec3 vInkLocal;\n#ifdef INK_CLOTH\nattribute vec3 aRest;\n#endif";
 
 /** Creates the shared painterly surface materials. One program per surface kind. */
 export class InkMaterials {
@@ -82,7 +92,7 @@ export class InkMaterials {
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, uniforms, inkShared);
       shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", "#include <common>\nuniform float uTime;\nvarying vec3 vInkWorld;\nvarying vec3 vInkLocal;")
+        .replace("#include <common>", `#include <common>\nuniform float uTime;\nvarying vec3 vInkWorld;\n${LOCAL_HEAD}`)
         .replace(
           "#include <begin_vertex>",
           /* glsl */ `#include <begin_vertex>
@@ -94,7 +104,7 @@ export class InkMaterials {
         )
         .replace(
           "#include <project_vertex>",
-          "#include <project_vertex>\nvInkLocal = position;\nvInkWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;",
+          `${LOCAL_GLSL}\nvInkWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
         );
       shader.fragmentShader = shader.fragmentShader
         .replace(
@@ -105,6 +115,7 @@ export class InkMaterials {
           varying vec3 vInkWorld;
           varying vec3 vInkLocal;
           ${NOISE_GLSL}
+          ${ERODE_GLSL}
           ${CUTAWAY_GLSL}`,
         )
         .replace(
@@ -115,9 +126,9 @@ export class InkMaterials {
           #endif
           float inkEmber = 0.0;
           if (uErode > 0.0) {
-            float eaten = ink_fbm(vInkLocal.xy * 7.0 + vInkLocal.z * 5.0);
-            float line = uErode * 1.05;
-            if (eaten < line - 0.04) discard;
+            float eaten = ink_eaten(vInkLocal);
+            float line = ink_line(uErode);
+            if (uErode >= 1.0 || eaten < line - 0.04) discard;
             inkEmber = smoothstep(line + 0.032, line - 0.01, eaten);
             // Embers breathe, and the cloth ahead of them is already charcoal.
             inkEmber *= 0.62 + 0.55 * ink_noise(vInkLocal.xy * 19.0 + vec2(vInkLocal.z * 13.0, uTime * 5.0));
@@ -125,8 +136,16 @@ export class InkMaterials {
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.012, 0.011, 0.012), inkChar * 0.9);
           }
           // Pigment pooling: broad wash plus fibre.
-          vec2 washUv = vInkWorld.xz * 0.55 + vInkWorld.y * vec2(0.31, 0.47);
-          float wash = ink_fbm(washUv) * 0.7 + ink_noise(vInkWorld.xy * 9.0 + vInkWorld.z * 7.0) * 0.3;
+          #if defined(INK_SCENERY) || defined(INK_FOLIAGE)
+            vec3 pigment = vInkWorld;
+            float wide = 0.55;
+          #else
+            // Painted on the body, so it does not slide when somebody moves.
+            vec3 pigment = vInkLocal;
+            float wide = 2.4;
+          #endif
+          vec2 washUv = pigment.xz * wide + pigment.y * vec2(0.31, 0.47) * wide / 0.55;
+          float wash = ink_fbm(washUv) * 0.7 + ink_noise(pigment.xy * 9.0 + pigment.z * 7.0) * 0.3;
           diffuseColor.rgb *= 0.74 + 0.52 * wash;`,
         )
         .replace(
@@ -148,6 +167,27 @@ export class InkMaterials {
           outgoingLight = mix(outgoingLight, uFlashColor, uFlash * (0.16 + 0.84 * smoothstep(0.25, 0.85, 1.0 - facing)));
           outgoingLight += vec3(2.3, 0.50, 0.09) * inkEmber * (1.0 - 0.6 * uInk);
           #include <opaque_fragment>`,
+        );
+    };
+    if (kind === "ink" || kind === "steel" || kind === "cloth") material.shadow = this.shadow(kind, uniforms);
+    return this.registry.track(material);
+  }
+
+  /** A shadow that is torn wherever the body is torn. */
+  private shadow(kind: Surface, { uErode }: InkUniforms): MeshDepthMaterial {
+    const material = new MeshDepthMaterial();
+    if (kind === "cloth") material.defines = { ...material.defines, INK_CLOTH: "" };
+    material.customProgramCacheKey = () => `ink-shadow-${kind}`;
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uErode = uErode;
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", `#include <common>\n${LOCAL_HEAD}`)
+        .replace("#include <project_vertex>", LOCAL_GLSL);
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", `#include <common>\nuniform float uErode;\nvarying vec3 vInkLocal;\n${NOISE_GLSL}\n${ERODE_GLSL}`)
+        .replace(
+          "#include <alphatest_fragment>",
+          "#include <alphatest_fragment>\nif (uErode > 0.0 && (uErode >= 1.0 || ink_eaten(vInkLocal) < ink_line(uErode) - 0.04)) discard;",
         );
     };
     return this.registry.track(material);

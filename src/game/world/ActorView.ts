@@ -80,7 +80,11 @@ class Actor {
 
   dispose(): void {
     this.root.removeFromParent();
-    for (const m of [this.dress.ink, this.dress.steel, this.dress.glow]) this.registry.release(m);
+    for (const m of [this.dress.ink, this.dress.steel]) {
+      if (m.shadow) this.registry.release(m.shadow);
+      this.registry.release(m);
+    }
+    this.registry.release(this.dress.glow);
   }
 }
 
@@ -104,17 +108,17 @@ export class RoninView extends Actor {
       grip.add(blade);
       this.blades.set(id, blade);
     }
-    const scarf = materials.surface("ink");
+    const scarf = materials.surface("cloth");
     const socket = this.socket("scarf_socket");
     for (const side of [-1, 1]) {
       this.cloths.push(
         new Cloth(socket, scarf, {
           columns: 2, rows: 10, width: 0.085, widthEnd: 0.15, length: side > 0 ? 0.98 : 0.74, color: "#b23c2d", colorEnd: "#5f1d18",
-          drape: new Vector3(side * 0.16, -0.55, -0.5), wind: 3.4,
+          drape: new Vector3(side * 0.16, -0.55, -0.5), wind: 3.4, layer: 0.075,
         }, registry),
       );
     }
-    this.cloakMaterial = materials.surface("ink");
+    this.cloakMaterial = materials.surface("cloth");
     this.cloak = new Cloth(this.socket("cape_socket"), this.cloakMaterial, {
       columns: 7, rows: 9, width: 0.44, widthEnd: 0.82, length: 0.98, color: "#a3a9bd", colorEnd: "#3b4157",
       drape: new Vector3(0, -0.94, -0.26), wind: 1.1,
@@ -144,7 +148,7 @@ export class RoninView extends Actor {
     for (const cloth of this.cloths) cloth.update(simDt, this.root.position, player.yaw);
     this.cloakGone += (this.cloakTarget - this.cloakGone) * (1 - Math.exp(-realDt * 1.8));
     this.cloakMaterial.ink.uErode.value = this.cloakGone;
-    this.cloak.mesh.visible = this.cloakGone < 0.97;
+    this.cloak.mesh.visible = this.cloakGone < 0.99;
     this.fade(realDt);
   }
 
@@ -200,7 +204,7 @@ export class EnemyView extends Actor {
     }
     else if (enemy.state === "dead") this.setErode(MathUtils.clamp((enemy.time - 0.15) / (this.deathTime - 0.3), 0, 1));
     // Half a name leaves half a body: charred, with the light inside showing.
-    else if (enemy.enraged) this.setErode(0.23, 1.45);
+    else if (enemy.enraged) this.setErode(0.12, 1.45);
     else if (this.dress.ink.ink.uErode.value > 0) this.setErode(0);
     this.fade(realDt);
   }

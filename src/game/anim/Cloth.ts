@@ -15,6 +15,8 @@ export interface ClothOptions {
   /** Resting offset of the free end, in the socket's frame. */
   drape: Vector3;
   wind: number;
+  /** Extra distance from the body, so one cloth can lie on top of another. */
+  layer?: number;
 }
 
 const STEP = 1 / 60;
@@ -45,6 +47,8 @@ export class Cloth {
     const geometry = registry.track(new BufferGeometry());
     const colors: number[] = [];
     const index: number[] = [];
+    // Each point's place on the flat cloth: holes and pigment are painted there, not in the world.
+    const flat: number[] = [];
     const top = new Color(options.color);
     const end = new Color(options.colorEnd);
     const c = new Color();
@@ -53,6 +57,9 @@ export class Cloth {
         const fold = columns > 2 ? 0.82 + 0.3 * Math.sin(k * 2.1) : 1;
         c.lerpColors(top, end, r / (rows - 1)).multiplyScalar(fold);
         colors.push(c.r, c.g, c.b);
+        const t = r / (rows - 1);
+        const { width, widthEnd = width, length } = options;
+        flat.push((columns > 1 ? k / (columns - 1) - 0.5 : 0) * (width + (widthEnd - width) * t), -t * length, 0);
         if (r < rows - 1 && k < columns - 1) {
           const a = r * columns + k;
           index.push(a, a + columns, a + 1, a + 1, a + columns, a + columns + 1);
@@ -62,8 +69,10 @@ export class Cloth {
     geometry.setAttribute("position", new Float32BufferAttribute(new Float32Array(count * 3), 3));
     geometry.setAttribute("normal", new Float32BufferAttribute(new Float32Array(count * 3), 3));
     geometry.setAttribute("color", new Float32BufferAttribute(colors, 3));
+    geometry.setAttribute("aRest", new Float32BufferAttribute(flat, 3));
     geometry.setIndex(index);
     this.mesh = new Mesh(geometry, material);
+    if (material?.shadow) this.mesh.customDepthMaterial = material.shadow;
     this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
   }
@@ -135,7 +144,7 @@ export class Cloth {
   }
 
   private simulate(body: Vector3, yaw: number): void {
-    const { columns, rows, width, widthEnd = width, length, wind } = this.options;
+    const { columns, rows, width, widthEnd = width, length, wind, layer = 0 } = this.options;
     const { now, old } = this;
     const v = new Vector3();
     const gust = wind * (0.7 + 0.5 * Math.sin(this.time * 0.9) + 0.3 * Math.sin(this.time * 2.7));
@@ -167,13 +176,13 @@ export class Cloth {
         const dx = now[i]! - body.x;
         const dz = now[i + 2]! - body.z;
         const h = now[i + 1]! - body.y;
-        const radius = h > 1.05 ? 0.2 : 0.2 + (1.05 - h) * 0.12;
+        const radius = layer + (h > 1.05 ? 0.2 : 0.2 + (1.05 - h) * 0.12);
         const d = Math.hypot(dx, dz);
         if (d < radius && d > 1e-4) {
           now[i] = body.x + (dx / d) * radius;
           now[i + 2] = body.z + (dz / d) * radius;
         }
-        const front = (now[i]! - body.x) * sin + (now[i + 2]! - body.z) * cos + 0.03;
+        const front = (now[i]! - body.x) * sin + (now[i + 2]! - body.z) * cos + 0.03 + layer;
         if (front > 0) {
           now[i]! -= sin * front;
           now[i + 2]! -= cos * front;

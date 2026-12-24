@@ -30,17 +30,16 @@ void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
 
 const brightFragment = /* glsl */ `
 uniform sampler2D tSource;
-uniform float uBright;
+uniform int uMode;  // 0 blur, 1 shrink, 2 shrink and keep only what glows
 uniform vec2 uStep;
 varying vec2 vUv;
 void main() {
   vec3 sum = vec3(0.0);
-  if (uBright > 0.5) {
+  if (uMode > 0) {
     for (int x = 0; x < 2; x++) for (int y = 0; y < 2; y++)
       sum += min(texture2D(tSource, vUv + (vec2(x, y) - 0.5) * uStep).rgb, vec3(6.0));
     sum *= 0.25;
-    float l = max(sum.r, max(sum.g, sum.b));
-    sum *= smoothstep(0.75, 1.6, l);
+    if (uMode == 2) sum *= smoothstep(0.75, 1.6, max(sum.r, max(sum.g, sum.b)));
   } else {
     float w[5];
     w[0] = 0.227; w[1] = 0.194; w[2] = 0.121; w[3] = 0.054; w[4] = 0.016;
@@ -77,6 +76,12 @@ vec3 worldAt(vec2 uv) {
   float reach = length(ray);
   return uEye + ray / reach * min(reach, ${SKY_REACH.toFixed(1)});
 }
+float crease(vec2 uv, float d, vec2 o) {
+  float w = 1.0 / d;
+  float wx = 1.0 / eyeDepth(uv - vec2(o.x, 0.0)) + 1.0 / eyeDepth(uv + vec2(o.x, 0.0)) - 2.0 * w;
+  float wy = 1.0 / eyeDepth(uv - vec2(0.0, o.y)) + 1.0 / eyeDepth(uv + vec2(0.0, o.y)) - 2.0 * w;
+  return (abs(wx) + abs(wy)) * d;
+}
 vec3 filmic(vec3 x) {
   return clamp((x * (2.35 * x + 0.05)) / (x * (2.20 * x + 0.62) + 0.13), 0.0, 1.0);
 }
@@ -100,13 +105,16 @@ void main() {
   // Brush outline from depth. 1/depth is linear in screen space across a plane, so its second
   // derivative is zero on flat ground at any angle and only real creases and silhouettes draw.
   float d = eyeDepth(vUv);
-  vec2 o = uTexel * uPixel * mix(1.0, 1.45, ink);
-  float w = 1.0 / d;
-  float wx = 1.0 / eyeDepth(vUv - vec2(o.x, 0.0)) + 1.0 / eyeDepth(vUv + vec2(o.x, 0.0)) - 2.0 * w;
-  float wy = 1.0 / eyeDepth(vUv - vec2(0.0, o.y)) + 1.0 / eyeDepth(vUv + vec2(0.0, o.y)) - 2.0 * w;
-  float bend = (abs(wx) + abs(wy)) * d;
-  float brush = 0.65 + 0.7 * ink_noise(vUv * vec2(210.0, 150.0));
-  float line = smoothstep(0.012, 0.05, bend * brush) * (1.0 - smoothstep(26.0, 58.0, d));
+  vec2 o = uTexel * uPixel;
+  vec2 px = vUv / uTexel / uPixel;
+  float brush = 0.65 + 0.7 * ink_noise(px * 0.16);
+  float line = smoothstep(0.012, 0.05, crease(vUv, d, o) * brush);
+  if (ink > 0.0) {
+    // On paper the brush presses harder in places.
+    float press = smoothstep(0.35, 0.65, ink_noise(px * 0.035 + 7.0));
+    line = max(line, smoothstep(0.024, 0.10, crease(vUv, d, o * 2.0) * brush) * press * ink);
+  }
+  line *= 1.0 - smoothstep(26.0, 58.0, d);
   // Light painted over a line hides it. On paper the strokes are ink, so every line stays.
   line *= 1.0 - smoothstep(0.55, 0.95, max(hdr.r, max(hdr.g, hdr.b))) * (1.0 - ink);
 
@@ -132,7 +140,7 @@ void main() {
   vec2 c = vUv * 2.0 - 1.0;
   float edge = dot(c * vec2(0.82, 0.92), c * vec2(0.82, 0.92));
   color *= mix(1.0 - 0.34 * smoothstep(0.35, 1.7, edge), 1.0 - 0.10 * smoothstep(0.6, 1.8, edge), uInk);
-  float creep = ink_fbm(vUv * vec2(7.0, 5.0) + vec2(0.0, uTime * 0.03)) * 0.9;
+  float creep = uWound > 0.0 ? ink_fbm(vUv * vec2(7.0, 5.0) + vec2(0.0, uTime * 0.03)) * 0.9 : 0.0;
   float wound = smoothstep(1.55 - uWound * 1.25, 1.95 - uWound * 1.15, edge + creep * 0.75);
   color = mix(color, INK * 0.45, wound * min(1.0, uWound * 1.6) * 0.94);
   color = mix(color, INK, uFocus * (0.22 + 0.35 * smoothstep(0.1, 1.6, edge)));
@@ -188,7 +196,7 @@ export class WorldMemoryPass {
     this.blur = registry.track(
       new ShaderMaterial({
         name: "world-memory-blur",
-        uniforms: { tSource: { value: null }, uBright: { value: 0 }, uStep: { value: new Vector2() } },
+        uniforms: { tSource: { value: null }, uMode: { value: 0 }, uStep: { value: new Vector2() } },
         vertexShader: vertex,
         fragmentShader: brightFragment,
         depthTest: false,
@@ -294,18 +302,18 @@ export class WorldMemoryPass {
     size: WebGLRenderTarget,
     [a, b]: [WebGLRenderTarget, WebGLRenderTarget],
   ): void {
-    const { tSource, uBright, uStep } = this.blur.uniforms;
+    const { tSource, uMode, uStep } = this.blur.uniforms;
     const step = uStep!.value as Vector2;
     this.mesh.material = this.blur;
-    const draw = (source: Texture, bright: boolean, x: number, y: number, to: WebGLRenderTarget) => {
+    const draw = (source: Texture, mode: number, x: number, y: number, to: WebGLRenderTarget) => {
       tSource!.value = source;
-      uBright!.value = bright && size === this.source ? 1 : 0;
+      uMode!.value = mode;
       step.set(x, y);
       renderer.setRenderTarget(to);
       renderer.render(this.scenePlane, this.camera);
     };
-    draw(from, true, 2 / size.width, 2 / size.height, a);
-    draw(a.texture, false, 1 / a.width, 0, b);
-    draw(b.texture, false, 0, 1 / a.height, a);
+    draw(from, size === this.source ? 2 : 1, 2 / size.width, 2 / size.height, a);
+    draw(a.texture, 0, 1 / a.width, 0, b);
+    draw(b.texture, 0, 0, 1 / a.height, a);
   }
 }
