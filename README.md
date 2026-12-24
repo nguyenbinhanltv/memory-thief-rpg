@@ -58,6 +58,12 @@ The touch controls show when the pointer is coarse. They end in the same command
 (`src/game/engine/Input.ts`), so the rules are the same. A phone held upright is asked to turn. There is
 no sound yet.
 
+## Put it online
+
+The game runs at <https://memory-thief.alandev.io.vn>. `deploy/release.sh` checks and builds it, then rolls
+that exact build out to a k3s cluster. The code stays private: only `dist/` is published, without source
+maps, on the branch `play-memory-thief` of the public portfolio repository.
+
 ## Rules
 
 **Memories.** Five skill memories and three quiet ones, in three domains: Combat, World and Bond.
