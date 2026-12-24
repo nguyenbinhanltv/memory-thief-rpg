@@ -888,6 +888,7 @@ try {
   await page.waitForTimeout(80);
   const mourning = await state();
   const lastWords = await page.locator('.toast[data-voice="boss"]').isVisible();
+  const badge = await page.locator(".status .badge").innerText();
   await until((s) => s.camera === "witness", 400);
   await step(90);
   await page.waitForTimeout(80);
@@ -897,7 +898,17 @@ try {
     mourning.camera === "follow" && mourning.npc.allegiance === "Stranger" && lastWords && then.camera === "witness" && then.npc.line === "turn-stranger-name" && then.face.eyes === 1 && then.charred !== null && then.words.startsWith("Vô Trần"),
     `${mourning.camera} ${mourning.npc.allegiance}, words ${lastWords} -> ${then.camera} ${then.npc.line}`,
   );
+  check("nothing on the screen gives it away before", badge === "Đồng minh", badge);
   await step(90);
+
+  // F was down all the while: the next number is a plain skill until it is pressed again.
+  await forgets([-2, 1.6, false], byHand);
+  await step(120);
+  await page.keyboard.press("Digit1");
+  await step(100);
+  const spared = (await state()).deck.find((c) => c.id === "nhat-thiem").decay;
+  await page.keyboard.up("KeyF");
+  check("after the scene no memory burns without its price", spared === "Intact", spared);
 
   // Behind the pause menu he waits, and a new run forgets that he was forgetting.
   await forgets([0.5, 0.5, false], byFall);
@@ -1042,6 +1053,16 @@ try {
   const decided = await state();
   check("what was only imagined leaves nothing behind", decided.world.ink === 0 && decided.world.saturation === 1 && decided.world.lantern === 1 && !decided.lifted, JSON.stringify(decided.world));
   check("the master saw his name held over the fire", decided.npc.line === "weighed-name", decided.npc.line);
+  // Three memories are gone and the dialog opens on his name. Reading it is not picking it up.
+  await fallen("nhat-thiem", "nguyet-luan", "hoang-hon");
+  await step(130);
+  const opened = await page.locator("dialog.purge input:checked").inputValue();
+  await consider("loi-the", 10);
+  await consider("den-long", 10);
+  await page.locator("dialog.purge button[type=submit]").click();
+  await step(60);
+  const innocent = (await state()).npc.line;
+  check("the card the dialog opens on has not been held over the fire", opened === "ten-su-phu" && !innocent?.startsWith("weighed"), `${opened}, ${innocent}`);
   await fallen();
   await consider("ten-su-phu", 20);
   await consider("nguyet-luan", 10);

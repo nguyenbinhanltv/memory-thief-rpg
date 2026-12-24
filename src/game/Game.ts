@@ -101,6 +101,8 @@ export class Game {
   /** The card the player is looking at in the purge dialog, and for how many seconds he has looked at each. */
   private thought: string | null = null;
   private readonly pondered = new Map<string, number>();
+  /** The dialog has opened on this card. Nobody has picked it up yet. */
+  private offered = false;
   /** The dialog leaves the courtyard in sight. */
   private roomy = false;
   /** A World memory has burned: the paper has its place. */
@@ -411,7 +413,7 @@ export class Game {
         this.ui.set({ blade: this.bladeView() });
         break;
       default:
-        if (this.input.burning) {
+        if (this.input.burning && !this.heldOver) {
           this.combat.sacrifice(Number(command.slice(4)));
           this.holdBurn(false);
         } else this.combat.pressSlot(Number(command.slice(4)));
@@ -487,6 +489,7 @@ export class Game {
    */
   imagine(id: string): void {
     if (this.ui.get().phase !== "purge") return;
+    if (id !== this.thought) this.offered = this.thought === null;
     this.thought = id;
     const { memory, pass, ronin, vfx } = this;
     const { player } = this.combat;
@@ -675,7 +678,7 @@ export class Game {
     const wound = this.lastPlace ? 0 : Math.max(0, this.combat.wound - 0.12) * 0.95;
     // While he chooses, the picture has to show what he is choosing.
     this.pass.wound = this.thought !== null && this.roomy ? Math.min(0.3, wound) : wound;
-    if (this.thought !== null) this.pondered.set(this.thought, (this.pondered.get(this.thought) ?? 0) + realDt);
+    if (this.thought !== null && !this.offered) this.pondered.set(this.thought, (this.pondered.get(this.thought) ?? 0) + realDt);
     inkShared.uPixelHeight.value = this.height;
     this.arena.update(this.pass, this.loop.simTime);
     const subject = this.subject();
@@ -790,6 +793,7 @@ export class Game {
   private endWitness(alpha = 1): void {
     if (this.forgetting === null) return;
     // `F` that was down all the while does not cover his question with prices. It has to be pressed again.
+    this.input.holdBurn(false);
     this.heldOver = this.input.burning;
     this.forgetting = null;
     this.vfx.group.visible = true;
@@ -880,7 +884,8 @@ export class Game {
       vfx.spray(this.chest, 36, card.domain === "Bond" ? "lamp" : "ink", 3.4);
       vfx.ring(this.chest, 6.5, card.domain === "World" ? "dusk" : "moon", 1);
       if (!combat.blades().includes(combat.player.blade.id)) combat.player.blade = BLADES.katana;
-      ui.set({ speaker: npc.speaker, blade: this.bladeView(), swallowed: [...combat.swallowed] });
+      this.tellHud();
+      ui.set({ blade: this.bladeView(), swallowed: [...combat.swallowed] });
     });
 
     memory.events.on("reclaim", ({ card }) => {
@@ -890,7 +895,7 @@ export class Game {
       ui.set({ speaker: npc.speaker });
     });
 
-    npc.events.on("change", (state) => ui.set({ npc: state, speaker: npc.speaker, objective: this.objective() }));
+    npc.events.on("change", () => this.tellHud());
     npc.events.on("line", (line) => {
       // While he forgets only his question counts. What he thinks of an anchor set behind the pause menu does not.
       if (this.forgetting !== null && !line.id.startsWith("turn-")) return;
@@ -1366,8 +1371,16 @@ export class Game {
   }
 
   /** Discrete values derived from the simulation. UiBridge ignores the ones that did not change. */
+  /** What the HUD may know of the master. Over the dead boss it waits, like the picture and the question. */
+  private tellHud(): void {
+    const { npc, ui } = this;
+    if (npc.hushed && npc.state.allegiance !== ui.get().npc.allegiance) return;
+    ui.set({ npc: npc.state, speaker: npc.speaker, objective: this.objective() });
+  }
+
   private syncUi(): void {
     const { combat, encounter, memory, npc, ui } = this;
+    if (ui.get().npc !== npc.state) this.tellHud();
     const at = encounter.mentorAt;
     const near = Math.hypot(at.x - combat.player.pos.x, at.z - combat.player.pos.z) < TALK_RANGE;
     const calm = !combat.enemies.some((e) => e.alive);

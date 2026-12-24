@@ -283,6 +283,16 @@ describe("Mentor", () => {
     expect(last().id).not.toMatch(/^weighed/);
   });
 
+  it("forgets out loud, even when something else burns in the silence", () => {
+    const { memory, npc, last, lines } = setup();
+    npc.hushed = true;
+    memory.purge("ten-su-phu", true);
+    memory.purge("nhat-thiem", true);
+    expect(lines).toHaveLength(0);
+    npc.breakSilence();
+    expect(last().id).toBe("turn-stranger-name");
+  });
+
   it("knows when nobody made the ronin burn it", () => {
     const { memory, last } = setup();
     memory.purge("nhat-thiem", true);

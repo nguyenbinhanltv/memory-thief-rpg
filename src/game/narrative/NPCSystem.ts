@@ -93,6 +93,7 @@ export class NPCSystem {
   /** Somebody has just died with his name on his lips. What the master has to say about anything else can wait. */
   hushed = false;
   private held: Trigger | null = null;
+  private heldPurge: PurgeEvent | null = null;
   /** What became of the boss's question for a name. */
   plea: PleaAnswer | null = null;
   private talking: DialogueLine | null = null;
@@ -196,7 +197,12 @@ export class NPCSystem {
   bark(trigger: Trigger): boolean {
     if (this.current.defeated && trigger !== "defeated") return false;
     if (this.hushed) {
-      if (trigger === "purge" || trigger === "turnStranger" || trigger === "turnHostile" || trigger === "defeated") this.held = trigger;
+      // A turn weighs more than whatever else burned in the meantime, and so does the fire that caused it.
+      const turns = trigger === "turnStranger" || trigger === "turnHostile" || trigger === "defeated";
+      if (turns || (trigger === "purge" && (this.held === null || this.held === "purge"))) {
+        this.held = trigger;
+        this.heldPurge = this.lastPurge;
+      }
       return false;
     }
     const line = this.pick(trigger);
@@ -211,6 +217,8 @@ export class NPCSystem {
     this.hushed = false;
     const { held } = this;
     this.held = null;
+    if (held && this.heldPurge) this.lastPurge = this.heldPurge;
+    this.heldPurge = null;
     if (held && this.bark(held)) return true;
     this.bark("bossDown");
     return false;
@@ -292,6 +300,7 @@ export class NPCSystem {
     this.told = false;
     this.hushed = false;
     this.held = null;
+    this.heldPurge = null;
     this.plea = null;
     this.drawIn = null;
     this.talking = null;
