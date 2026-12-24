@@ -6,6 +6,8 @@ import type { Choice, DialogueLine, LineCondition, Trigger } from "./dialogue";
 
 /** Seconds a Stranger waits before he makes up his mind. */
 export const HOSTILE_DELAY = 9;
+/** The line that turns him Hostile gets its own moment before he steps into the fight. */
+export const TURN_BEAT = 3.2;
 
 export type Stage = "prologue" | "wave" | "boss" | "aftermath" | "ended";
 
@@ -66,6 +68,7 @@ export class NPCSystem {
   private combatLost = false;
   private lastPurge: PurgeEvent | null = null;
   private talking: DialogueLine | null = null;
+  private drawIn: number | null = null;
   private readonly unsubscribe: () => void;
 
   constructor(memory: MemoryEngine) {
@@ -102,9 +105,10 @@ export class NPCSystem {
   /** Simulation time only: a paused game never turns the Mentor. */
   update(dt: number): void {
     const { turning } = this.current;
-    if (turning === null) return;
-    if (turning - dt > 0) this.current = { ...this.current, turning: turning - dt };
-    else this.setAllegiance("Hostile");
+    if (turning !== null) {
+      if (turning - dt > 0) this.current = { ...this.current, turning: turning - dt };
+      else this.setAllegiance("Hostile");
+    } else if (this.drawIn !== null && (this.drawIn -= dt) <= 0) this.maybeEngage();
   }
 
   talk(): boolean {
@@ -146,6 +150,7 @@ export class NPCSystem {
   /** His memory of the ronin is gone: he stops fighting because he no longer knows whom. */
   hollowOut(): void {
     const from = this.current.allegiance;
+    this.drawIn = null;
     this.patch({ allegiance: "Stranger", hints: false, buff: null, turning: null, engaged: false, hollow: true });
     this.events.emit("allegiance", { from, to: "Stranger" });
     this.bark("hollow");
@@ -175,6 +180,7 @@ export class NPCSystem {
     this.stage = "prologue";
     this.combatLost = false;
     this.lastPurge = null;
+    this.drawIn = null;
     this.talking = null;
     this.events.emit("change", this.current);
   }
@@ -212,11 +218,12 @@ export class NPCSystem {
     });
     this.events.emit("allegiance", { from, to });
     this.bark(to === "Stranger" ? "turnStranger" : "turnHostile");
-    this.maybeEngage();
+    if (to === "Hostile") this.drawIn = TURN_BEAT;
   }
 
   /** A hostile Mentor joins the boss fight, or steps in once the boss is gone. */
   private maybeEngage(): void {
+    this.drawIn = null;
     const { allegiance, engaged, defeated } = this.current;
     if (allegiance !== "Hostile" || engaged || defeated) return;
     if (this.stage !== "boss" && this.stage !== "aftermath") return;

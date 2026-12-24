@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { MemoryEngine } from "../src/game/engine/MemoryEngine";
 import { DIALOGUE } from "../src/game/narrative/dialogue";
 import { decideEnding } from "../src/game/narrative/endings";
-import { HOSTILE_DELAY, NPCSystem } from "../src/game/narrative/NPCSystem";
+import { HOSTILE_DELAY, NPCSystem, TURN_BEAT } from "../src/game/narrative/NPCSystem";
+import { objectiveFor } from "../src/game/narrative/objective";
 import type { SpokenLine } from "../src/game/narrative/NPCSystem";
 
 function setup() {
@@ -75,6 +76,49 @@ describe("Mentor", () => {
     expect(last().id).toBe("engage-boss");
     npc.setStage("aftermath");
     expect(engaged).toBe(1);
+  });
+
+  it("lets the line that turns him be heard before he attacks", () => {
+    const { memory, npc, last } = setup();
+    let engaged = 0;
+    npc.events.on("engage", () => (engaged += 1));
+    npc.setStage("boss");
+    memory.purge("ten-su-phu");
+    npc.update(HOSTILE_DELAY + 0.1);
+    expect(last().id).toBe("turn-hostile");
+    expect(engaged).toBe(0);
+    npc.update(TURN_BEAT + 0.1);
+    expect(last().id).toBe("engage-boss");
+    expect(engaged).toBe(1);
+  });
+
+  it("knows the boss is dead when he is asked", () => {
+    const talkAfter = (...burned: string[]) => {
+      const { memory, npc, last } = setup();
+      for (const id of burned) memory.purge(id);
+      npc.setStage("aftermath");
+      npc.talk();
+      return last().id;
+    };
+    expect(talkAfter()).toBe("after-greet");
+    expect(talkAfter("nhat-thiem")).toBe("after-combat");
+    expect(talkAfter("hoang-hon")).toBe("after-world");
+    expect(talkAfter("hoang-hon", "nhat-thiem", "ho-soi-trang")).toBe("after-world");
+    expect(talkAfter("hoang-hon", "ho-soi-trang", "den-long")).toBe("after-white");
+  });
+
+  it("is named in the objective while he has to be beaten", () => {
+    const { memory, npc } = setup();
+    expect(objectiveFor("prologue", npc.state, false)).toContain("Nói chuyện");
+    expect(objectiveFor("prologue", npc.state, true)).toBe("Bước vào giữa sân");
+    npc.setStage("aftermath");
+    expect(objectiveFor("aftermath", npc.state, true)).toBe("Lắng nghe điều còn lại");
+    memory.purge("ten-su-phu");
+    expect(objectiveFor("aftermath", npc.state, true)).toContain("Giữ khoảng cách");
+    npc.update(HOSTILE_DELAY + 0.1);
+    npc.update(TURN_BEAT + 0.1);
+    expect(objectiveFor("boss", npc.state, true)).toBe("Hạ Kẻ Nuốt Tên và Người Cầm Đèn");
+    expect(objectiveFor("aftermath", npc.state, true)).toBe("Hạ Người Cầm Đèn");
   });
 
   it("previews the consequence before the player confirms", () => {

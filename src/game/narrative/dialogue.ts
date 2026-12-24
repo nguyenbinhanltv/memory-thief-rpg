@@ -119,6 +119,39 @@ export const DIALOGUE: DialogueLine[] = [
   },
   { id: "ally-world-3", trigger: "talk", when: { allegiance: "Ally", worldLost: [3, 9] }, priority: 8, text: "Tối.", choices: [LEAVE] },
 
+  // Talking to an Ally once the boss is dead
+  {
+    id: "after-greet",
+    trigger: "talk",
+    when: { allegiance: "Ally", bossDown: true, combatLost: false, worldLost: [0, 0] },
+    priority: 10,
+    text: "Nó từng đứng đúng chỗ con đang đứng, hỏi ta đúng câu con sắp hỏi.",
+    choices: [
+      { id: "name", label: "Người còn nhớ tên nó không?", goto: "after-name" },
+      { id: "fear", label: "Con có thành như nó không?", goto: "after-fear" },
+      LEAVE,
+    ],
+  },
+  { id: "after-name", trigger: null, text: "Tuyết Hành. Ta đặt tên ấy vào một sáng tuyết. Từ giờ con giữ giúp ta.", choices: [LEAVE] },
+  { id: "after-fear", trigger: null, text: "Mỗi lần con đốt, ta đều đếm. Hôm nay ta chưa phải đếm lần nào.", choices: [LEAVE] },
+  {
+    id: "after-combat",
+    trigger: "talk",
+    when: { allegiance: "Ally", bossDown: true, combatLost: true, worldLost: [0, 0] },
+    priority: 10,
+    text: "Về thôi. Ta dạy lại từ đầu. Mười năm nữa cũng được.",
+    choices: [LEAVE],
+  },
+  {
+    id: "after-world",
+    trigger: "talk",
+    when: { allegiance: "Ally", bossDown: true, worldLost: [1, 2] },
+    priority: 10,
+    text: "Nắm lấy tay áo ta. Đường xuống núi không còn giống con nhớ đâu.",
+    choices: [LEAVE],
+  },
+  { id: "after-white", trigger: "talk", when: { allegiance: "Ally", bossDown: true, worldLost: [3, 9] }, priority: 10, text: "Đi thôi, con.", choices: [LEAVE] },
+
   // Talking to a Stranger
   {
     id: "stranger-greet",

@@ -15,7 +15,7 @@ import { createRandom } from "./engine/random";
 import { previewBurn } from "./narrative/consequences";
 import { exportRun } from "./narrative/endings";
 import { NPCSystem } from "./narrative/NPCSystem";
-import type { Stage } from "./narrative/NPCSystem";
+import { objectiveFor } from "./narrative/objective";
 import type { Domain, SkillId, Vec2 } from "./types";
 import { UiBridge } from "./UiBridge";
 import { InkMaterials, inkShared } from "./vfx/inkMaterial";
@@ -41,14 +41,6 @@ const SKILL_TONE: Record<SkillId, Tone> = {
   thich_hon: "cinnabar",
   van_danh: "spirit",
   thon_danh: "spirit",
-};
-
-const OBJECTIVES: Record<Stage, string> = {
-  prologue: "Nói chuyện với Sư phụ, rồi bước vào giữa sân",
-  wave: "Hạ những kẻ Vô Danh",
-  boss: "Hạ Kẻ Nuốt Tên",
-  aftermath: "Lắng nghe điều còn lại",
-  ended: "",
 };
 
 export interface GameOptions {
@@ -95,6 +87,8 @@ export class Game {
   /** Seconds the camera stays on the Mentor for a story beat. */
   private beatLeft = 0;
   private autoMentor = false;
+  private logFromPause = false;
+  private talked = false;
   private hudClock = 0;
   private perf = { time: 0, frames: 0, worst: 0 };
   private slowSpans = 0;
@@ -114,7 +108,7 @@ export class Game {
     this.npc = new NPCSystem(this.memory);
     this.ui = new UiBridge({
       phase: "loading", progress: 0, error: null, memory: this.memory.state, npc: this.npc.state, speaker: this.npc.speaker,
-      line: null, purge: null, extract: null, parryCue: null, canTalk: false, foe: null, objective: OBJECTIVES.prologue,
+      line: null, purge: null, extract: null, parryCue: null, canTalk: false, foe: null, objective: "",
       blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, logOpen: false, perfOpen: false, summary: null,
     });
 
@@ -225,7 +219,7 @@ export class Game {
     this.combat.reset(this.spawnPlayer, Math.PI);
     this.encounter.reset();
     this.purgeIn = this.slowLeft = this.barkLeft = this.beatLeft = 0;
-    this.autoMentor = false;
+    this.autoMentor = this.logFromPause = this.talked = false;
     this.pass.setTarget(worldLayers(this.memory), true);
     this.pass.wound = 0;
     this.pass.focus = 0;
@@ -239,7 +233,7 @@ export class Game {
     this.rig.update(0, 0, this.subject(), true);
     this.ui.set({
       phase, line: null, purge: null, extract: null, parryCue: null, canTalk: false, foe: null, toast: null, summary: null,
-      logOpen: false, speaker: this.npc.speaker, blade: this.bladeView(),
+      logOpen: false, speaker: this.npc.speaker, blade: this.bladeView(), objective: this.objective(),
     });
     if (phase === "playing") this.npc.bark("start");
   }
@@ -250,9 +244,9 @@ export class Game {
     if (command === "log" && (phase === "playing" || phase === "paused")) return this.toggleLog();
     if (command === "pause") {
       if (this.ui.get().logOpen) return this.toggleLog();
+      if (phase === "paused") return this.setPaused(false);
       if (this.npc.inConversation) return this.npc.closeTalk();
-      if (phase === "playing" || phase === "paused") this.setPaused(phase === "playing");
-      return;
+      return this.setPaused(true);
     }
     if (phase !== "playing" || this.purgeIn > 0) return;
     if (this.npc.inConversation) {
@@ -296,10 +290,11 @@ export class Game {
   }
 
   toggleLog(): void {
-    const logOpen = !this.ui.get().logOpen;
-    this.ui.set({ logOpen });
-    // Reading the log stops the fight.
-    this.setPaused(logOpen);
+    const { logOpen, phase } = this.ui.get();
+    if (!logOpen) this.logFromPause = phase === "paused";
+    this.ui.set({ logOpen: !logOpen });
+    // Reading the log stops the fight. Closing it goes back to where it was opened from.
+    this.setPaused(!logOpen || this.logFromPause);
   }
 
   togglePerf(): void {
@@ -332,6 +327,12 @@ export class Game {
   forcePurge(domain: Domain, id?: string): MemoryCard | null {
     const card = id ? this.memory.find(id) : this.memory.firstBurnable(domain);
     return card ? (this.memory.purge(card.id)?.card ?? null) : null;
+  }
+
+  /** Where the ronin is drawn, for tests. */
+  get roninAt(): { x: number; z: number } {
+    const { x, z } = this.ronin.root.position;
+    return { x, z };
   }
 
   dispose(): void {
@@ -455,8 +456,10 @@ export class Game {
       ui.set({ speaker: npc.speaker });
     });
 
-    npc.events.on("change", (state) => ui.set({ npc: state, speaker: npc.speaker }));
+    npc.events.on("change", (state) => ui.set({ npc: state, speaker: npc.speaker, objective: this.objective() }));
     npc.events.on("line", (line) => {
+      if (line.mode === "talk") this.talked = true;
+      ui.set({ objective: this.objective() });
       ui.set({ line });
       this.barkLeft = line.mode === "bark" ? BARK_TIME : 0;
     });
@@ -466,8 +469,9 @@ export class Game {
       vfx.ring(this.scratch.set(encounter.mentorAt.x, 0, encounter.mentorAt.z), 3, to === "Hostile" ? "cinnabar" : "moon", 0.9);
     });
 
-    encounter.events.on("stage", (stage) => ui.set({ objective: OBJECTIVES[stage] }));
+    encounter.events.on("stage", () => ui.set({ objective: this.objective() }));
     encounter.events.on("ended", (summary) => {
+      combat.settle();
       this.loop.paused = false;
       ui.set({ phase: "ended", summary, line: null, foe: null, extract: null, canTalk: false });
     });
@@ -541,7 +545,7 @@ export class Game {
       const label = bond ? `lại “${bond.name}”` : (next?.name ?? move.name);
       ui.set({ extract: { key: ++this.key, move: label, available: bond !== null || next !== undefined } });
     });
-    c.on("extract", ({ enemy, move, skill }) => {
+    c.on("extract", ({ enemy, move, skill, kept }) => {
       this.loop.hitStop(60);
       this.rig.punch(0.7);
       const at = this.point(enemy, enemy.def.height * 0.6);
@@ -551,8 +555,8 @@ export class Game {
       vfx.spray(at, 110, tone, 4.6, { homing: true, size: 1.25 });
       vfx.streak(at, Math.atan2(this.chest.x - at.x, this.chest.z - at.z), at.distanceTo(this.chest), 0.55, tone, 0.7);
       ui.set({ extract: null, blade: this.bladeView() });
-      this.toast(`Đã đoạt: ${move.name}`);
-      npc.bark("steal");
+      this.toast(kept ? `Đã đoạt: ${move.name}` : "Nó đã mất đòn, nhưng ngươi không còn chỗ để nhớ");
+      if (kept) npc.bark("steal");
     });
     c.on("reclaim", ({ enemy, card }) => {
       this.loop.hitStop(60);
@@ -720,6 +724,10 @@ export class Game {
 
   private toast(text: string): void {
     this.ui.set({ toast: { key: ++this.key, text } });
+  }
+
+  private objective(): string {
+    return objectiveFor(this.encounter.stage, this.npc.state, this.talked);
   }
 
   private bladeView() {

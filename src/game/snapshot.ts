@@ -24,6 +24,7 @@ export function createDebugApi(game: Game) {
       return {
         phase: ui.phase,
         uiRevision: game.ui.revision,
+        objective: ui.objective,
         stage: encounter?.stage ?? null,
         tick: loop.tick,
         time: encounter?.time ?? 0,
@@ -34,6 +35,7 @@ export function createDebugApi(game: Game) {
           z: combat.player.pos.z,
           blade: combat.player.blade.id,
           composure: combat.composure,
+          view: game.roninAt,
         },
         enemies: (combat?.enemies ?? []).map((e) => ({
           kind: e.def.kind,

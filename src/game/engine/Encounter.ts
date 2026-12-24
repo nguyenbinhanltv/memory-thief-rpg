@@ -19,6 +19,9 @@ export interface SpawnPoints {
   grunts: [Vec2, Vec2];
 }
 
+/** Seconds between the last blow and the ending screen. */
+export const FAREWELL = 9;
+
 /** The order of the vertical slice: talk, two waves, the boss, whatever the Mentor became, an ending. */
 export class Encounter {
   readonly events = new Emitter<EncounterEvents>();
@@ -52,6 +55,8 @@ export class Encounter {
     this.npc.update(dt);
     const { player, enemies } = this.combat;
     const quiet = enemies.every((e) => !e.alive);
+    // Nothing arrives and nothing ends while somebody is talking.
+    const calm = this.npc.inConversation ? 0 : dt;
     switch (this.stage) {
       case "prologue":
         // Crossing the centre of the courtyard starts the fight.
@@ -59,10 +64,10 @@ export class Encounter {
         break;
       case "wave":
         if (!quiet) this.rest = 0;
-        else if ((this.rest += dt) > (this.wave === 1 ? 1.6 : 3.4)) {
+        else if ((this.rest += calm) > (this.wave === 1 ? 1.6 : 3.4)) {
           if (this.wave === 1) this.spawnWave(2);
           else this.startBoss();
-        } else if (this.wave === 2 && this.rest - dt === 0) this.npc.bark("waveClear");
+        } else if (this.wave === 2 && calm > 0 && this.rest - calm === 0) this.npc.bark("waveClear");
         break;
       case "boss":
         if (this.boss && !this.boss.alive) {
@@ -74,7 +79,9 @@ export class Encounter {
         this.mentorDown();
         // A Stranger who is still deciding holds the story open. Anyone else closes it.
         if (this.npc.state.turning !== null || (this.mentorFoe && this.mentorFoe.alive)) this.rest = 0;
-        else if ((this.rest += dt) > 5) this.finish(true);
+        // Time to walk over and talk. After a talk the story closes shortly.
+        else if (this.npc.inConversation) this.rest = Math.max(this.rest, FAREWELL - 1.5);
+        else if ((this.rest += calm) > (this.npc.state.defeated ? FAREWELL - 4 : FAREWELL)) this.finish(true);
         break;
     }
     if (this.stage === "boss") this.mentorDown();
