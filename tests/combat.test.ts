@@ -3,6 +3,7 @@ import { BLAZE, INNER_FIRE } from "../src/game/combat/CombatSystem";
 import { EXTRACT_WINDOW } from "../src/game/combat/EnemyAI";
 import { inShape, PARRY_LEAD, STOLEN_CARDS } from "../src/game/combat/moves";
 import { CameraRig } from "../src/game/engine/CameraRig";
+import { EULOGY } from "../src/game/engine/Encounter";
 import { FIXED_STEP, GameLoop } from "../src/game/engine/GameLoop";
 import { previewBurn } from "../src/game/narrative/consequences";
 import { lastWords } from "../src/game/narrative/lastWords";
@@ -470,9 +471,9 @@ describe("Burning by choice", () => {
   it("names the anchor that melts with it", () => {
     const { memory, npc } = duel("boss");
     memory.togglePin("loi-the");
-    expect(previewBurn(memory.find("nhat-thiem")!, memory, npc).fate).toEqual(["Neo trên “Lời Thề Tông Môn” tan theo."]);
+    expect(previewBurn(memory.find("nhat-thiem")!, memory, npc).body).toContain("Neo trên “Lời Thề Tông Môn” tan theo.");
     memory.togglePin("loi-the");
-    expect(previewBurn(memory.find("nhat-thiem")!, memory, npc).fate).toEqual([]);
+    expect(previewBurn(memory.find("nhat-thiem")!, memory, npc).body.join()).not.toContain("Neo trên");
   });
 
   it("holds the dusk three times as long when it burns", () => {
@@ -853,6 +854,20 @@ describe("Lowering the sword", () => {
     expect(npc.state.allegiance).toBe("Ally");
   });
 
+  it("does not let the sword put out a fire that has been paid for", () => {
+    const { combat, memory, parry } = duelToRecognition();
+    parry();
+    parry();
+    combat.player.stand(1);
+    combat.sacrifice(4);
+    for (let i = 0; i < 40 && !combat.burning; i++) combat.update(FIXED_STEP, still);
+    for (let i = 0; i < 20; i++) combat.update(FIXED_STEP, still);
+    const before = memory.state.purges;
+    parry();
+    expect(combat.tryExtract()).toBe(true);
+    expect(memory.state.purges).toBe(before + 1);
+  });
+
   it("hands the anchor back when it was on a move he lays down", () => {
     const { combat, memory, parry } = duelToRecognition();
     memory.togglePin("manh-thich-hon");
@@ -1024,7 +1039,7 @@ describe("Story timing", () => {
     const run = createRun();
     run.encounter.startBoss();
     run.encounter.boss!.hit(1e6, 0, 0);
-    wait(run, 0.1);
+    wait(run, EULOGY + 0.1);
     expect(run.encounter.stage).toBe("aftermath");
     run.npc.talk();
     wait(run, 30);
@@ -1071,6 +1086,27 @@ describe("Story timing", () => {
       expect(encounter.stage).toBe("aftermath");
       expect(encounter.mentorFoe).not.toBeNull();
     }
+  });
+
+  it("lets the dead have the last word", () => {
+    let spoken = 0;
+    for (let seed = 1; seed <= 20; seed++) {
+      const died: { kind: string; at: number }[] = [];
+      const said: { id: string; at: number }[] = [];
+      const run = play(seed, { parry: 0.6, extract: true }, 600, ({ combat, npc, encounter }) => {
+        combat.events.on("enemyHit", ({ enemy, killed }) => killed && died.push({ kind: enemy.def.kind, at: encounter.time }));
+        npc.events.on("line", (line) => said.push({ id: line.id, at: encounter.time }));
+      });
+      expect(run.summary).not.toBeNull();
+      const boss = died.find((d) => d.kind === "boss")!;
+      const lastSoldier = died.filter((d) => d.kind === "grunt").at(-1)!;
+      const after = (t: number, within: number) => said.filter((line) => line.at >= t && line.at < t + within).map((line) => line.id);
+      expect(after(boss.at, 3).filter((id) => /^(down|hollow-down|engage)/.test(id)), `seed ${seed}`).toEqual([]);
+      expect(after(lastSoldier.at, 1.5).filter((id) => id.startsWith("wave")), `seed ${seed}`).toEqual([]);
+      spoken += said.filter((line) => line.id.startsWith("down")).length;
+    }
+    // Nobody keeps silent for good, either.
+    expect(spoken).toBeGreaterThanOrEqual(18);
   });
 
   it("does not send the next wave into a conversation", () => {

@@ -1,5 +1,6 @@
 import { MathUtils, NoToneMapping, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
 import { Soundscape } from "./audio/Soundscape";
+import { THROATS } from "./audio/speech";
 import { wireSound } from "./audio/wireSound";
 import { CombatSystem, RECLAIM_BELOW } from "./combat/CombatSystem";
 import type { DenyReason } from "./combat/CombatSystem";
@@ -299,6 +300,7 @@ export class Game {
     this.npc.last = lastEnding();
     // Whoever burned everything last time finds the title still blank. Colour comes back when he walks in.
     this.pass.setTarget(phase === "title" && this.npc.last === "no-self" ? BLANK_WORLD : worldLayers(this.memory), true);
+    this.arena.reset(this.pass);
     this.pass.setOrigin(0, 0);
     this.pass.wound = 0;
     this.pass.focus = 0;
@@ -492,11 +494,11 @@ export class Game {
     const paper = this.pass.current.ink > 0.3;
     if (this.ronin.footfall) {
       this.sound.play("step");
-      if (paper) vfx.footprint(this.ronin.footfall, this.ronin.root.rotation.y);
+      if (paper) vfx.footprint(this.ronin.footfall, this.ronin.footYaw);
     }
     for (const view of this.enemyViews.values()) {
       view.update(simDt, realDt, alpha);
-      if (paper && view.footfall) vfx.footprint(view.footfall, view.root.rotation.y);
+      if (paper && view.footfall) vfx.footprint(view.footfall, view.footYaw);
     }
     if (this.mentor.root.visible) {
       const settled = this.encounter.stage === "prologue" || this.encounter.stage === "ended" || this.npc.state.hollow;
@@ -541,7 +543,9 @@ export class Game {
       pond: memory.layerStrength("reflection"),
       lantern: memory.layerStrength("lantern"),
       name: memory.bondStrength("name"),
-      fight: phase === "title" || !foes.length ? 0 : foes.some((e) => e.def.kind !== "grunt") ? 2 : 1,
+      // Whoever won is still standing there on the last page. The drums are not.
+      fight: phase === "title" || phase === "ended" || !foes.length ? 0 : foes.some((e) => e.def.kind !== "grunt") ? 2 : 1,
+      hush: this.encounter.hushed,
       frayed: combat.frayed && phase === "playing",
       pace: phase === "purge" ? 0.1 : this.loop.timeScale,
       halted: this.halted,
@@ -597,7 +601,8 @@ export class Game {
     const { player, target, enemies } = this.combat;
     // The boss cannot be targeted while it is being written, but that is exactly what to look at.
     const arriving = this.combat.enemies.find((e) => e.def.kind === "boss" && e.state === "spawn");
-    const focus = arriving ?? target;
+    // Nobody looks away from a man who has just remembered his name.
+    const focus = arriving ?? target ?? (this.encounter.hushed ? this.encounter.boss : null);
     const others = enemies.filter((e) => e.alive && e !== focus && e.state !== "spawn");
     const away = (e: EnemyAI) => Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z) - (e.attacking ? 6 : 0);
     const threat = arriving ? undefined : others.sort((a, b) => away(a) - away(b))[0];
@@ -741,7 +746,9 @@ export class Game {
       vfx.splat(at, heavy ? 1.15 : 0.75, "ink", 0.4);
       vfx.spray(at, heavy ? 22 : 11, enemy.def.kind === "boss" ? "spirit" : "ink", 4.2, { dir });
       if (killed && enemy.def.kind === "grunt") {
-        this.speak(lastWords(this.fallen++ + this.runs * 3, enemy.stolen.size > 0), "soldier");
+        const words = lastWords(this.fallen++ + this.runs * 3, enemy.stolen.size > 0);
+        this.speak(words, "soldier");
+        this.sound.say(words, THROATS.soldier);
       }
       if (killed && enemy.def.kind === "boss") {
         this.bossSays("dying", { mentorDown: npc.state.defeated, answered: this.bothCalled, worldLost: npc.worldLost });
@@ -1021,7 +1028,10 @@ export class Game {
   }
 
   private bossSays(moment: BossMoment, facts?: BossFacts): void {
-    this.speak(bossSays(moment, facts), "boss");
+    const words = bossSays(moment, facts);
+    this.speak(words, "boss");
+    // Called by the voice he once obeyed, and dying with his name back, he sounds like a man again.
+    this.sound.say(words, { ...THROATS.boss, range: moment === "called" || moment === "dying" ? 1 : 0 });
   }
 
   private speak(words: string, who: Voice): void {
@@ -1049,7 +1059,7 @@ export class Game {
     const near = Math.hypot(at.x - combat.player.pos.x, at.z - combat.player.pos.z) < TALK_RANGE;
     const calm = !combat.enemies.some((e) => e.alive);
     // While the picture holds on him, his line must be heard: a second tap of `E` is not a question.
-    const canTalk = near && calm && this.beatLeft <= 0 && !npc.inConversation && !npc.state.defeated && !encounter.mentorFoe?.alive && encounter.stage !== "ended";
+    const canTalk = near && calm && this.beatLeft <= 0 && !encounter.hushed && !npc.inConversation && !npc.state.defeated && !encounter.mentorFoe?.alive && encounter.stage !== "ended";
     const state = ui.get();
     if (state.canTalk !== canTalk) ui.set({ canTalk });
     if (state.extract) {

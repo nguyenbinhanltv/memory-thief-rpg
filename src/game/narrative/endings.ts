@@ -66,10 +66,14 @@ interface Outcome {
   mentorDefeated: boolean;
   /** He recognised the ronin before he fell. */
   mentorKnew: boolean;
+  /** The master told him again what he had burned. */
+  told?: boolean;
 }
 
+const TOLD = " Dọc đường người kể lại cho ngươi nghe chuyện ấy. Ngươi nghe như chuyện của ai khác, mà vẫn thấy ấm.";
+
 /** The ending's own words, told about this run and not about runs like it. First match wins. */
-export function endingText(memory: MemoryEngine, { ending, survived, mentorDefeated, mentorKnew }: Outcome): string {
+export function endingText(memory: MemoryEngine, { ending, survived, mentorDefeated, mentorKnew, told }: Outcome): string {
   const burned = memory.state.log.filter((entry) => entry.kind === "purged");
   const kept = memory.cards().find((card) => card.pinned);
   if (!survived && kept) return `Ngươi giữ “${kept.name}” đến cùng. Nó ở lại. Ngươi thì không.`;
@@ -102,7 +106,7 @@ export function endingText(memory: MemoryEngine, { ending, survived, mentorDefea
       burned.some((e) => e.cardId === "ho-soi-trang") && "quên một mặt hồ",
       burned.some((e) => e.cardId === "den-long") && "quên một đêm hội",
     ].filter(Boolean);
-    return `Ngươi ${lost.join(", ")}. Nhưng ngươi còn biết ai cầm đèn đi trước mình, và ngươi thưa khi người ấy gọi tên.`;
+    return `Ngươi ${lost.join(", ")}. Nhưng ngươi còn biết ai cầm đèn đi trước mình, và ngươi thưa khi người ấy gọi tên.${told ? TOLD : ""}`;
   }
   return ENDINGS[ending].text;
 }

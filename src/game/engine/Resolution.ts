@@ -18,8 +18,10 @@ export class Resolution {
   /** Fewer steps than this proved too many pixels. */
   private least = 0;
   private sinceUp = Infinity;
-  /** Frame rate at which resolution proved not to be the brake: a 30 Hz screen, or a slow processor. 0: open. */
+  /** Resolution was not what held it back: a 30 Hz screen, or a slow processor. */
   private pointless = 0;
+  /** Frame rate before the first step down. */
+  private before = 0;
   /** Frame rate at the lowest scale while full resolution is on trial, 0 otherwise. */
   private trial = 0;
   /** The trial was lost: this machine needs the lowest scale in its worst moments. */
@@ -51,12 +53,14 @@ export class Resolution {
         return this.proven;
       }
       if (this.step === STEPS) {
-        if (this.proven) return false;
+        // Already clearly faster than full resolution was: nothing to try.
+        if (this.proven || fps >= this.before * 1.1) return false;
         this.trial = fps;
         this.step = 0;
         return true;
       }
       this.pointless = 0;
+      if (this.step === 0) this.before = Math.max(this.before, fps);
       this.step += 1;
       if (this.sinceUp <= RELAPSE) this.least = this.step;
       return true;
@@ -74,7 +78,7 @@ export class Resolution {
   reset(): void {
     this.slow = this.smooth = this.least = 0;
     this.sinceUp = Infinity;
-    this.pointless = this.trial = 0;
+    this.pointless = this.trial = this.before = 0;
     this.proven = false;
   }
 }

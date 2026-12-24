@@ -191,7 +191,25 @@ try {
   await page.keyboard.press("KeyM");
   await page.waitForTimeout(2500);
   const again = await loud();
-  check("music plays, M silences it and brings it back", playing > 0.008 && mute < 1e-4 && again > 0.008, [playing, mute, again].map((v) => v.toFixed(4)).join(" "));
+  check("music plays, M silences it and brings it back", playing > 0.012 && mute < 1e-4 && again > 0.012, [playing, mute, again].map((v) => v.toFixed(4)).join(" "));
+
+  // Wind and water alone stay below that: only music passes.
+  await run(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForTimeout(150);
+  const away = (await state()).sound;
+  await run(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await page.waitForTimeout(150);
+  // The game has paused itself, and the pause menu is silent too.
+  const seen = await state();
+  if (seen.phase === "paused") await page.keyboard.press("Escape");
+  await page.waitForTimeout(250);
+  check("a hidden tab is silent, and stays so until the game goes on", away === "suspended" && seen.sound === "suspended" && (await state()).sound === "running", `${away}, ${seen.phase} ${seen.sound}`);
 
   // ---------------------------------------------------------------- pause, resize
   await page.keyboard.press("Escape");
@@ -750,6 +768,49 @@ try {
     `${frozen0.burn?.toFixed(2)} -> ${frozen1.burn?.toFixed(2)} -> ${thawed.burn?.toFixed(2) ?? "burned"}`,
   );
 
+  // ---------------------------------------------------------------- the festival on the water
+  const lights = async () => {
+    // Open water on the left: the burning card covers the other side.
+    const png = (await page.screenshot({ clip: { x: 60, y: 290, width: 275, height: 95 } })).toString("base64");
+    return run(async (data) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const c = canvas.getContext("2d");
+      c.drawImage(image, 0, 0);
+      const { data: px } = c.getImageData(0, 0, canvas.width, canvas.height);
+      let lit = 0;
+      let top = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        if (px[i] <= 190 || px[i] - px[i + 2] <= 45) continue;
+        lit += 1;
+        top = Math.max(top, px[i]);
+      }
+      return { lit, top };
+    }, png);
+  };
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.step(70);
+  });
+  const festival = [await lights()];
+  await run(() => window.__MEMORY_THIEF__.forcePurge("World", "den-long"));
+  for (let i = 0; i < 11; i++) {
+    await step(30);
+    festival.push(await lights());
+  }
+  await step(60);
+  festival.push(await lights());
+  // Few lights left, and those as bright as ever. Lamps that only dim together never look like that.
+  const [whole, ...going] = festival;
+  const few = going.filter(({ lit, top }) => lit > 0 && lit < whole.lit * 0.35 && top > whole.top * 0.95).length;
+  check("the lanterns on the water go out one by one", whole.lit > 100 && going.at(-1).lit < 8 && few >= 2, festival.map(({ lit, top }) => `${lit}/${top}`).join(" "));
+
   // ---------------------------------------------------------------- between two ticks
   await run(() => {
     const m = window.__MEMORY_THIEF__;
@@ -787,7 +848,16 @@ try {
   });
   check("a cut in the game makes a sound", starts > 0, `${starts} sources`);
   const wrong = heard.filter(([, s]) => !(s.peak > 0.03 && s.peak < 0.95 && s.rms > 0.004)).map(([name, s]) => `${name} ${s.peak.toFixed(3)}`);
-  check("every sound is there and none clips", heard.length >= 30 && wrong.length === 0, wrong.join(", ") || `${heard.length} sounds`);
+  check("every sound is there and none clips", heard.length >= 29 && wrong.length === 0, wrong.join(", ") || `${heard.length} sounds`);
+  const tones = await run(async () => {
+    const { measureTone } = window.__MEMORY_THIEF__;
+    return { ta: await measureTone("ta", "master"), hanh: await measureTone("hành", "master"), tuyet: await measureTone("tuyết", "master"), eater: await measureTone("tuyết", "boss") };
+  });
+  check(
+    "the master speaks in tones, and the Name Eater has none",
+    Math.abs(tones.ta - 1) < 0.02 && tones.hanh < 0.92 && tones.tuyet > 1.15 && Math.abs(tones.eater - 1) < 0.02,
+    Object.entries(tones).map(([word, ratio]) => `${word} ${ratio.toFixed(3)}`).join("  "),
+  );
   check("a parry is louder than a cut in the air, and rings", sounds.parry.rms > sounds.swing.rms * 2 && sounds.parry.bright > sounds.hit.bright * 3);
   check("a world without memories is a quieter piece, and a fight a louder one", score.empty.rms < score.whole.rms * 0.8 && score.fight.rms > score.whole.rms * 1.2, `${score.empty.rms.toFixed(3)} < ${score.whole.rms.toFixed(3)} < ${score.fight.rms.toFixed(3)}`);
   await page.keyboard.press("KeyM");

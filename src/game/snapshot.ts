@@ -1,4 +1,4 @@
-import { measureSound } from "./audio/measure";
+import { measureSound, measureTone } from "./audio/measure";
 import type { MoveId } from "./combat/moves";
 import { CAMERA_MODES } from "./engine/CameraRig";
 import type { CameraMode } from "./engine/CameraRig";
@@ -160,6 +160,7 @@ export function createDebugApi(game: Game) {
     exportLog: () => game.exportLog(),
     /** Peak, loudness and length of every sound, rendered offline: nobody hears it. */
     measureSound,
+    measureTone,
 
     /** Compiled shader programs: a new one in the middle of a fight is a hitch. */
     programs: () =>

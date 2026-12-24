@@ -103,6 +103,8 @@ describe("Mentor", () => {
       for (const id of burned) memory.purge(id);
       npc.setStage("aftermath");
       npc.talk();
+      // He asks about what burned first. After that he says what he has to say.
+      if (last().id.startsWith("ask-")) npc.closeTalk(), npc.talk();
       return last().id;
     };
     expect(talkAfter()).toBe("after-greet");
@@ -401,6 +403,63 @@ describe("The Name Eater", () => {
       expect(npc.bark("calledBoth")).toBe(true);
       expect(new Set(said).size).toBe(2);
     }
+  });
+});
+
+describe("The question", () => {
+  const FACTS: Record<string, string> = {
+    "nhat-thiem": "tuyết rơi", "nguyet-luan": "vỡ làm đôi", "hoang-hon": "rời núi", "den-long": "một ngàn", "ho-soi-trang": "khuôn mặt",
+  };
+  const asked = (...burned: string[]) => {
+    const run = setup();
+    for (const id of burned) run.memory.purge(id);
+    run.npc.setStage("aftermath");
+    run.npc.talk();
+    return run;
+  };
+
+  it("can be answered by whoever read the card before it burned", () => {
+    for (const [id, fact] of Object.entries(FACTS)) {
+      const { npc, last, memory } = asked(id);
+      expect(last().id).toBe(`ask-${id}`);
+      // The last way out is still a way out: E must not answer for anybody.
+      expect(last().choices).toHaveLength(4);
+      expect(last().choices.at(-1)!.id).toBe("leave");
+      // Change the card without the question and this fails.
+      const right = last().choices.find((c) => c.id === "right")!;
+      expect(right.label.toLowerCase()).toContain(fact);
+      expect(memory.find(id)!.text.toLowerCase()).toContain(fact);
+      npc.choose("right");
+      expect(last().id).toBe("ask-right");
+      npc.closeTalk();
+      npc.talk();
+      expect(last().id).not.toMatch(/^ask-/);
+      expect(npc.told).toBe(false);
+    }
+  });
+
+  it("gives something back only to an honest answer", () => {
+    const { memory, npc, last } = asked("hoang-hon");
+    npc.choose("honest");
+    expect(last().id).toBe("told-hoang-hon");
+    const text = (told: boolean) => endingText(memory, { ending: "remembered", survived: true, mentorDefeated: false, mentorKnew: false, told });
+    expect(npc.told).toBe(true);
+    expect(text(npc.told)).toContain("kể lại cho ngươi nghe");
+    expect(text(false)).not.toContain("kể lại cho ngươi nghe");
+    npc.reset();
+    expect(npc.told).toBe(false);
+  });
+
+  it("is not asked about other people's memories, in a white world, or by a stranger", () => {
+    expect(asked().last().id).toBe("after-greet");
+    expect(asked("hoang-hon", "ho-soi-trang").last().id).toBe("after-world");
+    expect(asked("nhat-thiem", "ten-su-phu").last().id).not.toMatch(/^ask-/);
+    const run = setup();
+    run.memory.steal(STOLEN_CARDS.van_danh!);
+    run.memory.purge("manh-van-danh");
+    run.npc.setStage("aftermath");
+    run.npc.talk();
+    expect(run.last().id).not.toMatch(/^ask-/);
   });
 });
 

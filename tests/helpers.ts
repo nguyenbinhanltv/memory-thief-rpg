@@ -35,8 +35,9 @@ export interface BotSkill {
 }
 
 /** Plays a run to the end with simple habits and returns what happened. */
-export function play(seed: number, bot: BotSkill, maxSeconds = 600) {
+export function play(seed: number, bot: BotSkill, maxSeconds = 600, watch?: (run: ReturnType<typeof createRun>) => void) {
   const run = createRun(seed);
+  watch?.(run);
   const { memory, combat, encounter, random } = run;
   const dt = 1 / 60;
   let summary: RunSummary | null = null;

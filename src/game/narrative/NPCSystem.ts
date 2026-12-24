@@ -82,6 +82,10 @@ export class NPCSystem {
   private lastPin: MemoryCard | null = null;
   /** Cards he has already seen under the anchor. He says it once. */
   private readonly noticed = new Set<string>();
+  /** Lines marked `once` that have been said. */
+  private readonly said = new Set<string>();
+  /** The ronin admitted that he did not remember, and was told. */
+  told = false;
   private talking: DialogueLine | null = null;
   private drawIn: number | null = null;
   private readonly unsubscribe: () => void;
@@ -240,6 +244,8 @@ export class NPCSystem {
     this.lastPurge = null;
     this.lastPin = null;
     this.noticed.clear();
+    this.said.clear();
+    this.told = false;
     this.drawIn = null;
     this.talking = null;
     this.events.emit("change", this.current);
@@ -298,6 +304,8 @@ export class NPCSystem {
   }
 
   private speak(line: DialogueLine, mode: SpokenLine["mode"]): void {
+    if (line.once) this.said.add(line.id);
+    if (line.id.startsWith("told-")) this.told = true;
     this.events.emit("line", {
       id: line.id,
       speaker: this.speaker,
@@ -311,7 +319,7 @@ export class NPCSystem {
   private pick(trigger: Trigger): DialogueLine | null {
     let best: DialogueLine | null = null;
     for (const line of DIALOGUE) {
-      if (line.trigger !== trigger || !this.matches(line.when, trigger === "pin" ? this.lastPin : this.lastPurge?.card)) continue;
+      if (line.trigger !== trigger || this.said.has(line.id) || !this.matches(line.when, trigger === "pin" ? this.lastPin : this.lastPurge?.card)) continue;
       if (!best || (line.priority ?? 0) > (best.priority ?? 0)) best = line;
     }
     return best;

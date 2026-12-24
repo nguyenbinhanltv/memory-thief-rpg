@@ -296,6 +296,14 @@ export class CombatSystem {
     this.memory.purge(id, true);
   }
 
+  /**
+   * What was stolen and still glows is already spent: it turns to ash before the deck changes. His own
+   * memories keep their glow, so that whoever was called still has time to answer.
+   */
+  private burnOut(): void {
+    for (const id of [...this.spent]) if (this.memory.find(id)?.origin === "stolen") this.consume(id);
+  }
+
   /** Use the memory in an active slot (0-4). */
   useSlot(index: number): boolean {
     const card = this.memory.state.active[index];
@@ -334,6 +342,7 @@ export class CombatSystem {
 
   /** The sword goes down, and with it every move taken from somebody else. */
   private lower(enemy: EnemyAI): void {
+    this.burnOut();
     for (const card of this.memory.letGo()) {
       this.forgetSwallowed(card.id);
       const owner = this.ownerOf(card);
@@ -378,8 +387,7 @@ export class CombatSystem {
       this.events.emit("extractFailed", { enemy: open.enemy });
       return false;
     }
-    // What is still glowing is already spent: it turns to ash before anything new takes its place.
-    for (const id of [...this.spent]) this.consume(id);
+    this.burnOut();
     const seed = STOLEN_CARDS[taken.skill];
     const kept = seed !== undefined && this.memory.steal(seed) !== null;
     if (kept) {

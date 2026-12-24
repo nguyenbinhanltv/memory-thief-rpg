@@ -114,9 +114,11 @@ export function ExtractPrompt({ game, extract }: { game: Game; extract: NonNulla
 
 /** `F` is held. What each memory gives in one last cast, and what goes with it. */
 export function BurnPrices({ options, memory }: { options: BurnPreview[]; memory: MemoryState }) {
+  const anchored = [...memory.active, ...memory.passive].find((card) => card?.pinned);
   return (
     <section className="prices" aria-label="Giá của việc tự đốt">
       <h2>Tự tay đốt: đòn cuối mạnh gấp ba, rồi mất hẳn</h2>
+      {anchored && <p>Đốt gì thì neo trên “{anchored.name}” cũng tan theo.</p>}
       <ul>
         {options.map(({ card, fate, mentor, weakened }) => (
           <li key={card.id} data-pinned={card.pinned || undefined}>

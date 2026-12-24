@@ -46,6 +46,15 @@ describe("Resolution", () => {
     expect(scales.at(-1)).toBe(0.6);
   });
 
+  it("follows a load that doubles in the middle of a run", () => {
+    const resolution = new Resolution();
+    const fps = (scale: number, span: number) => Math.min(60, 1000 / ((4 + 14 * scale ** 2) * (span > 60 && span < 160 ? 2 : 1)));
+    const scales = run(resolution, 420, fps);
+    expect(scales[50]).toBe(1);
+    expect(Math.min(...scales.slice(80, 160))).toBeLessThan(0.9);
+    expect(scales.at(-1)).toBeGreaterThan(0.8);
+  });
+
   it("tries again in a new run", () => {
     const resolution = new Resolution();
     run(resolution, 60, () => 30);

@@ -26,7 +26,7 @@ export interface BurnFate {
 const LAYER_LOSS: Record<WorldLayer, string[]> = {
   twilight: ["Bầu trời mất màu, cảnh vật ngả về mực và giấy."],
   reflection: ["Mặt hồ thôi phản chiếu.", "Tâm không còn tự lành sau mỗi vết thương."],
-  lantern: ["Đèn đá quanh sân tắt.", "Vệt báo đòn dưới đất hiện muộn và mờ."],
+  lantern: ["Đèn đá quanh sân tắt, hoa đăng trên hồ tắt theo từng ngọn.", "Vệt báo đòn dưới đất hiện muộn và mờ."],
 };
 
 /** What a second, third or fourth theft of the same move would still bring. This burn is counted. */
@@ -56,12 +56,10 @@ export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSyst
   if (card.bond === "name") body.push("Khung thoại không còn hiện tên người.");
   // An anchor melts in the next fire, whatever burns in it.
   const anchored = memory.cards().find((c) => c.pinned && c.id !== card.id);
-  const melts = anchored ? [`Neo trên “${anchored.name}” tan theo.`] : [];
-  body.push(...melts);
+  if (anchored) body.push(`Neo trên “${anchored.name}” tan theo.`);
   return {
     card,
     fate: [
-      ...melts,
       ...(fate.owner ? [`${fate.owner} lấy lại đòn này.`, again] : []),
       ...(card.skill === "goi_ten" && npc.state.allegiance !== "Ally" ? ["Gọi cũng không ai thưa."] : []),
       ...(fate.inside ? [`Không ra đòn: nó cháy trong bụng ${fate.inside}.`] : []),

@@ -141,6 +141,17 @@ const SCENES = {
     m.place(-3.4, 3.4);
     m.walk(1, 0.25, 84);
   },
+  "lanterns"(m) {
+    m.step(20);
+    m.setCamera("pond");
+    m.step(60);
+  },
+  "lanterns-out"(m) {
+    m.step(20);
+    m.forcePurge("World", "den-long");
+    m.setCamera("pond");
+    m.step(260);
+  },
   "boss-called"(m) {
     m.step(30);
     m.place(0.6, -1.2, Math.PI);

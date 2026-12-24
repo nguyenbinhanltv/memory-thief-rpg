@@ -21,6 +21,11 @@ export interface SpawnPoints {
 
 /** Seconds between the last blow and the ending screen. */
 export const FAREWELL = 9;
+/** Nobody speaks for this long after the boss's last words. */
+export const EULOGY = 3.6;
+/** The master waits this long after the last soldier, and the boss a while longer. */
+const BREATH = 1.8;
+const BOSS_COMES = 5.2;
 /** How much later the second soldier of a pair arrives, when he does. */
 const STRAGGLE = 1.8;
 
@@ -41,6 +46,8 @@ export class Encounter {
   private rest = 0;
 
   private deal = 0;
+  /** Seconds of silence left over the dead boss. */
+  private eulogy = 0;
   /** Seconds until the late one of the pair arrives. */
   private straggler: number | null = null;
   /** The master has seen the boss use one of his lessons. */
@@ -67,10 +74,15 @@ export class Encounter {
     });
   }
 
+  get hushed(): boolean {
+    return this.eulogy > 0 && this.combat.enemies.every((e) => !e.alive);
+  }
+
   update(dt: number): void {
     if (this.stage === "ended") return;
     this.time += dt;
-    this.npc.update(dt);
+    // Nobody changes sides or draws a staff over a dying man.
+    if (this.eulogy <= 0) this.npc.update(dt);
     const { player, enemies } = this.combat;
     const quiet = enemies.every((e) => !e.alive);
     // Nothing arrives and nothing ends while somebody is talking.
@@ -88,19 +100,26 @@ export class Encounter {
             this.combat.spawn("grunt", this.places()[1]);
           }
         } else if (!quiet) this.rest = 0;
-        else if ((this.rest += calm) > (this.wave === 1 ? 1.6 : 3.4)) {
+        else if ((this.rest += calm) > (this.wave === 1 ? 1.6 : BOSS_COMES)) {
           if (this.wave === 1) this.spawnWave(2);
           else this.startBoss();
-        } else if (this.wave === 2 && calm > 0 && this.rest - calm === 0) this.npc.bark("waveClear");
+        } else if (this.wave === 2 && this.rest >= BREATH && this.rest - calm < BREATH) this.npc.bark("waveClear");
         break;
       case "boss":
         if (this.boss && !this.boss.alive) {
-          this.npc.bark("bossDown");
-          this.enter("aftermath");
+          this.stage = "aftermath";
+          this.rest = 0;
+          this.eulogy = EULOGY;
+          this.events.emit("stage", this.stage);
         }
         break;
       case "aftermath":
         this.mentorDown();
+        if (this.eulogy > 0) {
+          if ((this.eulogy -= dt) > 0) break;
+          this.npc.bark("bossDown");
+          this.npc.setStage("aftermath");
+        }
         // A Stranger who is still deciding holds the story open, and so does an enemy who still stands.
         if (this.npc.state.turning !== null || (this.npc.state.allegiance === "Hostile" && !this.npc.state.defeated)) this.rest = 0;
         // Time to walk over and talk. After a talk the story closes shortly.
@@ -132,6 +151,7 @@ export class Encounter {
       survived,
       mentorDefeated: this.npc.state.defeated,
       mentorKnew: this.npc.recognised,
+      told: this.npc.told,
     };
     this.events.emit("ended", {
       ...outcome,
@@ -144,6 +164,7 @@ export class Encounter {
   /** `deal` 0-3 picks who stands where, and whether the second soldier of a pair comes late. */
   reset(deal = 0): void {
     this.deal = deal;
+    this.eulogy = 0;
     this.straggler = null;
     this.lessonLost = false;
     this.stage = "prologue";
