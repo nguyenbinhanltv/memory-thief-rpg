@@ -41,7 +41,7 @@ function Overlay({ game }: { game: Game }) {
     <>
       {(state.phase === "loading" || state.phase === "error") && <LoadingScreen state={state} />}
       {state.phase === "title" && <TitleScreen game={game} />}
-      {(playing || state.phase === "purge") && <PlayHud game={game} state={state} hidden={state.phase === "purge"} />}
+      {(playing || state.phase === "purge") && <PlayHud game={game} state={state} hidden={state.phase === "purge"} covered={state.phase === "paused"} />}
       {state.phase === "paused" && !state.logOpen && <PauseMenu game={game} />}
       {state.phase === "purge" && state.purge && <PurgeModal game={game} purge={state.purge} purges={state.memory.purges} />}
       {state.phase === "ended" && state.summary && <EndingScreen game={game} state={state} summary={state.summary} />}
@@ -51,9 +51,18 @@ function Overlay({ game }: { game: Game }) {
   );
 }
 
-function PlayHud({ game, state, hidden }: { game: Game; state: UiState; hidden: boolean }) {
+interface PlayHudProps {
+  game: Game;
+  state: UiState;
+  /** Faded out behind the purge dialog. */
+  hidden: boolean;
+  /** Visible but out of reach behind the pause menu or the log. */
+  covered: boolean;
+}
+
+function PlayHud({ game, state, hidden, covered }: PlayHudProps) {
   return (
-    <div className="hud" inert={hidden} data-dim={hidden || undefined}>
+    <div className="hud" inert={hidden || covered} data-dim={hidden || undefined}>
       <StatusPanel state={state} />
       <FoeName foe={state.foe} />
       <TopBar game={game} />
@@ -61,7 +70,7 @@ function PlayHud({ game, state, hidden }: { game: Game; state: UiState; hidden: 
       {state.extract && <ExtractPrompt key={state.extract.key} game={game} extract={state.extract} />}
       {state.toast && <Toast key={state.toast.key} text={state.toast.text} />}
       <div className="lower">
-        {state.canTalk && !state.line && (
+        {state.canTalk && state.line?.mode !== "talk" && (
           <p className="talk-prompt">
             <kbd>E</kbd> Nói chuyện với {state.speaker}
           </p>

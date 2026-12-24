@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Game } from "../game/Game";
 import type { MemoryCard, MemoryState } from "../game/engine/MemoryEngine";
 import { SKILLS } from "../game/combat/moves";
@@ -79,13 +79,20 @@ function Slot({ card, hotkey, small, canPin, onPin }: SlotProps) {
       </li>
     );
   }
+  // A new card in the slot must not inherit the old one's burn.
+  return <Filled key={card.id} card={card} hotkey={hotkey} small={small} canPin={canPin} onPin={onPin} />;
+}
+
+function Filled({ card, hotkey, small, canPin, onPin }: SlotProps & { card: MemoryCard }) {
   const burned = card.decay === "Voided";
+  // Only the moment of burning is animated. A deck that comes back after a talk stays cold.
+  const [cold, setCold] = useState(burned);
+  if (cold && !burned) setCold(false);
   const skill = card.skill ? SKILLS[card.skill] : null;
   return (
     <li
-      // A new card in the slot must not inherit the old one's burn animation.
-      key={card.id}
       className="card"
+      data-burning={(burned && !cold) || undefined}
       data-domain={card.domain}
       data-decay={card.decay}
       data-pinned={card.pinned || undefined}

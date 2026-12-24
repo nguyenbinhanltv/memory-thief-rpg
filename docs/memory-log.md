@@ -13,9 +13,57 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 ## Backlog
 
-Being ranked from a six-way review; see the next round.
+From the review of round 1. Order is provisional; the ranked list replaces it when it arrives.
+
+Bugs
+- [ ] Cloak and scarf leave the body above 60 Hz and in slow motion (`Cloth.update` moves in whole steps).
+- [ ] The hostile master's red lantern lights nothing: its `PointLight` hangs on the hidden model.
+- [ ] Reference shots differ between runs: puppet, cloth, camera and VFX clocks survive `restart()`.
+- [ ] Purge lines say false things about stolen fragments, the pond and the lanterns; "Tối." in a white world.
+- [ ] Without WebGL the page is blank; a lost context lets the fight go on unseen.
+- [ ] Scarf tails cut through the cloak. Feet sink into the stone.
+
+Features
+- [ ] Grunts can be stun-locked by mashing `J`, so the first fight often has nothing to parry.
+- [ ] Burning a stolen fragment gives the move back to its owner.
+- [ ] The pond, the lanterns and blade decay should cost something in play.
+- [ ] The boss's second half should show: its hits swallow a skill until you extract it back.
+- [ ] Skill keys are not buffered; a stolen move should follow straight from the extract.
+- [ ] Pause menu: list the memories you carry, what each key does, and a visible anchor button.
+
+Graphics and GLSL
+- [ ] Stage the boss's entrance: nobody sees it being written into the world.
+- [ ] Ink arrives as a wash front, and lantern light holds it back.
+- [ ] The burning card: thin white-hot ember and real char instead of a peach stain.
+- [ ] A body for each allegiance: the master stands the same as Ally and as Stranger.
+- [ ] Text and focus ring that fail on parchment, worst on the No-Self ending.
+
+Dialogue
+- [ ] "Gọi Tên Người" calls him by name and he never answers.
+- [ ] Parry the hostile master and he starts to recognise his own teaching.
+- [ ] Endings never say that you killed him. No boss intro for an Ally in ink. One steal line, up to five times.
 
 ## Rounds
+
+### 2 (2026-12-24): what the review broke
+
+Six reviewers read a frozen copy of the slice. This round fixes the worst of what they found.
+
+- **Soft lock.** Pressing Escape twice closed the purge dialog and froze the run. Reproduced, fixed, and
+  checked: the check fails when the fix is removed.
+- **Story timing.** Waves no longer arrive, and the ending no longer cuts in, while somebody is talking.
+  The line that turns the master Hostile is heard before he attacks.
+- **Extract.** Stealing a move you already know makes the card whole again instead of reporting a theft
+  that did not happen. Anchored fragments are never overwritten, and the oldest one goes first. Your own
+  Thôn Danh Ảnh no longer closes the window you just opened. Under Tà Dương the parry cue is on time.
+- **Interface.** Space no longer skips the ending. A mashed click cannot burn a card. Closing the log goes
+  back to the pause menu. Burned cards do not flare up again after a talk. The objective names the master
+  when he has to be beaten.
+- **Dialogue.** A farewell with the master once the boss is dead: six lines, four ways in, depending on
+  what was burned.
+- **GLSL.** Telegraphs stay cinnabar on paper. They had faded to a few grey levels exactly when the player
+  was weakest.
+- **Checks.** 49 unit tests, 48 WebGL checks. `pnpm shots` also captures `ink-danger`.
 
 ### 1 (2026-12-24): stealing yourself back
 

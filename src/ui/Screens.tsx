@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Game } from "../game/Game";
 import { formatTime } from "../game/engine/MemoryEngine";
 import { ENDINGS } from "../game/narrative/endings";
@@ -94,10 +94,15 @@ export function PauseMenu({ game }: { game: Game }) {
 export function EndingScreen({ game, state, summary }: { game: Game; state: UiState; summary: RunSummary }) {
   const ending = ENDINGS[summary.ending];
   const [saved, setSaved] = useState(false);
+  // Focus the title, not a button: Space is the dodge key and is probably still being pressed.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
   const cards = [...state.memory.active, ...state.memory.passive].filter((card) => card !== null);
   return (
     <div className="screen ending" data-ending={summary.ending}>
-      <h1>{ending.title}</h1>
+      <h1 ref={heading} tabIndex={-1}>
+        {ending.title}
+      </h1>
       <p className="subtitle">
         {ending.subtitle}
         {summary.survived ? "" : ". Ngươi gục xuống khi không còn gì để đốt."}
@@ -117,7 +122,7 @@ export function EndingScreen({ game, state, summary }: { game: Game; state: UiSt
         {summary.mentorDefeated ? " đã ngã xuống" : ""}
       </p>
       <div className="actions">
-        <button type="button" className="primary" autoFocus onClick={() => game.restart()}>
+        <button type="button" className="primary" onClick={() => game.restart()}>
           Chơi lại
         </button>
         <button

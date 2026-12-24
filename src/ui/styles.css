@@ -259,8 +259,8 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
   background: #0f1110;
   border-color: transparent;
   clip-path: polygon(0 0, 100% 0, 100% 74%, 93% 82%, 88% 76%, 79% 91%, 70% 84%, 61% 97%, 52% 88%, 43% 95%, 34% 82%, 24% 92%, 15% 79%, 8% 87%, 0 77%);
-  animation: burn 1.3s ease-out;
 }
+.card[data-burning] { animation: burn 1.3s ease-out; }
 .card[data-decay="Voided"]::before {
   content: "";
   position: absolute;
@@ -399,6 +399,7 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 .pause h1 { font-size: 44px; }
 
 .ending { background: linear-gradient(90deg, rgb(16 19 18 / 0.94), rgb(16 19 18 / 0.8) 55%, rgb(16 19 18 / 0.3)); }
+.ending h1:focus { outline: 0; }
 .ending h1 { font-size: clamp(44px, 8vw, 100px); }
 .ending[data-ending="no-self"] { background: rgb(240 234 223 / 0.93); color: var(--ink-2); }
 .ending[data-ending="no-self"] button:not(.primary) { color: var(--paper); }

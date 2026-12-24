@@ -14,20 +14,39 @@ interface PurgeProps {
 export function PurgeModal({ game, purge, purges }: PurgeProps) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [chosen, setChosen] = useState(() => purge.options.find((o) => !o.card.pinned)!.card.id);
+  // The dialog opens in the middle of a fight: a mashed click must not choose for the player.
+  const [armed, setArmed] = useState(false);
   const preview = purge.options.find((o) => o.card.id === chosen)!;
 
   useEffect(() => {
     const node = dialog.current!;
     node.showModal();
-    return () => node.close();
+    const timer = setTimeout(() => setArmed(true), 450);
+    return () => {
+      clearTimeout(timer);
+      node.close();
+    };
   }, []);
 
+  // Browsers let a second Escape close any dialog. This one has no way out but through.
+  const reopen = () => {
+    const node = dialog.current;
+    if (node?.isConnected && game.ui.get().phase === "purge") node.showModal();
+  };
+
   return (
-    <dialog className="purge" ref={dialog} onCancel={(event) => event.preventDefault()} aria-labelledby="purge-title">
+    <dialog
+      className="purge"
+      ref={dialog}
+      onCancel={(event) => event.preventDefault()}
+      onKeyDown={(event) => event.key === "Escape" && event.preventDefault()}
+      onClose={reopen}
+      aria-labelledby="purge-title"
+    >
       <form
         onSubmit={(event) => {
           event.preventDefault();
-          game.confirmPurge(chosen);
+          if (armed) game.confirmPurge(chosen);
         }}
       >
         <header>
@@ -84,7 +103,7 @@ export function PurgeModal({ game, purge, purges }: PurgeProps) {
               <dd>{preview.weakened.length ? preview.weakened.join(", ") : "Không ký ức nào khác."}</dd>
             </div>
           </dl>
-          <button type="submit" className="primary">
+          <button type="submit" className="primary" disabled={!armed}>
             Đốt “{preview.card.name}”
           </button>
         </section>
