@@ -1,6 +1,7 @@
-import { NoToneMapping, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
+import { MathUtils, NoToneMapping, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
 import { CombatSystem, RECLAIM_BELOW } from "./combat/CombatSystem";
 import type { DenyReason } from "./combat/CombatSystem";
+import { SPAWN_TIME } from "./combat/EnemyAI";
 import type { EnemyAI } from "./combat/EnemyAI";
 import { angleDelta, BLADES, ENEMIES, PARRY_LEAD, SKILLS, SWALLOWED_MOVE } from "./combat/moves";
 import type { SkillDef } from "./combat/moves";
@@ -446,7 +447,8 @@ export class Game {
     this.vfx.update(simDt, this.chest, this.npc.state.hints ? PARRY_LEAD.called : PARRY_LEAD.alone, (enemy) => this.glint(enemy));
     this.vfx.updateCard(realDt);
     this.pass.update(realDt, this.loop.simTime);
-    this.pass.wound = Math.max(0, this.combat.wound - 0.12) * 0.95;
+    // On the last page the wound has nothing left to say.
+    this.pass.wound = this.lastPlace ? 0 : Math.max(0, this.combat.wound - 0.12) * 0.95;
     inkShared.uPixelHeight.value = this.height;
     this.arena.update(this.pass, this.loop.simTime);
     const subject = this.subject();
@@ -481,7 +483,8 @@ export class Game {
 
   /** Conversations and story beats borrow the camera and give it back. */
   private followStory(): void {
-    const onMentor = this.npc.inConversation || this.beatLeft > 0;
+    // A beat may only borrow the camera when nobody is left who could strike from outside the picture.
+    const onMentor = this.npc.inConversation || (this.beatLeft > 0 && !this.combat.enemies.some((e) => e.alive));
     if (onMentor && this.rig.mode === "follow") {
       this.rig.mode = "mentor";
       this.autoMentor = true;
@@ -507,7 +510,8 @@ export class Game {
       focusHeight: focus?.def.height ?? 0,
       threat: threat ? threat.pos : null,
       mentor: this.encounter.mentorAt,
-      reveal: arriving ? Math.min(1, arriving.time / 0.3) : 0,
+      // Eased out before he can fight, so the lens is back behind the ronin in time.
+      reveal: arriving ? MathUtils.clamp(Math.min(arriving.time / 0.3, (SPAWN_TIME - arriving.time) / 0.45), 0, 1) : 0,
     };
   }
 
@@ -546,12 +550,19 @@ export class Game {
 
     npc.events.on("change", (state) => ui.set({ npc: state, speaker: npc.speaker, objective: this.objective() }));
     npc.events.on("line", (line) => {
-      if (line.mode === "talk") this.talked = true;
+      if (line.mode === "talk") {
+        this.talked = true;
+        this.arm(false);
+      }
       ui.set({ objective: this.objective() });
       ui.set({ line });
       this.barkLeft = line.mode === "bark" ? BARK_TIME : 0;
     });
-    npc.events.on("close", () => ui.set({ line: null }));
+    npc.events.on("close", () => {
+      ui.set({ line: null });
+      // `F` may have stayed down through the talk. Never burn without showing the price.
+      if (this.input.burning) this.arm(true);
+    });
     npc.events.on("allegiance", ({ to }) => {
       this.mentor.setAllegiance(to, npc.state.hollow);
       vfx.ring(this.scratch.set(encounter.mentorAt.x, 0, encounter.mentorAt.z), 3, to === "Hostile" ? "cinnabar" : "moon", 0.9);
@@ -559,11 +570,20 @@ export class Game {
 
     encounter.events.on("stage", () => ui.set({ objective: this.objective() }));
     encounter.events.on("ended", (summary) => {
+      const { player } = combat;
+      // The last picture needs open ground: no lantern where the master will stand, no pillar at the lens.
+      player.pos.x = MathUtils.clamp(player.pos.x, -6, 6);
+      player.pos.z = MathUtils.clamp(player.pos.z, -6.5, 2.2);
+      player.yaw = Math.PI;
       combat.settle();
+      this.ronin.snap(player);
+      for (const view of this.enemyViews.values()) if (view.enemy.pos.z > player.pos.z) view.root.visible = false;
       const firstTime = rememberEnding(summary.ending);
       this.autoMentor = false;
       this.rig.mode = "ending";
-      this.lastPlace = { x: combat.player.pos.x + 1.3, z: combat.player.pos.z - 0.5 };
+      this.lastPlace = { x: player.pos.x + 1.3, z: player.pos.z - 0.5 };
+      // A cut. Gliding here from the south would turn the view upside down on the way.
+      this.rig.update(0, 0, this.cameraSubject(), true);
       this.loop.paused = false;
       ui.set({ phase: "ended", summary, firstTime, line: null, foe: null, extract: null, canTalk: false });
     });
@@ -994,7 +1014,8 @@ export class Game {
     const at = encounter.mentorAt;
     const near = Math.hypot(at.x - combat.player.pos.x, at.z - combat.player.pos.z) < TALK_RANGE;
     const calm = !combat.enemies.some((e) => e.alive);
-    const canTalk = near && calm && !npc.inConversation && !npc.state.defeated && !encounter.mentorFoe?.alive && encounter.stage !== "ended";
+    // While the picture holds on him, his line must be heard: a second tap of `E` is not a question.
+    const canTalk = near && calm && this.beatLeft <= 0 && !npc.inConversation && !npc.state.defeated && !encounter.mentorFoe?.alive && encounter.stage !== "ended";
     const state = ui.get();
     if (state.canTalk !== canTalk) ui.set({ canTalk });
     if (state.extract) {

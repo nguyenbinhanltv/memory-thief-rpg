@@ -5,6 +5,12 @@ import type { Game } from "./Game";
 import type { Domain } from "./types";
 import { erosionShared } from "./vfx/inkErosionShader";
 
+function framed(game: Game) {
+  const { x, z } = game.roninAt;
+  const at = game.rig.look3d(x, 1, z);
+  return { x: at.x, y: at.y };
+}
+
 /**
  * Deterministic hooks for tests, screenshots and the debug overlay: `window.__MEMORY_THIEF__`.
  * `hold()` takes the clock away from requestAnimationFrame, then `step(n)` moves it by exact
@@ -36,6 +42,8 @@ export function createDebugApi(game: Game) {
           blade: combat.player.blade.id,
           composure: combat.composure,
           view: game.roninAt,
+          /** Where he is in the picture, -1..1. */
+          frame: framed(game),
         },
         enemies: (combat?.enemies ?? []).map((e) => ({
           kind: e.def.kind,

@@ -183,8 +183,12 @@ export class CameraRig {
       // Swing behind the ronin, slowly enough that movement keys stay predictable.
       // A little off the line between the two, so the ronin does not hide the opponent.
       const focusYaw = Math.atan2(dx, dz);
-      let want = focusYaw + 0.3;
+      const aside = MathUtils.clamp(0.8 / Math.max(gap, 0.1), 0.3, 0.45);
+      const now = angleDelta(focusYaw, this.yaw);
+      let want = focusYaw + (now < 0 ? -aside : aside);
       let turn = MathUtils.clamp((gap - 1.2) / 3, 0, 1) * 1.5;
+      // While he is still hidden behind the ronin, do not wait for distance: his blow has to be seen.
+      if (Math.abs(now) < aside) turn = Math.max(turn, 2);
       if (this.crowd > 0.01) {
         // Two of them: look along the bisector, which is the same whichever one is the target.
         const tx = this.second.x - player.x;

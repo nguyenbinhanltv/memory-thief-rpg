@@ -115,7 +115,8 @@ vec3 toSrgb(vec3 c) {
 }
 
 void main() {
-  vec3 hdr = texture2D(tColor, vUv).rgb;
+  vec4 drawn = texture2D(tColor, vUv);
+  vec3 hdr = drawn.rgb;
   vec3 glow = texture2D(tGlow, vUv).rgb * 0.55 + texture2D(tGlowWide, vUv).rgb * 0.75;
   // Paper spreads through the world as a torn wash. Lantern light that is still remembered holds
   // it back: warm bloom keeps its own colour, and goes with the lanterns when that card burns.
@@ -142,6 +143,8 @@ void main() {
   line *= 1.0 - smoothstep(26.0, 58.0, d);
   // Light painted over a line hides it. On paper the strokes are ink, so every line stays.
   line *= 1.0 - smoothstep(0.55, 0.95, max(hdr.r, max(hdr.g, hdr.b))) * (1.0 - ink);
+  // So does any stroke of paint in front of it: alpha is what the strokes left uncovered.
+  line *= mix(drawn.a, 1.0, ink);
 
   float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
 

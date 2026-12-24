@@ -1,4 +1,17 @@
-import { AlwaysDepth, Color, DoubleSide, LessEqualDepth, NormalBlending, ShaderMaterial, Vector2, Vector3 } from "three";
+import {
+  AlwaysDepth,
+  Color,
+  CustomBlending,
+  DoubleSide,
+  LessEqualDepth,
+  NormalBlending,
+  OneMinusSrcAlphaFactor,
+  ShaderMaterial,
+  SrcAlphaFactor,
+  Vector2,
+  Vector3,
+  ZeroFactor,
+} from "three";
 import type { Texture } from "three";
 
 /**
@@ -225,7 +238,7 @@ void main() {
   off3.y *= 0.45;  // a standing figure, not a ball
   float veil = smoothstep(0.42, 0.92, length(off3));
   // The paint is brighter than white, so even a trace of it still reads as the stroke.
-  body *= mix(mix(0.07, 1.0, veil), 1.0, step(len - 0.15, along3));
+  body *= mix(mix(0.012, 1.0, veil), 1.0, step(len - 0.15, along3));
 #endif
 
   body *= uOpacity;
@@ -304,7 +317,12 @@ export function createErosionMaterial(kind: ErosionKind, options: ErosionOptions
     depthWrite: options.onTop ?? false,
     depthFunc: options.onTop ? AlwaysDepth : LessEqualDepth,
     side: DoubleSide,
-    blending: NormalBlending,
+    // The target's alpha counts how much of the scene is still uncovered. The grade keeps outlines off the paint.
+    blending: options.onTop ? NormalBlending : CustomBlending,
+    blendSrc: SrcAlphaFactor,
+    blendDst: OneMinusSrcAlphaFactor,
+    blendSrcAlpha: ZeroFactor,
+    blendDstAlpha: OneMinusSrcAlphaFactor,
     toneMapped: false,
   }) as unknown as ErosionMaterial;
 }

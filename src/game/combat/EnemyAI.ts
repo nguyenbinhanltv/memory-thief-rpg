@@ -29,7 +29,7 @@ export interface AIEvents {
   brace?(enemy: EnemyAI): void;
 }
 
-const SPAWN_TIME = 1.4;
+export const SPAWN_TIME = 1.4;
 export const EXTRACT_WINDOW = 1.2;
 /** Flinches a light enemy takes before it braces, and how long it then stands its ground. */
 const FLINCH_LIMIT = 2;
