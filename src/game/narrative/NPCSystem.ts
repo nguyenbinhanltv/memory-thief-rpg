@@ -84,6 +84,11 @@ export class NPCSystem {
     return this.current;
   }
 
+  /** Three parries were enough for him to know whose guard it was. */
+  get recognised(): boolean {
+    return this.echoes >= 3;
+  }
+
   get inConversation(): boolean {
     return this.talking !== null;
   }
@@ -95,6 +100,10 @@ export class NPCSystem {
     if (strength > 0.5) return "Sư phụ Vô T...";
     if (strength > 0) return "Sư phụ ...";
     return "Người cầm đèn";
+  }
+
+  private get thefts(): number {
+    return this.memory.state.log.filter((entry) => entry.kind === "stolen").length;
   }
 
   get worldLost(): number {
@@ -277,6 +286,7 @@ export class NPCSystem {
       (when.burned === undefined || this.lastPurge?.card.domain === when.burned) &&
       (when.origin === undefined || this.lastPurge?.card.origin === when.origin) &&
       (when.echoes === undefined || (this.echoes >= when.echoes[0] && this.echoes <= when.echoes[1])) &&
+      (when.thefts === undefined || (this.thefts >= when.thefts[0] && this.thefts <= when.thefts[1])) &&
       (when.lessons === undefined || (this.lessons >= when.lessons[0] && this.lessons <= when.lessons[1])) &&
       (when.burnedCard === undefined || this.lastPurge?.card.id === when.burnedCard) &&
       (when.worldLost === undefined || (lost >= when.worldLost[0] && lost <= when.worldLost[1])) &&

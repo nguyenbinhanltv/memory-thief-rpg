@@ -36,6 +36,8 @@ export interface LineCondition {
   hollow?: boolean;
   /** Times the ronin has parried the hostile Mentor: [min, max]. */
   echoes?: [number, number];
+  /** Moves stolen in this run: [min, max]. */
+  thefts?: [number, number];
 }
 
 export interface Choice {
@@ -325,7 +327,12 @@ export const DIALOGUE: DialogueLine[] = [
   { id: "called-hollow", trigger: "called", when: { hollow: true }, priority: 3, text: "Tên đẹp đấy. Của ai vậy?" },
 
   // Story beats
-  { id: "steal-ally", trigger: "steal", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Con lấy được đòn của nó rồi. Cẩn thận, ký ức của kẻ khác nặng lắm." },
+  { id: "steal-ally-2", trigger: "steal", when: { allegiance: "Ally", worldLost: [0, 1], thefts: [2, 2] }, priority: 2, text: "Thêm một đòn nữa. Nhớ chừa chỗ cho chính con." },
+  { id: "steal-ally-3", trigger: "steal", when: { allegiance: "Ally", worldLost: [0, 1], thefts: [3, 3] }, priority: 2, text: "Con bắt đầu chém giống nó rồi đấy." },
+  { id: "steal-ally-dark", trigger: "steal", when: { allegiance: "Ally", worldLost: [2, 9], thefts: [1, 2] }, priority: 2, text: "Lại của người khác." },
+  { id: "steal-stranger", trigger: "steal", when: { allegiance: "Stranger", thefts: [1, 2] }, priority: 2, text: "Ngươi ăn cắp cũng khéo như nó." },
+  { id: "boss-ally-dark", trigger: "bossIntro", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 2, text: "Nó đó. Đừng thưa." },
+  { id: "steal-ally", trigger: "steal", when: { allegiance: "Ally", worldLost: [0, 1], thefts: [0, 1] }, priority: 2, text: "Con lấy được đòn của nó rồi. Cẩn thận, ký ức của kẻ khác nặng lắm." },
   { id: "wave-ally", trigger: "waveClear", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Lặng rồi. Dưới cổng núi có thứ đang đọc tên con. Đừng thưa." },
   { id: "wave-dark", trigger: "waveClear", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 3, text: "Nó tới." },
   { id: "boss-ally", trigger: "bossIntro", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Tuyết Hành... không, nó không còn thưa cái tên ấy nữa. Kết thúc cho nó đi." },

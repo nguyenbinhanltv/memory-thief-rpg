@@ -1,6 +1,6 @@
 import type { CombatSystem } from "../combat/CombatSystem";
 import type { EnemyAI } from "../combat/EnemyAI";
-import { decideEnding } from "../narrative/endings";
+import { decideEnding, endingText } from "../narrative/endings";
 import type { RunSummary } from "../narrative/endings";
 import type { NPCSystem, Stage } from "../narrative/NPCSystem";
 import type { Vec2 } from "../types";
@@ -107,12 +107,17 @@ export class Encounter {
   finish(survived: boolean): void {
     if (this.stage === "ended") return;
     this.enter("ended");
-    this.events.emit("ended", {
+    const outcome = {
       ending: decideEnding(this.memory),
       survived,
+      mentorDefeated: this.npc.state.defeated,
+      mentorKnew: this.npc.recognised,
+    };
+    this.events.emit("ended", {
+      ...outcome,
+      text: endingText(this.memory, outcome),
       time: this.time,
       mentor: this.npc.state.allegiance,
-      mentorDefeated: this.npc.state.defeated,
     });
   }
 

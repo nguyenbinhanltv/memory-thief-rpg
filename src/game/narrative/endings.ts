@@ -17,7 +17,7 @@ export const ENDINGS: Record<EndingId, Ending> = {
     id: "remembered",
     title: "Còn Nhớ Mình",
     subtitle: "Remembered Self",
-    text: "Ngươi quên vài đường kiếm, quên vài buổi chiều. Nhưng ngươi còn biết ai đợi mình ở chân núi, và ngươi thưa khi người ấy gọi tên.",
+    text: "Ngươi quên vài đường kiếm, quên vài buổi chiều. Nhưng ngươi còn biết ai cầm đèn đi trước mình, và ngươi thưa khi người ấy gọi tên.",
   },
   "no-self": {
     id: "no-self",
@@ -51,13 +51,37 @@ export function decideEnding(memory: MemoryEngine): EndingId {
   return "fragment";
 }
 
-export interface RunSummary {
+interface Outcome {
   ending: EndingId;
   /** False when the run ended because nothing was left to burn. */
   survived: boolean;
+  mentorDefeated: boolean;
+  /** He recognised the ronin before he fell. */
+  mentorKnew: boolean;
+}
+
+/** The ending's own words, told about this run and not about runs like it. First match wins. */
+export function endingText(memory: MemoryEngine, { ending, survived, mentorDefeated, mentorKnew }: Outcome): string {
+  const kept = memory.cards().find((card) => card.pinned);
+  if (!survived && kept) return `Ngươi giữ “${kept.name}” đến cùng. Nó ở lại. Ngươi thì không.`;
+  if (ending === "fragment" && mentorDefeated) {
+    if (mentorKnew) return "Phút cuối, người gọi ngươi là con. Ngươi không hiểu vì sao một tiếng ấy lại nặng hơn cả thanh kiếm.";
+    if (memory.bondStrength("name") > 0) {
+      return "Ngươi vẫn nhớ tên người. Ngươi chỉ quên lời thề không được chém người. Trên sân còn một chiếc đèn, chưa tắt.";
+    }
+    return "Một ông lão nằm cạnh chiếc đèn. Ngươi khép mắt cho ông, rồi đứng mãi, không biết vì sao chưa đi.";
+  }
+  if (ending === "remembered" && memory.allVoided("World")) {
+    return "Trời trắng, nước trắng. Ngươi không còn biết đây là đâu. Nhưng có người nắm tay áo ngươi, và ngươi biết tên người ấy.";
+  }
+  return ENDINGS[ending].text;
+}
+
+export interface RunSummary extends Outcome {
+  /** What the ending screen and the exported log say. */
+  text: string;
   time: number;
   mentor: Allegiance;
-  mentorDefeated: boolean;
 }
 
 export function exportRun(memory: MemoryEngine, run: RunSummary | null): string {
@@ -66,7 +90,7 @@ export function exportRun(memory: MemoryEngine, run: RunSummary | null): string 
   return memory.exportMarkdown([
     `**Kết cục:** ${ending.title} (${ending.subtitle})${run.survived ? "" : ", gục ngã khi không còn gì để đốt"}`,
     "",
-    `> ${ending.text}`,
+    `> ${run.text}`,
     "",
     `**Thời gian:** ${formatTime(run.time)} · **Số lần đốt:** ${memory.state.purges} · **Sư phụ:** ${ALLEGIANCE_LABEL[run.mentor]}${run.mentorDefeated ? ", đã ngã xuống" : ""}`,
   ]);

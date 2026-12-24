@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { STOLEN_CARDS } from "../src/game/combat/moves";
 import { MemoryEngine } from "../src/game/engine/MemoryEngine";
 import { DIALOGUE } from "../src/game/narrative/dialogue";
-import { decideEnding } from "../src/game/narrative/endings";
+import { decideEnding, ENDINGS, endingText } from "../src/game/narrative/endings";
 import { HOSTILE_DELAY, NPCSystem, TURN_BEAT } from "../src/game/narrative/NPCSystem";
 import { objectiveFor } from "../src/game/narrative/objective";
 import type { SpokenLine } from "../src/game/narrative/NPCSystem";
@@ -177,6 +177,26 @@ describe("Mentor", () => {
     expect(fallen(0, "hoang-hon", "ho-soi-trang").last.id).toBe("defeated-dark");
   });
 
+  it("has something new to say about the first three thefts, then keeps quiet", () => {
+    const { memory, npc, lines } = setup();
+    const said: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      memory.steal(STOLEN_CARDS.thich_hon!);
+      const before = lines.length;
+      npc.bark("steal");
+      said.push(lines.length > before ? lines.at(-1)!.id : "");
+    }
+    expect(said).toEqual(["steal-ally", "steal-ally-2", "steal-ally-3", "", ""]);
+  });
+
+  it("is not silent when the boss walks into a white world", () => {
+    const { memory, npc, last } = setup();
+    memory.purge("hoang-hon");
+    memory.purge("ho-soi-trang");
+    expect(npc.bark("bossIntro")).toBe(true);
+    expect(last().id).toBe("boss-ally-dark");
+  });
+
   it("previews the consequence before the player confirms", () => {
     const { memory, npc } = setup();
     expect(npc.preview({ domain: "Bond", origin: "own" }).join(" ")).toContain("Người lạ");
@@ -223,6 +243,28 @@ describe("Endings", () => {
     memory.purge("nhat-thiem");
     memory.purge("hoang-hon");
     expect(decideEnding(memory)).toBe("remembered");
+  });
+
+  it("tells what happened in this run, and never claims more than is lost", () => {
+    const tell = (burned: string[], outcome: Partial<Parameters<typeof endingText>[1]> = {}) => {
+      const memory = new MemoryEngine();
+      for (const id of burned) memory.purge(id);
+      return endingText(memory, { ending: decideEnding(memory), survived: true, mentorDefeated: false, mentorKnew: false, ...outcome });
+    };
+    const world = ["hoang-hon", "ho-soi-trang", "den-long"];
+    expect(tell([])).toBe(ENDINGS.remembered.text);
+    expect(tell(world)).toContain("nắm tay áo");
+    const killed = { mentorDefeated: true };
+    const oathOnly = tell(["loi-the"], killed);
+    const nameOnly = tell(["ten-su-phu"], killed);
+    expect(oathOnly).toContain("vẫn nhớ tên người");
+    expect(nameOnly).toContain("Một ông lão");
+    expect(tell(["ten-su-phu"], { ...killed, mentorKnew: true })).toContain("gọi ngươi là con");
+    expect(tell([...world, "ten-su-phu", "loi-the"], killed)).toBe(ENDINGS["no-self"].text);
+
+    const memory = new MemoryEngine();
+    memory.togglePin("ten-su-phu");
+    expect(endingText(memory, { ending: "fragment", survived: false, mentorDefeated: false, mentorKnew: false })).toContain("“Tên Sư Phụ” đến cùng");
   });
 
   it("names the thief when a Bond was stolen back", () => {
