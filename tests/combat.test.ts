@@ -1,14 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { BLAZE, INNER_FIRE } from "../src/game/combat/CombatSystem";
-import { EXTRACT_WINDOW } from "../src/game/combat/EnemyAI";
+import { EXTRACT_WINDOW, SPAWN_TIME } from "../src/game/combat/EnemyAI";
 import { angleDelta, ASH, ENEMIES, inShape, LIGHTS, PARRY_LEAD, PLEA, RECITE, STOLEN_CARDS } from "../src/game/combat/moves";
 import { CameraRig } from "../src/game/engine/CameraRig";
 import { Emitter } from "../src/game/engine/Emitter";
-import { EULOGY, FAREWELL, WAY } from "../src/game/engine/Encounter";
+import { CALL_DEAF, CALLS, EULOGY, FAREWELL, WAY } from "../src/game/engine/Encounter";
 import { FIXED_STEP, GameLoop } from "../src/game/engine/GameLoop";
 import { bossSays } from "../src/game/narrative/bossVoice";
 import { previewBurn } from "../src/game/narrative/consequences";
-import { decideEnding, endingText } from "../src/game/narrative/endings";
+import type { RunSummary } from "../src/game/narrative/endings";
+import { decideEnding, endingText, exportRun } from "../src/game/narrative/endings";
 import { carriedWords, lastWords, wholeWords } from "../src/game/narrative/lastWords";
 import { recall } from "../src/game/narrative/recall";
 import { deathTime, dissolve } from "../src/game/world/dissolve";
@@ -1682,7 +1683,7 @@ describe("Story timing", () => {
     const first = listen(wave);
     go(wave, 0.9);
     wave.memory.purge("nhat-thiem", true);
-    go(wave, 9);
+    go(wave, 12);
     expect(first.slice(0, 3).map((l) => l.id)).toEqual(["purge-willing", "wave-ally", "boss-ally"]);
     expect(first[1]!.at - first[0]!.at).toBeGreaterThan(3);
 
@@ -2260,5 +2261,173 @@ describe("Whoever has been robbed", () => {
     const [robs, kills] = [measure(true), measure(false)];
     expect(robs.time).toBeLessThan(kills.time - 1.5);
     expect(robs.hits).toBeLessThan(kills.hits + 0.1);
+  });
+});
+
+describe("The voice under the gate", () => {
+  /** The last soldier has just fallen, and the ronin stands in the middle. */
+  const alone = (before: (run: ReturnType<typeof createRun>) => void = () => {}) => {
+    const run = createRun();
+    before(run);
+    const { combat, encounter, npc } = run;
+    const said: string[] = [];
+    const calls: { n: number; at: number }[] = [];
+    npc.events.on("line", (line) => said.push(line.id));
+    encounter.events.on("calls", (n) => calls.push({ n, at: encounter.time }));
+    const go = (seconds: number) => {
+      for (let t = 0; t < seconds; t += FIXED_STEP) {
+        combat.composure = 100;
+        combat.update(FIXED_STEP, still);
+        encounter.update(FIXED_STEP);
+      }
+    };
+    const kill = () => combat.enemies.forEach((e) => e.alive && e.hit(1e6, 0, 0));
+    encounter.begin();
+    go(0.2);
+    kill();
+    go(2);
+    Object.assign(combat.player.pos, { x: 0, z: 1 });
+    kill();
+    said.length = 0;
+    return { ...run, said, calls, go };
+  };
+
+  it("calls three times into the silence, and comes when nobody answers", () => {
+    const { calls, combat, encounter, go, said } = alone();
+    go(CALLS[0] - 0.2);
+    expect(said).toEqual(["wave-ally"]);
+    expect(calls).toHaveLength(0);
+    go(5);
+    expect(calls.map((c) => c.n)).toEqual([1, 2, 3]);
+    expect(encounter.stage).toBe("boss");
+    const boss = encounter.boss!;
+    expect(combat.answered).toBe(false);
+    // It has to look for him: open for a moment, and nothing to steal.
+    go(SPAWN_TIME + 0.1);
+    expect(boss.state).toBe("stagger");
+    expect(combat.extractState).toBeNull();
+    go(1.3);
+    expect(boss.state).not.toBe("stagger");
+    go(2);
+    expect(said).toEqual(["wave-ally", "boss-ally", "unanswered"]);
+  });
+
+  it("takes yes for an answer, but not from a key that is still being mashed", () => {
+    const { combat, encounter, go, said } = alone();
+    go(CALLS[0] + 0.5);
+    expect(encounter.answer()).toBe(false);
+    go(CALLS[1] - CALLS[0] - 0.4);
+    expect(encounter.calling).toBe(true);
+    expect(encounter.answer()).toBe(false);
+    go(CALL_DEAF);
+    expect(encounter.answer()).toBe(true);
+    expect(encounter.stage).toBe("boss");
+    expect(said.at(-1)).toBe("answered");
+    expect(combat.answered).toBe(true);
+    go(SPAWN_TIME + 0.1);
+    expect(encounter.boss!.state).not.toBe("stagger");
+    // Every hit is a meal, long before half his name is gone.
+    const boss = encounter.boss!;
+    boss.pos.x = 0;
+    boss.pos.z = -1;
+    boss.force("b_sweep");
+    const swallowed = vi.fn();
+    combat.events.on("swallow", swallowed);
+    Object.assign(combat.player.pos, { x: 0, z: 0.4 });
+    for (let t = 0; t < 2 && !swallowed.mock.calls.length; t += FIXED_STEP) combat.update(FIXED_STEP, still);
+    expect(swallowed).toHaveBeenCalledOnce();
+    expect(boss.enraged).toBe(false);
+  });
+
+  it("gives the name back when it falls, and never before", () => {
+    const text = (line: { text: string }) => line.text;
+    const run = alone();
+    const words: string[] = [];
+    run.npc.events.on("line", (line) => words.push(text(line)));
+    run.go(CALLS[1] + CALL_DEAF + 0.2);
+    run.encounter.answer();
+    run.go(3);
+    expect(words.join()).not.toContain("Vãn Quy");
+    run.encounter.boss!.hit(1e6, 0, 0);
+    run.go(EULOGY + 0.2);
+    expect(run.said.at(-1)).toBe("down-named");
+    expect(words.at(-1)).toContain("Vãn Quy");
+    let summary: RunSummary | null = null;
+    run.encounter.events.on("ended", (s) => (summary = s));
+    run.encounter.finish(true);
+    expect(exportRun(run.memory, summary)).toContain("**Tên:** Vãn Quy");
+    // Whoever said nothing never learns it.
+    const silent = alone();
+    silent.go(9);
+    silent.encounter.boss!.hit(1e6, 0, 0);
+    silent.go(EULOGY + 0.2);
+    expect(silent.said.at(-1)).toBe("down-ally");
+    silent.encounter.events.on("ended", (s) => (summary = s));
+    silent.encounter.finish(true);
+    expect(exportRun(silent.memory, summary)).not.toContain("Vãn Quy");
+  });
+
+  it("does not hold up somebody who walks on", () => {
+    const early = alone();
+    early.go(2);
+    Object.assign(early.combat.player.pos, { x: 0, z: -3.4 });
+    early.go(0.1);
+    expect(early.encounter.stage).toBe("boss");
+    // It had not called yet: nobody has kept silent, and nobody is praised.
+    expect(early.calls).toHaveLength(0);
+    expect(early.encounter.boss!.unsure).toBe(false);
+    // Whoever has won up there has not walked anywhere.
+    const north = alone();
+    Object.assign(north.combat.player.pos, { x: 0, z: -5 });
+    north.go(4);
+    expect(north.encounter.stage).toBe("wave");
+    expect(north.calls).toHaveLength(1);
+    Object.assign(north.combat.player.pos, { x: 0, z: 0 });
+    north.go(0.1);
+    Object.assign(north.combat.player.pos, { x: 0, z: -3.2 });
+    north.go(0.1);
+    expect(north.encounter.stage).toBe("boss");
+    expect(north.encounter.boss!.unsure).toBe(true);
+  });
+
+  it("waits while somebody is talking, and calls a stranger's pupil too", () => {
+    const talking = alone();
+    talking.go(CALLS[1] + 0.1);
+    talking.npc.talk();
+    talking.go(20);
+    expect(talking.encounter.stage).toBe("wave");
+    expect(talking.encounter.answer()).toBe(false);
+    talking.npc.closeTalk();
+    talking.go(1);
+    expect(talking.encounter.answer()).toBe(true);
+
+    const stranger = alone(({ memory }) => memory.purge("ten-su-phu"));
+    stranger.go(CALLS[2] + 0.1);
+    expect(stranger.calls).toHaveLength(3);
+    expect(stranger.encounter.answer()).toBe(true);
+    expect(stranger.said).not.toContain("answered");
+    // Taken out of the scene by a script, it is simply there.
+    const plain = createRun();
+    plain.encounter.startBoss();
+    expect(plain.encounter.boss!.unsure).toBe(false);
+    expect(plain.combat.answered).toBe(false);
+  });
+
+  it("makes an answer dearer, and not deadly", () => {
+    const measure = (answers: boolean, parry: number) => {
+      let [falls, eaten] = [0, 0];
+      for (let seed = 1; seed <= 60; seed++) {
+        play(seed, { parry, extract: true, plea: "wait", answers }, 600, ({ combat, encounter }) => {
+          combat.events.on("lethal", () => (falls += Number(encounter.stage === "boss")));
+          combat.events.on("swallow", () => (eaten += 1));
+        });
+      }
+      return { falls: falls / 60, eaten: eaten / 60 };
+    };
+    for (const parry of [0.9, 0.5]) {
+      const [yes, no] = [measure(true, parry), measure(false, parry)];
+      expect(yes.eaten).toBeGreaterThan(no.eaten + 0.5);
+      expect(yes.falls).toBeLessThan(no.falls + 0.35);
+    }
   });
 });

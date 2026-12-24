@@ -1,6 +1,6 @@
 import type { SkillId } from "../types";
 
-export type BossMoment = "swallow" | "torn" | "burned" | "called" | "read" | "cut" | "begs" | "sheds" | "charred" | "given" | "dying";
+export type BossMoment = "swallow" | "torn" | "burned" | "called" | "read" | "cut" | "begs" | "sheds" | "charred" | "calls" | "given" | "dying";
 
 export interface BossFacts {
   /** The skill in the memory he has just taken. */
@@ -51,6 +51,8 @@ export function bossSays(moment: BossMoment, facts: BossFacts = {}): string {
       return "Ta đang đọc dở...";
     case "begs":
       return "Đừng... Cho ta một cái tên. Một cái thôi.";
+    case "calls":
+      return "......, ơi.";
     case "charred":
       return (facts.fires ?? 1) >= 3 ? "Còn một thứ nữa thôi. Rồi ngươi đứng vào chỗ ta." : "Phải rồi. Ngày ấy ta cũng làm thế này.";
     case "sheds":

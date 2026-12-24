@@ -34,6 +34,8 @@ export interface BotSkill {
   skills?: "never" | "reading";
   /** What it does when the boss asks for a name. Without a habit it goes on hitting, like somebody who has not noticed. */
   plea?: "give" | "wait";
+  /** Says yes when something calls him from under the gate. */
+  answers?: boolean;
   /** Goes nowhere when the way down is open, and waits for the story to close by itself. */
   stays?: boolean;
   /** Memories it throws into the fire by hand as soon as the boss stands there. */
@@ -71,6 +73,7 @@ export function play(seed: number, bot: BotSkill, maxSeconds = 600, watch?: (run
     const { plea } = combat;
     if (plea && bot.plea === "give" && plea.time > 2) combat.tryExtract();
     if (combat.extractState && bot.extract && combat.extractState.left < 0.9) combat.tryExtract();
+    if (bot.answers) encounter.answer();
     const { boss } = encounter;
     if (bot.fires && boss?.alive && boss.state !== "spawn") {
       const index = memory.state.active.findIndex((c) => c && bot.fires!.includes(c.id) && c.decay !== "Voided");

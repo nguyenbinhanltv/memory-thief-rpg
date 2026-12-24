@@ -95,6 +95,11 @@ function PlayHud({ game, state, touch, hidden, covered }: PlayHudProps) {
       {state.plea && <PleaPrompt key={state.plea.key} game={game} />}
       {state.voice && <Toast key={state.voice.key} text={state.voice.text} voice={state.voice.who} />}
       <div className="lower">
+        {state.calling && state.line?.mode !== "talk" && (
+          <p className="talk-prompt calling">
+            <kbd>E</kbd> {t("Thưa: “Dạ, con đây.”")}
+          </p>
+        )}
         {state.canReturn && state.line?.mode !== "talk" && (
           <p className="talk-prompt">
             <kbd>E</kbd> {t("Trả lại đòn cho người lính")}

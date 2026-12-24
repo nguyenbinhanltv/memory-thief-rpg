@@ -35,6 +35,8 @@ export interface UiState {
   canTalk: boolean;
   /** A robbed soldier stands within reach, and what was his is still in the deck. */
   canReturn: boolean;
+  /** Something has called him by his name twice, and waits for an answer. */
+  calling: boolean;
   /** `reading`: he is reading the letters that are left, one after the other. */
   /** The picture belongs to the man on his knees: nothing may lie on the two faces. */
   kneels?: boolean;

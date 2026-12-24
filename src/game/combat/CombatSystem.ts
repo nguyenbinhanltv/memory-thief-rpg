@@ -134,6 +134,8 @@ export class CombatSystem {
   heardName = false;
   /** What the boss got for an answer when he asked for a name. `null`: he never asked. */
   answer: PleaAnswer | null = null;
+  /** The ronin has answered to his own name. The boss need not be halved to eat what he knows. */
+  answered = false;
   private waiting: { index: number; left: number; burn: boolean } | null = null;
   /** Card being burned by the cast in progress. */
   private blaze: string | null = null;
@@ -622,6 +624,7 @@ export class CombatSystem {
     this.blaze = null;
     this.heardName = false;
     this.answer = null;
+    this.answered = false;
     this.spent.clear();
     this.slowed = 0;
     this.sinceHit = this.sinceAttack = 99;
@@ -673,7 +676,7 @@ export class CombatSystem {
 
   /** A hit from the halved boss swallows one living skill, the ronin's own lessons first. */
   private swallow(enemy: EnemyAI): void {
-    if (!enemy.enraged || this.swallowed.length >= BELLY) return;
+    if (!(enemy.enraged || this.answered) || this.swallowed.length >= BELLY) return;
     const food = this.memory.state.active.filter(
       (card) => card?.skill && card.decay !== "Voided" && !card.pinned && !this.swallowed.includes(card.id) && !this.spent.has(card.id),
     ) as MemoryCard[];

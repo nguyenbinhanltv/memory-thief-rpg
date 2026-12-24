@@ -98,6 +98,8 @@ export class EnemyAI {
   /** Seconds he still tastes what he has eaten. He says what it was, and only then goes off to read. */
   private chew = 0;
   private broken = false;
+  /** He was called by nobody: when he is there he stands open for a moment, looking round. */
+  unsure = false;
   /** Where somebody goes who has no more part in this. */
   private post: Vec2 | null = null;
   private knockX = 0;
@@ -190,6 +192,9 @@ export class EnemyAI {
       case "spawn":
         this.yaw = facing;
         if (this.time >= SPAWN_TIME) this.enter("approach");
+        else break;
+        // Nobody has told him where to look.
+        if (this.unsure) this.falter();
         break;
       case "approach":
         this.turn(facing, step, 5);

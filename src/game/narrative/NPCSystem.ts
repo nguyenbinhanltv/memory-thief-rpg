@@ -98,6 +98,8 @@ export class NPCSystem {
   plea: PleaAnswer | null = null;
   /** The boss is asking for a name. What burned to bring him to his knees can wait for ever. */
   pleading = false;
+  /** The ronin has said yes to whatever called him from under the gate. */
+  answered = false;
   /** He has just warned that half of the boss's name is gone. What burned to do it can wait. */
   private warning = false;
   private talking: DialogueLine | null = null;
@@ -309,7 +311,7 @@ export class NPCSystem {
     this.held = null;
     this.heldPurge = null;
     this.plea = null;
-    this.pleading = this.warning = false;
+    this.pleading = this.warning = this.answered = false;
     this.drawIn = null;
     this.talking = null;
     this.events.emit("change", this.current);
@@ -415,6 +417,7 @@ export class NPCSystem {
         (this.lastPurge?.willing === true && this.willing >= when.willing[0] && this.willing <= when.willing[1])) &&
       (when.weighed === undefined || when.weighed === this.weighed) &&
       (when.plea === undefined || when.plea === this.plea) &&
+      (when.answered === undefined || when.answered === this.answered) &&
       (when.lessons === undefined || (this.lessons >= when.lessons[0] && this.lessons <= when.lessons[1])) &&
       (when.burnedCard === undefined || this.lastPurge?.card.id === when.burnedCard) &&
       (when.worldLost === undefined || (lost >= when.worldLost[0] && lost <= when.worldLost[1])) &&

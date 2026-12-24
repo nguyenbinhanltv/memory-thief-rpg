@@ -218,6 +218,9 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 }
 .talk-prompt { padding: 0.35rem 0.9rem; background: var(--panel); border-radius: 4px; }
 .talk-prompt kbd { margin-right: 0.35rem; }
+/* Dim for as long as a key that was still being mashed is no answer. */
+.talk-prompt.calling { color: #cfc6ff; animation: heard 0.8s; }
+@keyframes heard { from, 85% { opacity: 0.3; } }
 
 /* ---------------------------------------------------------------- dialogue */
 

@@ -45,6 +45,7 @@ import { BLANK_WORLD, worldLayers } from "./vfx/worldLayers";
 import type { WorldLayers } from "./vfx/worldLayers";
 import { WorldMemoryPass } from "./vfx/worldMemoryPass";
 import { EnemyView, MentorView, RoninView } from "./world/ActorView";
+import { Shade } from "./world/Shade";
 import { eyeParts } from "./world/Eyes";
 import type { EyeParts } from "./world/Eyes";
 import { LastPicture } from "./world/LastPicture";
@@ -60,6 +61,8 @@ const PURGE_DELAY = 0.65;
 const VOICE_TIME = 4.2;
 /** Nobody's enemy, and still to be seen. */
 const STAYS = new Set(["pupil", "empty", "home"]);
+/** What the master called him. The screen never shows it before it is his again. */
+const HIS_NAME = "Vãn Quy";
 /** The way down begins under the board. */
 const GATE = { x: 0, z: -13 };
 /** How long the boss waits before he remarks on a fire: the master speaks first. */
@@ -132,6 +135,8 @@ export class Game {
   /** Scripts burn memories without the staging. */
   private scripted = false;
   private readonly enemyViews = new Map<EnemyAI, EnemyView>();
+  /** Whatever calls from under the gate before the boss is there. */
+  private shade: Shade | null = null;
   private readonly spawnMentor: Vec2 = { x: 0, z: 0 };
   private readonly watchPoint: Vec2 = { x: 0, z: 0 };
   private readonly spawnPlayer: Vec2 = { x: 0, z: 0 };
@@ -196,7 +201,7 @@ export class Game {
     this.npc = new NPCSystem(this.memory);
     this.ui = new UiBridge({
       phase: "loading", progress: 0, error: null, memory: this.memory.state, npc: this.npc.state, speaker: this.npc.speaker,
-      line: null, purge: null, extract: null, plea: null, parryCue: null, swallowed: [], canTalk: false, canReturn: false, foe: null, objective: "",
+      line: null, purge: null, extract: null, plea: null, parryCue: null, swallowed: [], canTalk: false, canReturn: false, calling: false, foe: null, objective: "",
       blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, voice: null, witness: false, logOpen: false, perfOpen: false, summary: null, sound: { volume: this.sound.volume, muted: this.sound.muted }, firstTime: false, frayed: false, arming: null,
     });
 
@@ -345,6 +350,7 @@ export class Game {
     this.memory.reset();
     this.npc.reset();
     for (const view of this.enemyViews.values()) view.dispose();
+    this.dropShade();
     this.enemyViews.clear();
     this.vfx.reset();
     this.loop.reset();
@@ -382,7 +388,7 @@ export class Game {
     if (phase === "title") this.rig.mode = "title";
     this.rig.update(0, 0, this.subject(), true);
     this.ui.set({
-      phase, line: null, purge: null, extract: null, plea: null, parryCue: null, swallowed: [], canTalk: false, canReturn: false, foe: null, toast: null, voice: null, witness: false, summary: null,
+      phase, line: null, purge: null, extract: null, plea: null, parryCue: null, swallowed: [], canTalk: false, canReturn: false, calling: false, foe: null, toast: null, voice: null, witness: false, summary: null,
       logOpen: false, speaker: this.npc.speaker, blade: this.bladeView(), objective: this.objective(),
     });
     if (phase === "playing") this.npc.bark("start");
@@ -430,6 +436,7 @@ export class Game {
       case "extract":
         if (this.combat.extractState || this.combat.plea) this.combat.tryExtract();
         else if (this.ui.get().canReturn) this.combat.giveBack();
+        else if (this.ui.get().calling) this.encounter.answer();
         else if (this.ui.get().canTalk) this.npc.talk();
         break;
       case "blade":
@@ -700,6 +707,7 @@ export class Game {
       const { mentorAt } = this.encounter;
       player.yaw += angleDelta(player.yaw, Math.atan2(mentorAt.x - player.pos.x, mentorAt.z - player.pos.z)) * (1 - Math.exp(-realDt * 6));
     }
+    this.shade?.update(player.pos, realDt, alpha);
     this.ronin.leave(this.last.update(realDt));
     this.ronin.update(player, simDt, realDt, alpha, this.combat.swallowed.length);
     const paper = this.pass.current.ink > 0.3;
@@ -736,7 +744,7 @@ export class Game {
     const bearer = this.last.lamp ?? (this.lastPlace && foe?.alive ? null : (fighter ?? (this.npc.state.defeated ? null : this.mentor)));
     this.mentor.carry(bearer, realDt, flare);
     this.chest.set(this.ronin.root.position.x, 1.2, this.ronin.root.position.z);
-    this.vfx.update(simDt, alpha, this.chest, this.npc.state.hints ? PARRY_LEAD.called : PARRY_LEAD.alone, (enemy) => this.glint(enemy));
+    this.vfx.update(simDt, alpha, this.chest, this.forewarned ? PARRY_LEAD.called : PARRY_LEAD.alone, (enemy) => this.glint(enemy));
     this.vfx.updateCard(realDt);
     this.pass.update(realDt, this.loop.simTime);
     // On the last page the wound has nothing left to say.
@@ -943,7 +951,7 @@ export class Game {
       focusHeight: focus?.def.height ?? 0,
       threat: threat ? threat.pos : null,
       mentor: this.encounter.mentorAt,
-      toward: this.encounter.way ? GATE : null,
+      toward: this.encounter.way || (this.encounter.stage === "wave" && this.encounter.calls > 0) ? GATE : null,
       witness: MathUtils.smoothstep(this.forgetting ?? 0, 0.4, 1.4),
       // Eased out before he can fight, so the lens is back behind the ronin in time.
       reveal: arriving ? MathUtils.clamp(Math.min(arriving.time / 0.3, (SPAWN_TIME - arriving.time) / 0.45), 0, 1) : 0,
@@ -1042,6 +1050,20 @@ export class Game {
 
     encounter.events.on("stage", () => this.tellHud());
     encounter.events.on("way", () => this.tellHud());
+    encounter.events.on("stage", (stage) => {
+      if (stage === "wave" || !this.shade) return;
+      // It has stopped calling: it is here.
+      this.dropShade();
+      this.voiceLeft = 0;
+      ui.set({ voice: null });
+    });
+    encounter.events.on("calls", (n) => {
+      this.shade ??= new Shade(this.scene, this.assets, this.materials, this.registry, this.eyes);
+      this.shade.call(n);
+      this.speak(bossSays("calls"), "boss");
+      // What the ear hears is the name. It has not been swallowed, so it still has its melody.
+      this.sound.say(HIS_NAME, { ...THROATS.boss, range: 1 });
+    });
     encounter.events.on("ended", (summary) => {
       const { player } = combat;
       // The last picture needs open ground: no lantern where the master will stand, no pillar at the lens.
@@ -1469,6 +1491,21 @@ export class Game {
     });
   }
 
+  /** The master calls the blow, or the boss gives himself away: he says the name he has just learned. */
+  private get forewarned(): boolean {
+    return this.npc.state.hints || (this.combat.answered && this.encounter.boss?.alive === true);
+  }
+
+  private dropShade(): void {
+    this.shade?.dispose();
+    this.shade = null;
+  }
+
+  /** What calls from under the gate, for checks. */
+  get called() {
+    return this.shade ? { ...this.shade.there, calls: this.encounter.calls } : null;
+  }
+
   /** The blade flashes just before the parry window. An Ally also says so in the HUD. */
   private glint(enemy: EnemyAI): void {
     const view = this.enemyViews.get(enemy);
@@ -1476,7 +1513,7 @@ export class Game {
     const at = enemy.def.kind === "mentor" ? view.world("lantern_socket") : view.world("telegraph_pivot");
     this.sound.play("glint");
     this.vfx.splat(at.clone(), enemy.def.kind === "boss" ? 1.1 : 0.7, "lamp", 0.24);
-    if (!this.npc.state.hints) return;
+    if (!this.forewarned) return;
     // The very first call is a lesson: the world slows down and says what to do.
     const lesson = !this.taught && !this.loop.manual;
     if (lesson) {
@@ -1540,9 +1577,10 @@ export class Game {
     // Whoever stands nearer is meant.
     const soldier = calm && this.beatLeft <= 0 && !encounter.hushed && !npc.inConversation && encounter.stage !== "ended" ? combat.returnable : null;
     const canReturn = soldier !== null && (!mayTalk || Math.hypot(soldier.pos.x - combat.player.pos.x, soldier.pos.z - combat.player.pos.z) < Math.hypot(at.x - combat.player.pos.x, at.z - combat.player.pos.z));
-    const canTalk = mayTalk && !canReturn;
+    const calling = encounter.calling && !npc.inConversation && !canReturn;
+    const canTalk = mayTalk && !canReturn && !calling;
     const state = ui.get();
-    if (state.canTalk !== canTalk || state.canReturn !== canReturn) ui.set({ canTalk, canReturn });
+    if (state.canTalk !== canTalk || state.canReturn !== canReturn || state.calling !== calling) ui.set({ canTalk, canReturn, calling });
     if (state.extract) {
       const now = combat.extractState && this.offer(combat.extractState.enemy);
       if (!now) ui.set({ extract: null });
@@ -1591,7 +1629,7 @@ export class Game {
       .map((id) => memory.find(id))
       .filter((card) => card?.skill && foe.borrowed.has(SWALLOWED_MOVE[card.skill]!))
       .map((card) => card!.name);
-    const hint = foe.state === "begging" ? "Chỉ còn một chữ" : foe.state === "recite" ? "Nó đang đọc lại tên mình: chém trúng là cắt ngang" : using.length ? tr`Nó đang dùng ${using.map(t).join(t(" và "))} của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" && held ? tr`Đang ngậm ${held} ký ức của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" ? tr`Còn ${foe.fragments().length} đòn có thể đoạt` : combat.reclaimable(foe) ? "Đỡ đòn để đoạt lại ký ức về mình" : "Người từng dạy ngươi cầm kiếm";
+    const hint = foe.state === "begging" ? "Chỉ còn một chữ" : foe.state === "recite" ? "Nó đang đọc lại tên mình: chém trúng là cắt ngang" : using.length ? tr`Nó đang dùng ${using.map(t).join(t(" và "))} của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" && held ? tr`Đang ngậm ${held} ký ức của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" && combat.answered && !foe.enraged ? "Nó biết tên ngươi: trúng đòn là mất ký ức" : foe.def.kind === "boss" ? tr`Còn ${foe.fragments().length} đòn có thể đoạt` : combat.reclaimable(foe) ? "Đỡ đòn để đoạt lại ký ức về mình" : "Người từng dạy ngươi cầm kiếm";
     const reading = foe.state === "recite";
     if (state.foe?.name !== name || state.foe.erased !== erased || (state.foe.charred ?? 0) !== charred || state.foe.hint !== hint || (state.foe.reading ?? false) !== reading) {
       ui.set({ foe: { name, erased, charred, hint, reading } });

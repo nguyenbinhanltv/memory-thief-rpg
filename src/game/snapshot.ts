@@ -75,6 +75,7 @@ export function createDebugApi(game: Game) {
         last: game.lastPage,
         pupil: game.pupil,
         boss: game.bossShape,
+        called: game.called,
         way: encounter?.way ? { lined: game.arena.lined } : null,
         master: game.besides,
         plaque: game.arena?.plaque.reads ?? "",

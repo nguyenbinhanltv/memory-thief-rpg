@@ -154,6 +154,8 @@ export interface RunSummary extends Outcome {
   text: string;
   time: number;
   mentor: Allegiance;
+  /** It called him by his name, he answered, and it has given the name back. */
+  named?: boolean;
 }
 
 export function exportRun(memory: MemoryEngine, run: RunSummary | null): string {
@@ -164,6 +166,7 @@ export function exportRun(memory: MemoryEngine, run: RunSummary | null): string 
     "",
     tr`> ${run.text}`,
     "",
+    ...(run.named ? ["**Tên:** Vãn Quy", ""] : []),
     tr`**Thời gian:** ${formatTime(run.time)} · **Số lần đốt:** ${memory.state.purges} · **Sư phụ:** ${ALLEGIANCE_LABEL[run.mentor]}${run.mentorDefeated ? ", đã ngã xuống" : ""}`,
   ]);
 }

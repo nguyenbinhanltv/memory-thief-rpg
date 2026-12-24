@@ -26,6 +26,9 @@ export type Trigger =
   | "water"
   | "emptied"
   | "returned"
+  | "answered"
+  | "unanswered"
+  | "myName"
   | "known"
   | "echo"
   | "bossHalf"
@@ -75,6 +78,8 @@ export interface LineCondition {
   weighed?: BondKind;
   /** How the boss's question for a name was answered. */
   plea?: PleaAnswer;
+  /** Has the ronin answered when something called him by his name? */
+  answered?: boolean;
 }
 
 export interface Choice {
@@ -251,6 +256,11 @@ export const DIALOGUE: DialogueLine[] = [
   { id: "way-known", trigger: "way", when: { known: true }, priority: 2, text: "Ta từng nhặt được một đứa bé. Đường còn dài, con muốn nghe không?" },
   { id: "way-given", trigger: "way", when: { plea: "given" }, priority: 3, text: "Ba người. Lâu lắm ta mới lại đếm tới ba." },
   { id: "given-who", trigger: null, text: "Biết. Con gọi tên ta nghe hay lắm. Thôi, để nó gọi thay một lúc.", choices: [SIGN, LEAVE] },
+  // It had his name in its mouth, and gives it back when it falls
+  { id: "answered", trigger: "answered", when: { allegiance: "Ally" }, text: "Ta bảo đừng thưa mà. Giờ nó biết tên con rồi." },
+  { id: "unanswered", trigger: "unanswered", when: { allegiance: "Ally" }, text: "Giỏi. Nó không biết tên con." },
+  { id: "down-named", trigger: "bossDown", when: { allegiance: "Ally", answered: true, worldLost: [0, 1] }, priority: 10, text: "Vãn Quy. Nó trả tên con lại rồi đấy. Ta đặt thế để con lúc nào cũng biết đường về." },
+  { id: "down-named-dark", trigger: "bossDown", when: { allegiance: "Ally", answered: true, worldLost: [2, 9] }, priority: 10, text: "Vãn Quy. Đi thôi." },
   { id: "down-refused", trigger: "bossDown", when: { allegiance: "Ally", plea: "refused", worldLost: [0, 1] }, priority: 9, text: "Con giữ tên ta lại. Không sao. Ngày trước nó xin ở lại, ta cũng không cho." },
   { id: "down-waited", trigger: "bossDown", when: { allegiance: "Ally", plea: "waited", worldLost: [0, 1] }, priority: 9, text: "Con chỉ đứng đợi, và nó tự nhớ ra. Ta chưa từng nghĩ tới cách ấy." },
 
@@ -507,10 +517,11 @@ export const DIALOGUE: DialogueLine[] = [
     when: { known: true, worldLost: [0, 1] },
     priority: 12,
     text: "Con nhìn ta như nhìn người qua đường. Không sao. Hồi ta mới nhặt con về, con cũng nhìn thế.",
-    choices: [{ id: "name", label: "Con tên là gì?", goto: "known-name" }, SIGN, LEAVE],
+    choices: [{ id: "name", label: "Con tên là gì?", about: "myName" }, SIGN, LEAVE],
   },
   { id: "known-talk-oath", trigger: "talk", when: { known: true, name: true, worldLost: [0, 1] }, priority: 13, text: "Con còn gọi được tên ta mà quên mình đã hứa gì. Không sao. Ta nhớ.", choices: [SIGN, LEAVE] },
-  { id: "known-name", trigger: null, text: "Xuống tới chân núi ta nói. Phải có gì cho con đi theo chứ.", choices: [LEAVE] },
+  { id: "known-name-read", trigger: "myName", when: { known: true, answered: true }, priority: 1, text: "Vãn Quy. Nó đọc cho con nghe rồi đấy thôi.", choices: [LEAVE] },
+  { id: "known-name", trigger: "myName", when: { known: true }, text: "Xuống tới chân núi ta nói. Phải có gì cho con đi theo chứ.", choices: [LEAVE] },
   { id: "known-talk-dark", trigger: "talk", when: { known: true, worldLost: [2, 9] }, priority: 12, text: "Đi theo đèn.", choices: [SIGN, LEAVE] },
   { id: "known-purge-name", trigger: "purge", when: { known: true, burnedCard: "ten-su-phu" }, priority: 13, text: "Quên nốt tên ta rồi à. Để ta nhớ giùm." },
   { id: "known-purge", trigger: "purge", when: { known: true, burned: "Bond" }, priority: 12, text: "Quên nốt câu ấy rồi à. Để ta nhớ giùm." },
