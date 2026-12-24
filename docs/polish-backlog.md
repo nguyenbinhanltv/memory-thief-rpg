@@ -3,44 +3,6 @@
 Details for the open items in [memory-log.md](memory-log.md), from the review of round 1. Every bug here was
 checked by a second reader. File names and lines refer to the code at that time.
 
-## The pond, the lanterns and stolen blades have a price in the fight
-
-*feature* · `src/game/combat/CombatSystem.ts`, `src/game/vfx/Vfx.ts`, `src/game/Game.ts`, `src/game/narrative/consequences.ts`, `README.md`, `tests/combat.test.ts`
-
-**Why.** Burning Hồ Soi Trăng or Đêm Hội Đèn Lồng changes no combat rule, so those cards are always the cheapest burn. README says a card's effect weakens with it, but a stolen blade deals full damage at every decay step.
-
-**How.**
-
-1) Pond = calm. CombatSystem.update: composure regenerates at REGEN * memory.layerStrength('reflection'). Price line: 'Tâm không còn tự lành sau mỗi vết thương.'
-2) Lanterns = seeing the blow. Game's windup handler passes light = memory.layerStrength('lantern') to Vfx.telegraph. The ground mark stays hidden until enemy.phase >= 0.4 * (1 - light), then uOpacity = 0.6 + 0.4 * light. These are gentler than the first draft (0.55 and 0.4), so the seal-red telegraph on paper stays readable. The blade glint always stays, so parrying remains fair. Price line: 'Vệt báo đòn dưới đất hiện muộn và mờ.'
-3) Blades. CombatSystem.playerStrike: multiplier = 1 + (blade.damage - 1) * strength(living card that carries this blade). The katana stays at 1. For the cleaver this gives about 1.5, 1.33 and 1.17.
-
-consequences.ts: LAYER_LOSS becomes a list per layer, so the pond and the lanterns show both the picture line and the new rule line.
-
-Update the README table for the World row.
-
-**Done when.** Tests: from composure 40, 20 s of quiet heals with the pond and not without it; cleaver damage falls with each decay step; previewBurn contains the new lines; the 'Full run' bot tests still pass. In play: after den-long burns, the red circle of b_slam appears late and fainter, and is still visible on parchment.
-
-## Erosion belongs to the body: ragged shadows, a full-length dissolve, pigment that does not swim
-
-*bug* · `src/game/vfx/inkMaterial.ts`, `src/game/anim/Cloth.ts`, `src/game/world/Assets.ts`, `src/game/world/ActorView.ts`
-
-**Why.** Verified. A dissolving body keeps a complete shadow. The dissolve uses only about 40 % of its time, and a Faded cloak shows no holes at all. The ink wash is sampled in world space, so pigment slides over anyone who moves. Cloth holes are fixed to the courtyard and crawl over the fabric.
-
-**How.**
-
-inkMaterial.ts:
-1) Shared GLSL: float ink_line(float e) { return mix(0.17, 0.86, e); }. Use float line = ink_line(uErode); if (uErode >= 1.0 || eaten < line - 0.04) discard;. The ember uses the same `line`.
-2) New Surface kind 'cloth'. In the vertex patch add '#ifdef INK_CLOTH\nattribute vec3 aRest;\n#endif' and '#ifdef INK_CLOTH\nvInkLocal = aRest;\n#else\nvInkLocal = position;\n#endif'. Each directive needs its own line.
-3) Pigment, each directive on its own line: for INK_SCENERY or INK_FOLIAGE, vec3 pig = vInkWorld; float wide = 0.55; for everything else, vec3 pig = vInkLocal; float wide = 2.4. Then vec2 washUv = pig.xz * wide + pig.y * vec2(0.31, 0.47) * wide / 0.55; float wash = ink_fbm(washUv) * 0.7 + ink_noise(pig.xy * 9.0 + pig.z * 7.0) * 0.3;
-4) For 'ink', 'steel' and 'cloth' also build a plain new MeshDepthMaterial(). Its onBeforeCompile binds the same uErode object, sets vInkLocal after '#include <project_vertex>' and adds the same discard after '#include <alphatest_fragment>'. Use customProgramCacheKey `ink-shadow-${kind}` and registry.track. Expose it as material.shadow.
-
-Cloth.ts: static attribute aRest = (u * w, -t * length, 0) per vertex. Set mesh.customDepthMaterial = material.shadow.
-
-Assets.dress sets customDepthMaterial on lit meshes. Actor.dispose releases the shadow materials too. RoninView asks for surface('cloth') for the scarf and the cloak.
-
-**Done when.** Mid-spawn in the overview camera the shadow is as ragged as the body, and there is none at erode 1. A Faded Oath shows its first few holes in the cloak. With the cloak at uErode 0.4, two shots 0.3 m apart show the holes and robe pigment on the same body spots. The restart-leak and teardown checks in verify stay flat.
-
 ## Endings that say what you did, including that you killed your master
 
 *dialogue* · `src/game/narrative/endings.ts`, `src/game/engine/Encounter.ts`, `src/ui/Screens.tsx`, `tests/npc.test.ts`
@@ -108,55 +70,6 @@ Add snapshot().player.view = { x, z } read from ronin.root.position.
 
 **Done when.** tests/puppet.test.ts builds hips and legs from Object3Ds with the pivots of build_assets.py (ronin 0.98/0.93/0.52, grunt 0.96/0.90/0.50). The lowest sole stays above -0.02 m through idle, every held pose and every clip key. combat.png shows the whole black boot on the stone. A run that ends while W is held gives speed 0 and an identical view position 30 ticks later.
 
-## Four small shader faults: splat seam, lopsided bloom, thin paper outline, teleporting petals
-
-*bug* · `src/game/vfx/inkErosionShader.ts`, `src/game/vfx/worldMemoryPass.ts`, `src/game/world/Arena.ts`, `src/game/vfx/Vfx.ts`, `src/game/vfx/inkMaterial.ts`
-
-**Why.** All verified numerically. Splats, rings and vortices have a radial cut where atan wraps. The wide bloom is blurred along one diagonal first, so halos are tilted ellipses. At DPR 1 the outline never gets heavier on paper. Petals jump 4 m mid-air about three times a second and are 1.8x too large in the pond.
-
-**How.**
-
-inkErosionShader.ts: after r add vec2 dir = c / max(r, 1e-4) and replace the angle in noise:
-- Ring wobble: ink_fbm(dir * 2.6 + uSeed + r * vec2(1.7, -2.3)). Ring streak: ink_fbm(dir * 14.0 + uSeed + vec2(0.0, r * 2.0 - p)).
-- Splat: ink_fbm(dir * 3.4 + uSeed * 3.0) * 0.62 + ink_noise(dir * 11.0 + uSeed) * 0.22.
-- Vortex: ink_fbm(dir * 4.0 + vec2(0.0, r * 9.0 + p * 6.0)). Keep the swirl term with a * 3.0, which is already periodic.
-
-worldMemoryPass.ts:
-- Bloom: uniform int uMode replaces uBright: 0 blur, 1 downsample, 2 downsample plus the 0.75..1.6 threshold. The first draw of the wide chain uses 1.
-- Outline: float crease(vec2 uv, float d, vec2 o) returns (abs(wx) + abs(wy)) * d. vec2 px = vUv / uTexel / uPixel; brush = 0.65 + 0.7 * ink_noise(px * 0.16); o = uTexel * uPixel; line = smoothstep(0.012, 0.05, crease(vUv, d, o) * brush).
-- On paper: if (uInk > 0.0) { float press = smoothstep(0.35, 0.65, ink_noise(px * 0.035 + 7.0)); line = max(line, smoothstep(0.024, 0.10, crease(vUv, d, o * 2.0) * brush) * press * uInk); }. Then line *= 1.0 - smoothstep(26.0, 58.0, d).
-- Skip the fibre fbm when uInk is 0 and the creep fbm when uWound is 0.
-
-Arena.ts:
-- Sky craters: only when m < 0.1. dome.renderOrder = 10.
-- Petals: p.x += sin(t * 1.7 + aSeed.x * 6.28) * 0.9 + uTime * 0.45 + aSeed.y * 24.0; p.x = mod(p.x + 14.0, 28.0) - 14.0; float grow = smoothstep(7.2, 6.4, p.y) * smoothstep(14.0, 12.8, abs(p.x)). Multiply gl_PointSize by grow, pass grow as a varying and discard below 0.02.
-- Mirror size: one shared uniform inkShared.uPixelHeight replaces uSize (x 0.085) and the droplets' uScale (x 1.15). Wrap the Reflector's onBeforeRender with inner.call(this.pond, ...): set the uniform to the mirror target height, restore it in finally, and keep the wrapper as this.mirrorRender.
-
-**Done when.** specimen() with scrub(0.3) over ten seeds shows no straight vertical edge under a splat. A lantern halo has equal luminance 40 px up-right and up-left. In world-ink.png the gate outline swells from 1 to 2 px at DPR 1. A TypeScript port of the petal formula has no step over 0.1 m per tick while |x| < 12.8, and reflected petals match the real ones in the pond camera. If the round runs long, ship petals and mirror separately.
-
-## Cloak and scarf stay on the body at every frame rate, and the scarf lies on top of the cloak
-
-*bug* · `src/game/anim/Cloth.ts`, `src/game/world/ActorView.ts`, `tests/cloth.test.ts`
-
-**Status.** The frame-rate part is done (round 3). Left: the scarf under the cloak.
-
-**Why.** Verified. Cloth points move only in whole 1/60 s steps while the body moves every frame, so the pinned edge is 6 cm off at 75 and 144 Hz and 7 cm off in the memory-burn slow motion. The red tails and the cloak are pushed onto the same plane and cut through each other. That is on the ronin's back, which the camera shows all game.
-
-**How.**
-
-Cloth.ts interpolation:
-- In simulate(), before the pinned row is overwritten, copy it into `old`. The other rows of `old` already hold the previous step.
-- In update(), after the loop: a = min(1, carry / STEP); p[r,k] = old + (now - old) * a; delta_k = rest(k, 0) - p[0,k]; write p[r,k] + delta_k * (1 - r / (rows - 1)). Reuse one module-level Vector3.
-
-Cloth.ts layering:
-- Add an optional over?: Cloth to the options.
-- Add backAt(height, body, sin, cos): find the two rows of `now` that bracket that height and return the largest distance behind the wearer, -((x - body.x) * sin + (z - body.z) * cos), over all their columns. Return 0 outside the sheet.
-- In simulate(), replace the constant 0.03 by max(0.03, over && over.mesh.visible ? over.backAt(h, body, sin, cos) + 0.035 : 0). Allocate nothing per step.
-
-ActorView.ts RoninView: create the cloak first and push it first into this.cloths, then the two tails with over: this.cloak.
-
-**Done when.** tests/cloth.test.ts moves a socket at 4.6 m/s at 60, 75, 144 and 165 Hz and at timeScale 0.08. The pinned row stays within 1 mm of the socket, and the hem jumps less than 1 cm per frame relative to the body. In intact.png each red tail is one unbroken ribbon on the cloak. After loi-the burns the tails rest on the coat with no gap.
-
 ## Hot edges that keep their ink: parry rim on the enemy, ember and char on the burning card
 
 *glsl* · `src/game/vfx/inkMaterial.ts`, `src/game/world/ActorView.ts`, `src/game/Game.ts`, `src/game/vfx/inkErosionShader.ts`
@@ -213,30 +126,6 @@ MemoryDeck.tsx: move the filled branch of Slot into a Card component with key={c
 styles.css: move animation: burn 1.3s from .card[data-decay="Voided"] to .card[data-burning].
 
 **Done when.** verify.mjs: Escape, L, L ends in 'paused' with .pause visible; L, L while playing ends in 'playing'. keyboard.down('KeyW'), Escape, Escape, 20 ticks moves the ronin with no second key press. 12 Tab presses in the menu never focus inside .hud. After forcePurge, talk and Escape there are 0 running 'burn' animations; straight after a forcePurge there is 1.
-
-## Repeatable reference shots and an erosion check that reads pixels
-
-*tech* · `src/game/anim/Puppet.ts`, `src/game/anim/Cloth.ts`, `src/game/engine/CameraRig.ts`, `src/game/vfx/Vfx.ts`, `src/game/world/ActorView.ts`, `src/game/Game.ts`, `scripts/verify.mjs`
-
-**Status.** The repeatable shots are done (round 3). Left: an erosion check that reads pixels.
-
-**Why.** Verified: the scripted intact state differs between two runs on thousands of pixels, because Puppet, Cloth, camera and VFX clocks survive restart(). Graphics rounds cannot be compared until this is fixed. The only erosion check reads back the number it just wrote, so a broken dissolve would still pass.
-
-**How.**
-
-Make restart() reset the picture:
-- Puppet takes a `phase` constructor argument instead of Math.random() * 10, and gets reset() { clock = phase; cycle = 0; lift = 0; }. Call it before snap(), because settle() advances the clock by 1 s.
-- Fixed phases for ronin and Mentor. Enemies use (n * 2.399) % 10, where n is a spawn counter in Game that restart() zeroes.
-- Cloth.reset() also zeroes time and carry.
-- CameraRig.reset() zeroes clock.
-- Vfx.reset() zeroes seed and the droplet cursor drop.next.
-- Actor.flash becomes 0 in snap().
-
-verify.mjs repeatability: run { restart(); step(70) } twice with a different number of extra steps in between. Assert the same render.pixelRatio, and that no pixel of the HUD-hidden shots differs by more than 2/255. Repeat for the combat scene.
-
-verify.mjs erosion: after m.specimen(); m.step(1), render the frozen frame with m.scrub(p); m.step(0). Helper coverage(a, b): draw both PNGs to a 480x270 canvas and return the share of pixels whose largest channel difference is above 24, against the p = 1.0 baseline. Assert c(0.35) > 0.01 and c(0.35) > c(0.6) > c(0.85). Print the three numbers in the report.
-
-**Done when.** pnpm verify passes the two repeatability checks and prints three falling coverage numbers. Temporarily using uProgress instead of uScrub in the shader makes the erosion check fail.
 
 ## The Hostile turn gets its own beat, and objective, name and voice agree with the fight
 

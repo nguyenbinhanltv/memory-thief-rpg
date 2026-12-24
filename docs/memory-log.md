@@ -15,21 +15,29 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] Erosion belongs to the body: ragged shadows, a full-length dissolve, pigment that does not swim
-- [ ] The pond, the lanterns and stolen blades have a price in the fight
-- [ ] Four small shader faults: splat seam, lopsided bloom, thin paper outline, teleporting petals
 - [ ] Endings that say what you did, including that you killed your master
 - [ ] Pause menu lists the memories you carry, with a visible anchor button, and text stays readable on parchment
 - [ ] Skill keys are buffered
 - [ ] Hot edges that keep their ink: parry rim on the enemy, ember and char on the burning card
-- [ ] Cloak and scarf stay on the body at every frame rate, and the scarf lies on top of the cloak
 - [ ] Figures stand on the stone, and stand still when the run ends
 - [ ] Pause, log and deck keep their state: no surprise resume, no dead W key, no re-burning cards
 - [ ] The Hostile turn gets its own beat, and objective, name and voice agree with the fight
 - [ ] The page without WebGL
-- [ ] Repeatable reference shots and an erosion check that reads pixels
 
 ## Rounds
+
+### 6 (2026-12-24): the fire belongs to the body
+
+- **GLSL.** Holes, embers and pigment are painted on the body and on the cloth, so nothing slides when
+  somebody moves. A dissolve takes its whole time instead of 40 % of it, and the shadow is torn wherever the
+  body is. A fading Oath now shows its first holes in the cloak.
+- **Feature.** The quiet memories have a price. The pond is your calm: without it no wound closes by itself.
+  The lanterns show you the blow: without them the mark on the ground comes late, and faint in the dusk. A
+  stolen blade is only as strong as the memory that carries it. The purge dialog names each rule.
+- **Graphics.** On paper the outline presses harder in places, like a brush. The scarf lies over the cloak in
+  one clean ribbon. Splats and vortices lost their radial cut, bloom is round, and petals no longer jump.
+- **Checks.** 62 unit tests, 54 WebGL checks. The erosion check now measures pixels, not the number it set.
+  It also caught the new telegraph vanishing on paper, and two shadow shaders compiling mid-fight.
 
 ### 5 (2026-12-24): it eats names
 

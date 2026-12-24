@@ -45,6 +45,15 @@ const SCENES = {
     m.boss();
     m.step(56);
   },
+  dissolve(m) {
+    m.step(30);
+    m.place(1.6, -1.4, Math.PI);
+    m.begin();
+    m.step(120);
+    m.setCamera("overview");
+    m.hurt(999);
+    m.step(48);
+  },
   "boss-half"(m) {
     m.step(30);
     m.place(0.6, -1.2, Math.PI);

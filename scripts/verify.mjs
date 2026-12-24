@@ -126,6 +126,9 @@ async function playToEnding(prefer) {
 }
 
 try {
+  // Everything a fight needs is compiled before the title screen shows.
+  const compiled = (await state()).render.programs;
+
   // ---------------------------------------------------------------- real time and real keys
   await page.getByRole("button", { name: "Bước vào sân" }).click();
   await page.waitForTimeout(500);
@@ -231,6 +234,21 @@ try {
   });
   await shot("erosion-scrub");
   check("uProgress can be scrubbed", (await run(() => window.__MEMORY_THIEF__.scrubbed)) === 0.55);
+  // The number is easy to read back. What counts is that strokes are there, and then are not.
+  const strokes = [];
+  for (const value of [1, 0.35, 0.92]) {
+    await run((v) => {
+      const m = window.__MEMORY_THIEF__;
+      m.scrub(v);
+      m.step(0);
+    }, value);
+    const style = await page.addStyleTag({ content: ".hud{visibility:hidden}" });
+    strokes.push(await page.screenshot());
+    await style.evaluate((n) => n.remove());
+  }
+  const laid = await difference(strokes[0], strokes[1]);
+  const worn = await difference(strokes[0], strokes[2]);
+  check("erosion paints a stroke and then eats it", laid > 0.015 && worn < laid * 0.4, `${(laid * 100).toFixed(1)}% -> ${(worn * 100).toFixed(1)}% of the picture`);
   await run(() => window.__MEMORY_THIEF__.scrub(null));
 
   // ---------------------------------------------------------------- 3. World memory purged
@@ -323,7 +341,6 @@ try {
   check("bond: his name is gone", stranger.npc.speaker === "Người cầm đèn" && (await page.locator(".dialogue h2").textContent()) === "Người cầm đèn");
   await until((s) => s.npc.allegiance === "Hostile", 700);
   await step(1);
-  const { programs } = (await state()).render;
   check("bond: Stranger -> Hostile", (await state()).npc.allegiance === "Hostile");
   await run(() => {
     const m = window.__MEMORY_THIEF__;
@@ -335,7 +352,7 @@ try {
   const hostile = await state();
   await shot("bond-purged");
   check("bond: the Mentor joins the boss fight", hostile.npc.engaged && hostile.enemies.some((e) => e.kind === "mentor") && hostile.enemies.some((e) => e.kind === "boss"));
-  check("bond: his fight compiles no new shader", hostile.render.programs === programs, `${programs} -> ${hostile.render.programs}`);
+  check("bond: his fight compiles no new shader", hostile.render.programs === compiled, `${compiled} at the title, ${hostile.render.programs} in the fight`);
   check("bond: dialogue shows the Hostile badge", (await page.locator(".dialogue .badge").textContent()) === "Thù địch", hostile.npc.line);
 
   // ---------------------------------------------------------------- log
