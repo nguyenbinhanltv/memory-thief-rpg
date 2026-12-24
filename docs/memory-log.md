@@ -15,9 +15,43 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-The first list is done. A second review of the state after round 7 is running; its list goes here.
+- [ ] Lines that are false in the run they describe, and a talk that ends itself
+- [ ] The third way: he recognises you, you lower the sword (new ending 'Còn Người Nhớ')
+- [ ] The boss fights with the memory he swallowed
+- [ ] Three framings that lose their subject: two foes, the master's lamp, the boss entrance
+- [ ] The boss speaks with what he eats, and dies under his real name
+- [ ] Strokes stop burying the fighters: a real ink splat, and a sweep that parts around the ronin
+- [ ] Call the master's name and the boss hears it too: he was a pupil first
+- [ ] A stolen move comes back weaker each time, and the purge row shows what every card is going through
+- [ ] Smooth the brush outlines: an edge pass after the grade
+- [ ] Draw everything between ticks: cloak hem, scarf, facing and the thrown crescent
+- [ ] Frame loop: no black frame on resize, paused means paused, and the resolution can come back
+- [ ] 200 % zoom and low windows: titles, skill keys, the boss's name and the parry cue stay visible
+- [ ] The courtyard remembers your last run
+- [ ] A different order of waves
+- [ ] The three nameless soldiers have last words
+- [ ] The Anchor means something to the master
+- [ ] Move the strokes out of Game.ts
 
 ## Rounds
+
+### 10 (2026-12-24): burn it yourself
+
+- **Feature.** Hold `F` and press a number: one last cast at three times its strength, and then the memory is
+  gone. Nothing is healed. While `F` is held, the price of every living skill is listed. A swallowed memory
+  burns where it is. Called one last time, the master answers "Ta đây, con." and only then forgets you.
+- **Graphics.** Every ending has a composed last picture: always facing north, the ronin on the right third,
+  the moon or the paper sun above him. An ally walks up with his lamp and looks at you. The one who has
+  forgotten stands beside you and looks at the moon.
+- **GLSL.** Burning the pond no longer leaves a blank page: broken rings and a dark wash along the stone are
+  drawn where the water was. Seal red is told from lamp-lit skin by hue, so the master's face stays paper. The
+  parry contour leaves the lacquer truly black.
+- **Dialogue.** The master sees when nobody made you do it: "Tuyết Hành cũng bắt đầu như thế."
+- **Fixes.** A theft no longer overwrites the burned name, which had silently closed the Memory Thief ending. A
+  robbed grunt walks in and fights instead of circling for ever. The boss no longer heals for half a second as
+  he dies. A key pressed before a fall does not fire after it.
+- **Backlog.** The second review is in: twenty ranked entries, eight already done.
+- **Checks.** 86 unit tests, 67 WebGL checks.
 
 ### 9 (2026-12-24): the game answers
 

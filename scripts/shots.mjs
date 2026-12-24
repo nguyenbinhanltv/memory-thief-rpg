@@ -54,6 +54,19 @@ const SCENES = {
     m.hurt(999);
     m.step(48);
   },
+  "ink-talk"(m) {
+    m.step(30);
+    for (const id of ["hoang-hon", "ho-soi-trang", "den-long"]) m.forcePurge("World", id);
+    m.place(-1.7, 2.5, -2.2);
+    m.setCamera("mentor");
+    m.step(300);
+  },
+  "ink-pond"(m) {
+    m.step(30);
+    for (const id of ["hoang-hon", "ho-soi-trang", "den-long"]) m.forcePurge("World", id);
+    m.setCamera("overview");
+    m.step(300);
+  },
   frayed(m) {
     m.step(30);
     m.place(0.6, -1.2, Math.PI);

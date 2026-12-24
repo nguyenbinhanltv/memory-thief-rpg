@@ -22,14 +22,14 @@ const state = () => run(() => window.__MEMORY_THIEF__.snapshot());
 const step = (ticks) => run((n) => window.__MEMORY_THIEF__.step(n), ticks);
 
 /** Screenshot plus the mean HSV saturation of the 3D canvas, HUD excluded. */
-async function shot(name) {
+async function shot(name, area = { x: 0, y: 0, width: 1, height: 1 }) {
   // Let CSS transitions finish: they run on real time, the held simulation does not.
   await page.waitForTimeout(1400);
   await page.screenshot({ path: join(out, `${name}.png`) });
   await page.addStyleTag({ content: ".hud{visibility:hidden}" }).then((tag) => tag.evaluate((n) => (n.id = "no-hud")));
   const png = (await page.screenshot()).toString("base64");
   await run(() => document.getElementById("no-hud").remove());
-  return run(async (data) => {
+  return run(async ([data, box]) => {
     const image = new Image();
     image.src = `data:image/png;base64,${data}`;
     await image.decode();
@@ -37,7 +37,7 @@ async function shot(name) {
     canvas.width = 160;
     canvas.height = 90;
     const c = canvas.getContext("2d");
-    c.drawImage(image, 0, 0, 160, 90);
+    c.drawImage(image, box.x * image.width, box.y * image.height, box.width * image.width, box.height * image.height, 0, 0, 160, 90);
     const { data: px } = c.getImageData(0, 0, 160, 90);
     let saturation = 0;
     let light = 0;
@@ -50,8 +50,10 @@ async function shot(name) {
       if (px[i] - Math.max(px[i + 1], px[i + 2]) > 60) red += 1;
     }
     const n = px.length / 4;
-    return { saturation: saturation / n, light: light / n, red: red / n };
-  }, png);
+    let square = 0;
+    for (let i = 0; i < px.length; i += 4) square += ((px[i] + px[i + 1] + px[i + 2]) / 765 - light / n) ** 2;
+    return { saturation: saturation / n, light: light / n, red: red / n, spread: Math.sqrt(square / n) };
+  }, [png, area]);
 }
 
 /** Share of pixels that differ visibly between two PNG screenshots. */
@@ -349,7 +351,40 @@ try {
     m.step(38);
   });
   const danger = await shot("ink-danger");
+  // The forgotten water is a drawing now: dark strokes on it, not a blank page.
+  await run(() => {
+    window.__MEMORY_THIEF__.setCamera("overview");
+    window.__MEMORY_THIEF__.step(90);
+  });
+  const pond = await shot("ink-pond", { x: 0.36, y: 0.1, width: 0.2, height: 0.16 });
+  check("ink: the dry pond is drawn", pond.spread > 0.05, `spread ${pond.spread.toFixed(3)}`);
   check("ink: a telegraph is still red", danger.red > calm.red + 0.01, `${(calm.red * 100).toFixed(1)}% -> ${(danger.red * 100).toFixed(1)}% of the picture`);
+
+  // ---------------------------------------------------------------- burning by choice
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.place(0.6, -1.2, Math.PI);
+    m.boss();
+    m.step(150);
+    m.setCamera("duel");
+    m.step(40);
+  });
+  await page.keyboard.down("KeyF");
+  await step(2);
+  const prices = await page.locator(".prices li").count();
+  await shot("burn-prices");
+  const hpBefore = (await state()).enemies[0].hp;
+  await page.keyboard.press("Digit1");
+  await step(20);
+  await shot("burn-by-choice");
+  await page.keyboard.up("KeyF");
+  await step(90);
+  const spent = await state();
+  check("F shows the price of the four living skills", prices === 4, `${prices} rows`);
+  check("F and a number burn a memory for one great blow", hpBefore - spent.enemies[0].hp > 90 && spent.deck.find((c) => c.id === "nhat-thiem").decay === "Voided", `${(hpBefore - spent.enemies[0].hp).toFixed(0)} damage`);
+  check("the prices leave with the key", (await page.locator(".prices").count()) === 0);
 
   // ---------------------------------------------------------------- the key of a burned skill
   await run(() => {
@@ -411,9 +446,13 @@ try {
     m.setCamera("follow");
     // Only the Mentor matters here: put the boss out of the way.
     while (m.snapshot().enemies.some((e) => e.kind === "boss" && e.hp > 0)) m.hurt(5000);
+    // The Mentor keeps swinging while the boss burns away.
+    for (let i = 0; i < 400 && m.snapshot().enemies.some((e) => e.kind !== "mentor"); i++) {
+      m.rest();
+      m.advance(1);
+    }
     m.step(1);
   });
-  await until((s) => s.enemies.every((e) => e.kind === "mentor"), 400);
   await run(() => {
     const m = window.__MEMORY_THIEF__;
     m.hurt(330);
@@ -421,6 +460,7 @@ try {
     const { x, z } = m.snapshot().enemies[0];
     const d = Math.hypot(x, z) || 1;
     m.place(x - (x / d) * 1.9, z - (z / d) * 1.9);
+    m.rest();
     m.step(2);
     m.force("m_staff");
   });
@@ -437,7 +477,8 @@ try {
   check("reclaim: the Bond is back, cracked and stolen", hollow.deck.some((c) => c.id === "ten-su-phu" && c.decay === "Fractured" && c.origin === "stolen"));
   check("reclaim: the Mentor stops fighting and knows nobody", hollow.npc.hollow && !hollow.npc.engaged && hollow.enemies.every((e) => e.kind !== "mentor"), hollow.npc.line);
   await until((s) => s.phase === "ended", 700);
-  await step(1);
+  // The camera glides to the last picture and the master walks into it.
+  await step(240);
   await shot("ending-thief");
   check("reclaim: the run ends as the Memory Thief", (await state()).summary?.ending === "thief");
 
@@ -491,7 +532,7 @@ try {
     m.begin();
   });
   const won = await playToEnding(["nhat-thiem", "nguyet-luan", "manh-thich-hon", "manh-van-danh", "manh-thon-danh", "ho-soi-trang", "den-long", "hoang-hon"]);
-  await step(1);
+  await step(240);
   await shot("ending-remembered");
   const stood = (await state()).player.view;
   await page.keyboard.press("Space");

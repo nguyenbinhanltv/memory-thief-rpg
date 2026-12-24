@@ -42,6 +42,7 @@ pnpm dev            # http://localhost:5290
 | `E` | Extract after a parry; talk to the master |
 | `Space` / left `Shift` | Dodge |
 | `1` to `5` | Use the memory in an active slot |
+| `F` held, then `1` to `5` | Burn that memory by choice: one last cast at three times its strength |
 | `Q` | Change blade |
 | `←` `→`, middle mouse, wheel | Turn and zoom the camera |
 | `L`, `` ` ``, `Esc` | Memory Log, debug panel, pause |
@@ -63,7 +64,8 @@ first, computed from the same rules that apply it. With nothing left to burn, th
 his lessons are whole, he calls the parry early enough to react to.
 
 **Parry-Extract.** A timed parry opens a 1.2 s window. `E` takes a move from the enemy: it goes into
-your deck, and that enemy cannot use it again. Fragments fill the empty slot first, then burned ones.
+your deck, and that enemy cannot use it again. Fragments fill the empty slot first, then burned Combat and
+World cards, then the oldest stolen move. A burned Bond goes last: somebody may still remember it.
 
 | Burned | In the scene | The master |
 | --- | --- | --- |
