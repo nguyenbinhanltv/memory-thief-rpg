@@ -24,3 +24,11 @@ export function around(at: Vec2, goal: Vec2, bodies: readonly Body[]): Vec2 {
   }
   return goal;
 }
+
+/** Does somebody who stands at `at` hide `goal` from a lens at `lens`? `wide`: how far beside the line he still does. */
+export function hides(lens: Vec2, at: Vec2, goal: Vec2, wide: number): boolean {
+  const [gx, gz, ex, ez] = [goal.x - lens.x, goal.z - lens.z, at.x - lens.x, at.z - lens.z];
+  const d = Math.hypot(gx, gz) || 1;
+  const along = (ex * gx + ez * gz) / d;
+  return along > 0 && along < d - 0.8 && Math.abs(ex * gz - ez * gx) / d < wide;
+}

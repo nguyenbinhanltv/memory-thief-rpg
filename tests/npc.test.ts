@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { SKILLS, STOLEN_CARDS } from "../src/game/combat/moves";
+import { waitsFor } from "../src/game/audio/wireSound";
 import { MemoryEngine } from "../src/game/engine/MemoryEngine";
 import { bossSays } from "../src/game/narrative/bossVoice";
 import { previewBurn } from "../src/game/narrative/consequences";
@@ -475,6 +476,21 @@ describe("The question", () => {
       expect(last().id).not.toMatch(/^ask-/);
       expect(npc.told).toBe(false);
     }
+  });
+
+  it("lets others finish what they are saying", () => {
+    // A soldier has just said the other half of his sentence.
+    for (const id of ["returned", "purge-combat-stolen", "purge-stranger"]) expect(waitsFor(id, 2.6, { homeward: true }), id).toBe(2.6);
+    expect(waitsFor("returned", 9, { homeward: true })).toBe(3.1);
+    // The moment he recognises somebody is his own.
+    expect(waitsFor("known", 2.6, { homeward: true })).toBe(0);
+    expect(waitsFor("steal-ally", 9)).toBe(2.4);
+    expect(waitsFor("returned", 0)).toBe(0);
+    // Not everything he says is about somebody else.
+    expect(waitsFor("known-name", 2)).toBe(0);
+    expect(waitsFor("wave-ally", 2)).toBe(0);
+    expect(waitsFor("down-ally", 0)).toBe(1.2);
+    expect(waitsFor("turn-stranger-name", 0, { forgetting: true })).toBeGreaterThan(1);
   });
 
   it("knows who sits on the moon, and what the pond takes with it", () => {

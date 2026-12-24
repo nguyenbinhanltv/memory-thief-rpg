@@ -77,8 +77,8 @@ interface Outcome {
   mentorKnew: boolean;
   /** How many of his own memories he burned by hand to bring the boss down. */
   fires?: number;
-  /** A robbed soldier found his way home, or one still stands at a lantern. */
-  soldiers?: "home" | "lost";
+  /** A robbed soldier found his way home, or one still stands at a lantern, or more than one. */
+  soldiers?: "home" | "lost" | "several";
   /** The master told him again what he had burned. */
   told?: boolean;
 }
@@ -87,7 +87,8 @@ const TOLD = " Dọc đường người kể lại cho ngươi nghe chuyện ấ
 
 const SOLDIERS = {
   home: "Đâu đó dưới núi, một người lính đã nhớ ra đường về.",
-  lost: "Trên sân còn một người lính đứng ngắm ngọn đèn. Hắn không biết mình đang đợi ai.",
+  lost: "Trên sân còn một người lính đứng bên cây đèn đá. Hắn không biết mình đang đợi ai.",
+  several: "Trên sân còn mấy người lính, mỗi người đứng bên một cây đèn đá. Không ai biết mình đang đợi ai.",
 };
 
 /** The ending's own words, and the dead man's, if the ronin still carries one of them down the mountain. */

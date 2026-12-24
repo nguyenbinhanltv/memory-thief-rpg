@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { around } from "../src/game/engine/around";
+import { around, hides } from "../src/game/engine/around";
 import { createRandom } from "../src/game/engine/random";
 
 describe("Going round somebody", () => {
@@ -47,5 +47,15 @@ describe("Going round somebody", () => {
       expect(steps, `layout ${i}`).toBeLessThan(1200);
     }
     expect(closest).toBeGreaterThan(0.6);
+  });
+});
+
+describe("Standing in the picture", () => {
+  it("counts only between the lens and whom it looks at", () => {
+    const [lens, ronin] = [{ x: 0, z: 8 }, { x: 0, z: 0 }];
+    expect(hides(lens, { x: 0.3, z: 3 }, ronin, 0.5)).toBe(true);
+    // Beside the line, behind the lens, beyond him, and right at his side.
+    for (const at of [{ x: 0.7, z: 3 }, { x: 0, z: 9 }, { x: 0, z: -3 }, { x: 0.2, z: 0.6 }]) expect(hides(lens, at, ronin, 0.5)).toBe(false);
+    expect(hides(lens, { x: 0.7, z: 3 }, ronin, 0.75)).toBe(true);
   });
 });

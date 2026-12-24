@@ -20,7 +20,7 @@ import type { MemoryCard } from "./engine/MemoryEngine";
 import { createRandom } from "./engine/random";
 import { bossSays } from "./narrative/bossVoice";
 import type { BossFacts, BossMoment } from "./narrative/bossVoice";
-import { around } from "./engine/around";
+import { around, hides } from "./engine/around";
 import type { Body } from "./engine/around";
 import { framed, leaveFrame } from "./frame";
 import { previewBurn } from "./narrative/consequences";
@@ -765,9 +765,30 @@ export class Game {
     const other = this.rig.mode === "mentor" || this.rig.mode === "witness" ? subject.mentor : subject.focus;
     if (other) inkShared.uSeeB.value.set(other.x, Math.max(1.2, subject.focusHeight * 0.55), other.z);
     else inkShared.uSeeB.value.copy(this.chest);
+    this.brushAside(subject);
     inkShared.uClear.value = this.stageClear ?? this.rig.clear;
     this.pass.depth = this.rig.camera.position.distanceTo(this.chest);
     this.pushHud(realDt);
+  }
+
+  /**
+   * A robbed soldier stands where he stands. In a fight, and when the picture belongs to somebody else, he is not drawn
+   * while he would hide what has to be seen. Otherwise he may be looked at.
+   */
+  private brushAside({ player, focus }: { player: { x: number; z: number }; focus: Vec2 | null }): void {
+    const lens = this.rig.camera.position;
+    const staged = this.rig.mode === "plea";
+    const busy = staged || this.combat.enemies.some((e) => e.alive);
+    const wide = staged ? 0.75 : 0.5;
+    for (const [enemy, view] of this.enemyViews) {
+      view.inTheWay = busy && enemy.state === "empty" && (hides(lens, enemy.pos, player, wide) || (staged && focus !== null && hides(lens, enemy.pos, focus, wide)));
+    }
+  }
+
+  /** How somebody looks, for checks. */
+  look(enemy: EnemyAI) {
+    const view = this.enemyViews.get(enemy);
+    return view ? { seams: view.seams, blade: view.blade, faded: view.eroded } : null;
   }
 
   /** What the ear is told: the memories that are left, and how much danger there is. */

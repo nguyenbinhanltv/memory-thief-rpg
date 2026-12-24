@@ -1,3 +1,4 @@
+import type { Body } from "../engine/around";
 import { Emitter } from "../engine/Emitter";
 import type { MemoryCard, MemoryEngine } from "../engine/MemoryEngine";
 import { lastWords } from "../narrative/lastWords";
@@ -104,8 +105,8 @@ export const INNER_FIRE = 150;
 const GIVES_WITHIN = 2.2;
 /** Seconds. The `E` that has just taken it, pressed once too often, does not give it back. */
 const GIVES_AFTER = 3;
-/** Out through the gate. */
-const HOME: Vec2 = { x: 0, z: -9 };
+/** Out through the gate, and on: nobody who waits in it stands on the very place he is going to. */
+const HOME: Vec2 = { x: 0, z: -11 };
 const REGEN_DELAY = 6;
 const REGEN = 4;
 const ATTACK_GAP = 0.25;
@@ -143,6 +144,8 @@ export class CombatSystem {
   faces = 0;
   /** Lanterns that somebody has chosen. */
   private readonly posts = new Set<Vec2>();
+  /** Where the master stands while he is nobody's enemy. */
+  bystander: Vec2 | null = null;
   /** Soldiers who have their memory back. */
   sentHome = 0;
   /** Cards already thrown into the fire. Their glow is still in the air, but they cannot pay twice. */
@@ -267,6 +270,10 @@ export class CombatSystem {
     }
 
     const pace = this.slowed > 0 ? 0.42 : 1;
+    // Nobody who only wants to pass walks through anybody, or pushes him along.
+    const crowd: Body[] = [[this.player.pos, 1.1]];
+    if (this.bystander) crowd.push([this.bystander, 1.1]);
+    for (const e of this.enemies) if ((e.alive && e.state !== "fading") || e.state === "pupil") crowd.push([e.pos, e.def.radius + 0.65]);
     for (const enemy of this.enemies) {
       const busy = this.enemies.some((other) => other !== enemy && other.attacking);
       if (enemy.attacking) this.sinceAttack = 0;
@@ -275,6 +282,7 @@ export class CombatSystem {
         random: this.random,
         mayAttack: !busy && this.sinceAttack > ATTACK_GAP && this.player.state !== "kneel",
         pace,
+        crowd,
       });
     }
     const { plea } = this;
@@ -390,9 +398,9 @@ export class CombatSystem {
     this.events.emit("home", { enemy: owner });
   }
 
-  /** Is there somebody left who does not know whom he is waiting for? */
-  get abandoned(): boolean {
-    return this.enemies.some((e) => e.state === "empty");
+  /** How many are left who do not know whom they are waiting for. */
+  get abandoned(): number {
+    return this.enemies.filter((e) => e.state === "empty").length;
   }
 
   /** The robbed soldier within reach whose memory the ronin still carries. Nobody gives anything back in a fight. */
@@ -613,6 +621,7 @@ export class CombatSystem {
     this.enemies.length = 0;
     this.posts.clear();
     this.sentHome = 0;
+    this.bystander = null;
     this.projectiles.length = 0;
     this.later.length = 0;
     this.swallowed.length = 0;

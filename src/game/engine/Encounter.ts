@@ -122,6 +122,8 @@ export class Encounter {
     combat.events.on("extract", ({ enemy }) => enemy.def.kind === "grunt" && (this.due = "emptied"));
     combat.events.on("returned", () => {
       this.due = "returned";
+      // The soldier speaks first.
+      this.sinceLine = 0;
       // Time for him to walk home.
       if (this.stage === "aftermath") this.rest = 0;
     });
@@ -167,6 +169,7 @@ export class Encounter {
     if (this.eulogy <= 0) this.npc.update(dt);
     this.lookDown(dt);
     this.remark();
+    this.combat.bystander = this.mentorFoe?.alive || this.npc.state.defeated ? null : this.mentorAt;
     const { player, enemies } = this.combat;
     const quiet = enemies.every((e) => !e.alive);
     // Nothing arrives and nothing ends while somebody is talking.
@@ -254,7 +257,8 @@ export class Encounter {
   /** A word about the soldier, once whatever came first has been read. */
   private remark(): void {
     const { due } = this;
-    if (!due || this.sinceLine <= HEARD || this.npc.inConversation || this.npc.hushed || this.npc.pleading) return;
+    // What he says about the theft itself waits for the soldier, and this waits for that.
+    if (!due || this.sinceLine <= (due === "emptied" ? HEARD + 1.9 : HEARD) || this.npc.inConversation || this.npc.hushed || this.npc.pleading) return;
     this.due = null;
     if (this.spoken.has(due)) return;
     this.spoken.add(due);
@@ -365,7 +369,7 @@ export class Encounter {
       mentorKnew: this.npc.recognised,
       told: this.npc.told,
       fires: this.boss?.ash ?? 0,
-      soldiers: this.combat.sentHome ? ("home" as const) : this.combat.abandoned ? ("lost" as const) : undefined,
+      soldiers: this.combat.sentHome ? ("home" as const) : this.combat.abandoned > 1 ? ("several" as const) : this.combat.abandoned ? ("lost" as const) : undefined,
     };
     this.events.emit("ended", {
       ...outcome,

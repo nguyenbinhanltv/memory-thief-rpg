@@ -231,7 +231,7 @@ export function skillHint(id: SkillId, allegiance: Allegiance): string {
 /** The one card a soldier's memory makes. All of them share it, so a second theft writes over the first man. */
 export const SOLDIER_CARD = "manh-thich-hon";
 /** How somebody walks who has been robbed, and how he walks home. `gone`: where the mountain path hides him. */
-export const WANDERS = { waits: 0.7, speed: 0.9, home: 1.5, gone: -7.9, fades: -6.3 } as const;
+export const WANDERS = { waits: 0.7, speed: 0.9, home: 1.5, gone: -7.9, fades: -6.3, patience: 12 } as const;
 /**
  * Three of the six stone lanterns have room for somebody who does not know where to go. The two at the gate stand in the
  * way down, and at the sixth the master keeps watch.

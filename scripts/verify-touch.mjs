@@ -222,6 +222,28 @@ try {
     await step(30);
     const stolen = await state();
     check("parry and steal by thumb", stolen.deck.some((c) => c.id === "manh-thich-hon"));
+    // The second theft has the longest prompt of all, and on a tablet the master's words stand beside it.
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      const foe = () => m.snapshot().enemies.find((e) => e.state !== "empty" && e.state !== "spawn");
+      for (let i = 0; i < 600 && !foe(); i++) m.advance(1);
+      const { x, z } = foe();
+      m.rest();
+      m.place(x, z + 2, Math.PI);
+      m.force("g_lunge");
+      for (let i = 0; i < 90 && (foe().strikeIn ?? 1) > 0.12; i++) m.advance(1);
+      m.parry();
+      for (let i = 0; i < 40 && !m.snapshot().extract; i++) m.advance(1);
+      m.step(2);
+    });
+    await page.waitForTimeout(300);
+    const longest = await page.locator(".cue.extract p").innerText();
+    const overIt = await run(inspect);
+    await page.screenshot({ path: join(out, "1024x768-second-theft.png") });
+    check("on a tablet the long prompt does not lie on what the master says", longest.includes("erase the previous soldier") && overIt.length === 0, `${longest} ${overIt.join(" | ")}`);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(200);
     await tap(1, ".pad.blade");
     await step(2);
     check("the blade button changes the blade", (await state()).player.blade !== stolen.player.blade, `${stolen.player.blade} -> ${(await state()).player.blade}`);

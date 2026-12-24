@@ -29,7 +29,7 @@ const WHOLE = [
   "À, thì ra nhớ là thế này. Cảm ơn ngươi.",
   "Thạch. Anh ta tên Thạch.",
   "Mẹ ta. Sáng nào mẹ cũng phải gọi hai lần.",
-  "Ngươi trả à? Chưa ai trả lại bao giờ.",
+  "Vẫn còn đây. Tên ta vẫn còn đây.",
 ];
 
 export function lastWords(n: number): string {

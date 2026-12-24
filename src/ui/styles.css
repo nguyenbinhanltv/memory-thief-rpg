@@ -551,7 +551,7 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 
 .ending { background: linear-gradient(90deg, rgb(16 19 18 / 0.95), rgb(16 19 18 / 0.82) 50%, rgb(16 19 18 / 0.05) 74%); }
 .ending h1:focus { outline: 0; box-shadow: none; }
-.ending h1 { font-size: clamp(44px, 6.4vw, 92px); }
+.ending h1 { font-size: clamp(44px, 6vw, 86px); }
 .ending[data-ending="no-self"] { background: linear-gradient(90deg, rgb(240 234 223 / 0.96), rgb(240 234 223 / 0.84) 50%, rgb(240 234 223 / 0.04) 74%); color: var(--ink-2); }
 .ending[data-ending="no-self"] button:not(.primary) { color: var(--paper); }
 .ending[data-ending="no-self"] .primary { background: var(--ink-2); border-color: var(--ink-2); color: var(--paper); }
@@ -561,8 +561,10 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
   .hud[data-kneels]:has(.toast[data-voice="boss"]) .foe-hint { display: none; }
   .hud[data-kneels] .toast[data-voice="boss"] { top: min(60px, 16dvh); }
 }
+/* A tablet: what a soldier says stands beside the panel and not on its corner. */
+@media (min-width: 1001px) and (max-width: 1100px) { .toast:not([data-voice="boss"]) { left: calc(50% + 150px); } }
 /* A laptop: the last button keeps its distance to the edge. */
-@media (max-height: 740px) and (min-width: 761px) { .ending { gap: 0.8rem; } .ending h1 { font-size: clamp(44px, 8vw, 72px); } }
+@media (max-height: 740px) and (min-width: 761px) { .ending { gap: 0.8rem; } .ending h1 { font-size: clamp(44px, 6vw, 72px); } }
 .remains { max-width: min(660px, 56vw); display: flex; flex-wrap: wrap; gap: 0.6rem 1.3rem; list-style: none; padding: 0; }
 .remains li { display: grid; justify-items: center; width: 92px; text-align: center; font-size: 12.5px; line-height: 1.3; }
 .remains .glyph { width: 42px; height: 42px; }

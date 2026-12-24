@@ -2192,6 +2192,57 @@ describe("Whoever has been robbed", () => {
     expect(new Set([0, 1, 2, 3, 4, 5].map((n) => wholeWords(n))).size).toBe(6);
   });
 
+  it("walks round whoever stands in his way, there and back", () => {
+    let [closest, pushed, late] = [Infinity, 0, 0];
+    for (let i = 0; i < 40; i++) {
+      const run = duel("grunt");
+      const { combat, encounter, enemy } = run;
+      encounter.stage = "wave";
+      encounter.wave = 2;
+      const angle = i * 2.4;
+      const at = { x: Math.sin(angle) * (1 + (i % 5)), z: Math.cos(angle) * (1 + (i % 5)) };
+      Object.assign(combat.player.pos, at);
+      Object.assign(enemy.pos, { x: at.x + Math.sin(i) * 1.6, z: at.z + Math.cos(i) * 1.6 });
+      rob(run);
+      const from = { ...combat.player.pos };
+      for (let t = 0; t < 14; t += FIXED_STEP) combat.update(FIXED_STEP, still);
+      pushed = Math.max(pushed, Math.hypot(combat.player.pos.x - from.x, combat.player.pos.z - from.z));
+      late += Number(!LIGHTS.some((l) => Math.hypot(l.x - enemy.pos.x, l.z - enemy.pos.z) < 0.6));
+      // Between him and the gate, and the master in it.
+      Object.assign(combat.player.pos, { x: enemy.pos.x * 0.72, z: enemy.pos.z * 0.72 });
+      Object.assign(encounter.mentorAt, WAY.ahead);
+      combat.bystander = encounter.mentorAt;
+      expect(combat.giveBack()).toBe(true);
+      for (let t = 0; t < 16 && enemy.state === "home"; t += FIXED_STEP) {
+        combat.update(FIXED_STEP, still);
+        for (const body of [combat.player.pos, encounter.mentorAt]) closest = Math.min(closest, Math.hypot(enemy.pos.x - body.x, enemy.pos.z - body.z));
+      }
+      expect(enemy.state, `theft ${i}`).toBe("left");
+    }
+    expect(pushed).toBeLessThan(0.1);
+    expect(closest).toBeGreaterThan(0.85);
+    expect(late).toBe(0);
+  });
+
+  it("gets away even when somebody stands in the gate", () => {
+    for (const x of [-1.5, 0, 1.5]) {
+      const run = duel("grunt");
+      const { combat, encounter, enemy } = run;
+      encounter.stage = "wave";
+      encounter.wave = 2;
+      rob(run);
+      for (let t = 0; t < 12; t += FIXED_STEP) combat.update(FIXED_STEP, still);
+      stand(run, enemy);
+      expect(combat.giveBack()).toBe(true);
+      Object.assign(combat.player.pos, { x, z: -6.3 });
+      combat.bystander = { ...WAY.ahead };
+      let t = 0;
+      for (; t < 22 && enemy.state === "home"; t += FIXED_STEP) combat.update(FIXED_STEP, still);
+      expect(enemy.state, `ronin at ${x}`).toBe("left");
+      expect(t).toBeLessThan(19);
+    }
+  });
+
   it("is lost for good once another man's words are written over his", () => {
     const run = duel("grunt");
     const { combat, enemy } = run;
@@ -2227,18 +2278,19 @@ describe("Whoever has been robbed", () => {
     wait(thrown, 12);
     stand(thrown, thrown.enemy);
     expect(thrown.combat.returnable).toBeNull();
-    expect(thrown.combat.abandoned).toBe(true);
+    expect(thrown.combat.abandoned).toBe(1);
   });
 
   it("is on the last page, at his lantern or on his way", () => {
     const { memory } = createRun();
     const text = (over: object) => endingText(memory, { ending: "remembered", survived: true, mentorDefeated: false, mentorKnew: false, ...over });
     expect(text({ soldiers: "home" })).toContain("nhớ ra đường về");
-    expect(text({ soldiers: "lost" })).toContain("đứng ngắm ngọn đèn");
-    expect(text({ soldiers: "lost", survived: false })).not.toContain("ngọn đèn");
+    expect(text({ soldiers: "lost" })).toContain("một người lính đứng bên cây đèn đá");
+    expect(text({ soldiers: "several" })).toContain("mấy người lính");
+    expect(text({ soldiers: "lost", survived: false })).not.toContain("đèn đá");
     // Whoever still carries him down the mountain is told about that.
     memory.steal({ ...STOLEN_CARDS.thich_hon!, voice: 2 });
-    expect(text({ soldiers: "lost" })).not.toContain("ngọn đèn");
+    expect(text({ soldiers: "lost" })).not.toContain("đèn đá");
   });
 
   it("makes the soldiers' part shorter for whoever can parry", () => {

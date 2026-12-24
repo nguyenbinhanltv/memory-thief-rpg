@@ -19,6 +19,10 @@
 [data-touch] button { min-height: 44px; min-width: 44px; }
 /* What the lit button does, and what it costs, stands above the buttons. */
 [data-touch] .cue.extract:not(.plea) { inset: auto calc(12px + var(--safe-r)) calc(236px + var(--safe-b)) auto; translate: none; }
+/* On a tablet the master's words stand beside it. */
+@media (min-width: 1001px) {
+  [data-touch] .cue.extract:not(.plea) p { max-width: 280px; text-align: right; white-space: normal; text-wrap: balance; }
+}
 /* Two answers side by side, for two thumbs. */
 [data-touch] .cue.plea { bottom: calc(36px + var(--safe-b)); left: 50%; }
 [data-touch] .pads[data-deaf] .pad.steal { opacity: 0.4; }

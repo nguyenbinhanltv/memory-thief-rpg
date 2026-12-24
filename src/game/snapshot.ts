@@ -113,6 +113,11 @@ export function createDebugApi(game: Game) {
       const at = game.rig.look3d(x, y, z);
       return { x: at.x, y: at.y };
     },
+    /** How the nth enemy looks: gold in his seams, his blade's lowest and highest point, how much of him is brushed away. */
+    looks: (n: number) => {
+      const enemy = game.combat.enemies[n];
+      return enemy ? game.look(enemy) : null;
+    },
     step: (ticks = 1) => game.loop.step(ticks),
     /** Like `step`, without drawing: for long scripted runs. */
     advance(ticks = 1) {

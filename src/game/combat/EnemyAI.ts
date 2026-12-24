@@ -1,3 +1,5 @@
+import { around } from "../engine/around";
+import type { Body } from "../engine/around";
 import type { SkillId, Vec2 } from "../types";
 import { ASH, angleDelta, BOSS_PHASE_TWO, ENEMIES, MOVES, RECITE, STANDS_UP, WANDERS } from "./moves";
 import type { EnemyDef, EnemyKind, MoveDef, MoveId } from "./moves";
@@ -30,6 +32,8 @@ export interface AIContext {
   mayAttack: boolean;
   /** 1 = normal speed. The Tà Dương skill lowers it. */
   pace: number;
+  /** Whom somebody with no more part in this has to walk round. */
+  crowd?: readonly Body[];
 }
 
 export interface AIEvents {
@@ -168,7 +172,7 @@ export class EnemyAI {
     this.speedNow = 0;
     if (!this.alive) {
       this.time += dt;
-      if (this.post && (this.state === "empty" || this.state === "home")) this.wander(this.post, dt);
+      if (this.post && (this.state === "empty" || this.state === "home")) this.wander(this.post, dt, ctx.crowd ?? []);
       return;
     }
     this.pace = ctx.pace;
@@ -347,11 +351,13 @@ export class EnemyAI {
     this.enter("home");
   }
 
-  private wander(goal: Vec2, dt: number): void {
+  private wander(goal: Vec2, dt: number, crowd: readonly Body[]): void {
     // He needs a moment to notice that nothing holds him, or that something is there again.
     if (this.time < WANDERS.waits) return;
     const home = this.state === "home";
-    this.walkTo(goal, home ? WANDERS.home : WANDERS.speed, dt, Math.atan2(goal.x, goal.z));
+    // Somebody who will not let him through does not keep him for ever.
+    const clear = home && this.time > WANDERS.patience ? goal : around(this.pos, goal, crowd);
+    this.walkTo(clear, home ? WANDERS.home : WANDERS.speed, dt, Math.atan2(goal.x, goal.z));
     if (home && this.pos.z < WANDERS.gone) this.enter("left");
   }
 

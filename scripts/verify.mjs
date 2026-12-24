@@ -158,6 +158,8 @@ async function leave() {
     const m = window.__MEMORY_THIEF__;
     // The other pupil makes room first, if there is one.
     if (m.snapshot().pupil) m.advance(240);
+    // He may have been standing in the gate already.
+    if (m.snapshot().phase === "ended") return;
     m.place(0, -4.5, Math.PI);
     m.walk(0, -1, 50);
   });
@@ -1316,6 +1318,22 @@ try {
   });
   const waiting = await robbedAt();
   const withBoss = await state();
+  const lowered = await run(() => window.__MEMORY_THIEF__.looks(0));
+  // In a fight he must not hide the ronin, and nobody is brushed away for nothing.
+  const seenFrom = await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    const soldier = m.snapshot().enemies[0];
+    const found = [];
+    for (let k = 0; k < 90; k++) {
+      const [x, z] = [soldier.x + Math.sin(k * 0.7) * (1.6 + (k % 5) * 0.7), soldier.z + Math.cos(k * 0.7) * (1.6 + (k % 5) * 0.7)];
+      if (Math.hypot(x, z) > 7.6) continue;
+      for (let i = 0; i < 120; i++) m.rest(), m.place(x, z), m.advance(1);
+      m.step(1);
+      found.push({ faded: m.looks(0).faded, apart: Math.abs(m.project(soldier.x, 1, soldier.z).x - m.project(x, 1, z).x) });
+    }
+    return found;
+  });
+  const brushed = seenFrom.filter(({ faded }) => faded > 0.9);
   await run(() => {
     const m = window.__MEMORY_THIEF__;
     m.hurt(5000);
@@ -1333,6 +1351,11 @@ try {
   const given = await state();
   const thanks = await page.locator('.toast[data-voice="soldier"]').innerText();
   await shot("soldier-home");
+  await step(90);
+  const healed = await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    return m.looks(m.snapshot().enemies.findIndex((e) => e.state === "home"))?.seams ?? 0;
+  });
   await until((s) => !s.enemies.some((e) => e.kind === "grunt" && e.state !== "empty"), 1200);
   const left = await state();
   check(
@@ -1340,10 +1363,12 @@ try {
     mashed.enemies[0].state === "empty" && mashed.deck.some((c) => c.id === "manh-thich-hon") && Math.hypot(waiting.x, waiting.z) > 7.2 && withBoss.stage === "boss" && withBoss.enemies.some((e) => e.kind === "boss"),
     `${waiting.x.toFixed(1)}, ${waiting.z.toFixed(1)}; ${withBoss.render.calls} draw calls beside the boss`,
   );
+  check("his blade is down, and not in the stone", lowered.blade[0] > -0.03 && lowered.blade[0] < 0.25 && lowered.blade[1] < 1.25 && lowered.faded === 0, lowered.blade.map((y) => y.toFixed(2)).join(" to "));
+  check("and he is brushed away only while he would hide the ronin", brushed.length > 0 && brushed.length < seenFrom.length / 2 && brushed.every(({ apart }) => apart < 0.2), `${brushed.length} of ${seenFrom.length} places, ${JSON.stringify(brushed[0] ?? null)}`);
   check(
     "E gives his move back, and he finishes his sentence and goes home",
-    offers.length === 1 && offers[0].includes("Trả lại đòn cho người lính") && given.enemies.some((e) => e.state === "home") && !given.deck.some((c) => c.id === "manh-thich-hon") && given.player.blade === "katana" && thanks.length > 12 && !left.enemies.some((e) => e.kind === "grunt"),
-    `${offers.join(" / ")}; ${thanks}`,
+    offers.length === 1 && offers[0].includes("Trả lại đòn cho người lính") && given.enemies.some((e) => e.state === "home") && !given.deck.some((c) => c.id === "manh-thich-hon") && given.player.blade === "katana" && /Ta về đây|Ta phải về thôi|Cảm ơn ngươi|Anh ta tên Thạch|phải gọi hai lần|Tên ta vẫn còn đây/.test(thanks) && healed > 0.9 && !left.enemies.some((e) => e.kind === "grunt"),
+    `${offers.join(" / ")}; ${thanks}; gold ${healed.toFixed(2)}`,
   );
 
   // The last blow is a burned memory, and still nobody talks or plays over the dying man.
@@ -1759,18 +1784,25 @@ try {
   await step(240);
   const three = await state();
   await shot("ending-given");
-  for (const [width, height] of [[1280, 800], [1024, 768], [1440, 810]]) {
+  // The widest titles are the English ones.
+  const ENGLISH = ["The Name Given Away", "Someone Remembers", "Remembered Self", "Fragmented Self"];
+  for (const [width, height] of [[1280, 800], [1024, 768], [1366, 768], [1024, 690], [1440, 810]]) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(300);
-    await step(30);
-    titles.push(await titleClear());
+    await step(40);
+    const own = await page.locator(".ending h1").innerText();
+    for (const title of [own, ...ENGLISH]) {
+      await page.locator(".ending h1").evaluate((n, title) => (n.textContent = title), title);
+      titles.push({ ...(await titleClear()), title: (await titleClear()).title, what: `${title} at ${width}x${height}` });
+    }
+    await page.locator(".ending h1").evaluate((n, title) => (n.textContent = title), own);
   }
   check(
     "three of them are in the last picture of Nhường Tên",
     three.summary.ending === "given" && (await page.locator(".ending h1").innerText()).toLowerCase() === "nhường tên" && three.pupil !== null && three.pupil.x > -0.15 && three.pupil.x < 0.9 && three.last.ronin && three.master.visible && three.master.x > 0 && three.master.x < 1,
     `${three.summary.ending}, ${JSON.stringify([three.pupil, three.master])}`,
   );
-  check("on the last page the title does not lie on the board over the gate", titles.length === 5 && titles.every(({ title, board }) => title < board), titles.map(({ title, board }) => `${title} of ${board}`).join(", "));
+  check("on the last page the title does not lie on the board over the gate", titles.length === 27 && titles.every(({ title, board }) => title < board), titles.sort((a, b) => a.board - a.title - (b.board - b.title)).slice(0, 3).map(({ title, board, what }) => `${what}: ${title} of ${board}`).join(", "));
   // Wherever the ronin stands, the master finds a place beside both of them. On paper the gold stays gold.
   for (const [dx, dz] of [[1.7, -0.9], [0.9, -1.7], [1.9, 0], [-1.2, -1.5]]) {
     await beg();
@@ -1946,6 +1978,134 @@ try {
     `${frozen0.burn?.toFixed(2)} -> ${frozen1.burn?.toFixed(2)} -> ${thawed.burn?.toFixed(2) ?? "burned"}`,
   );
 
+  // ---------------------------------------------------------------- somebody on the moon
+  const moonlit = async (...burned) => {
+    await run((burned) => {
+      const m = window.__MEMORY_THIEF__;
+      m.setCamera("follow");
+      m.restart();
+      m.step(70);
+      for (const id of burned) m.forcePurge("World", id);
+      m.step(burned.length ? 420 : 1);
+    }, burned);
+    const cover = await page.addStyleTag({ content: ".hud,.toast{visibility:hidden!important}" });
+    const png = (await page.screenshot()).toString("base64");
+    await cover.evaluate((n) => n.remove());
+    return run(async (data) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+      const c = canvas.getContext("2d");
+      c.drawImage(image, 0, 0);
+      const m = window.__MEMORY_THIEF__;
+      // Places on the disc, -1..1. The sky is a dome of 90 m round the middle of the courtyard.
+      const [mx, my, mz] = [0.5, 0.205, -1].map((v) => v / Math.hypot(0.5, 0.205, 1));
+      const flat = Math.hypot(mx, mz);
+      const [ax, az] = [-mz / flat, mx / flat];
+      const place = (x, y) => {
+        const k = 0.091;
+        const d = [mx + ax * x * k - (mx * my) / flat * y * k, my + flat * y * k, mz + az * x * k - (mz * my) / flat * y * k];
+        const at = m.project(d[0] * 90, d[1] * 90, d[2] * 90);
+        return [((at.x + 1) / 2) * innerWidth, ((1 - at.y) / 2) * innerHeight];
+      };
+      const tone = (x, y, r = 2) => {
+        const [px, py] = place(x, y);
+        const { data: p } = c.getImageData(Math.round(px - r), Math.round(py - r), r * 2 + 1, r * 2 + 1);
+        let sum = 0;
+        for (let i = 0; i < p.length; i += 4) sum += 0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2];
+        return sum / (p.length / 4);
+      };
+      return { man: tone(0.345, -0.21), beside: tone(0.62, -0.05), trunk: tone(-0.15, -0.1) };
+    }, png);
+  };
+  const [sits, gone1] = [await moonlit(), await moonlit("ho-soi-trang")];
+  await shot("moon-empty");
+  check(
+    "somebody sits on the moon, until the pond that mirrored him has burned",
+    sits.man < sits.beside * 0.92 && gone1.man > gone1.beside * 0.96 && gone1.trunk < gone1.beside * 0.97 && sits.beside < 246,
+    `man ${sits.man.toFixed(0)}, moon ${sits.beside.toFixed(0)}, trunk ${sits.trunk.toFixed(0)}; without the pond ${gone1.man.toFixed(0)}, ${gone1.beside.toFixed(0)}, ${gone1.trunk.toFixed(0)}`,
+  );
+
+  // ---------------------------------------------------------------- do not answer
+  const callsMe = async (n) => {
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.setCamera("follow");
+      m.restart();
+      m.step(30);
+      m.begin();
+      for (let i = 0; i < 3000 && !m.snapshot().called; i++) {
+        const foe = m.snapshot().enemies.find((e) => e.kind === "grunt" && !["dead", "spawn"].includes(e.state));
+        if (foe) m.hurt(5000);
+        m.rest();
+        m.place(0.6, 1.5, Math.PI);
+        m.advance(1);
+      }
+    });
+    if (n > 1) await until((s) => s.called?.calls === n, 600);
+  };
+  await callsMe(1);
+  const spoken = [];
+  const listenTo = async () => spoken.push(...(await page.locator(".toast[data-voice], .dialogue, .talk-prompt").allInnerTexts()));
+  await step(30);
+  await listenTo();
+  const promptOnce = await page.locator(".talk-prompt.calling").count();
+  await until((s) => s.called?.calls === 2, 300);
+  await step(4);
+  await listenTo();
+  const asks = await page.locator(".talk-prompt.calling").innerText();
+  await page.keyboard.press("KeyE");
+  await step(4);
+  const tooSoon = await state();
+  await until((s) => s.called?.calls === 3, 300);
+  await step(50);
+  await page.waitForTimeout(900);
+  await shot("gate-voice");
+  const eyes = await state();
+  /** How bright it is where its mouth burns. */
+  const mouth = await run(async (z) => {
+    const at = window.__MEMORY_THIEF__.project(0, 2.3, z);
+    return [((at.x + 1) / 2) * innerWidth, ((1 - at.y) / 2) * innerHeight];
+  }, eyes.called.z);
+  const burningMouth = await run(async (png) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${png}`;
+    await image.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+    const c = canvas.getContext("2d");
+    c.drawImage(image, 0, 0);
+    const { data: px } = c.getImageData(0, 0, canvas.width, canvas.height);
+    let n = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i] > 200 && px[i + 1] > 195 && px[i + 2] > 225) n += 1;
+    return n;
+  }, (await page.screenshot({ clip: { x: Math.round(mouth[0] - 30), y: Math.round(mouth[1] - 40), width: 60, height: 80 } })).toString("base64"));
+  check(
+    "something under the gate calls three times, and its mouth burns",
+    promptOnce === 0 && asks.includes("Dạ, con đây") && tooSoon.stage === "wave" && eyes.called.calls === 3 && burningMouth > 20 && eyes.render.programs === compiled,
+    `${asks}; ${burningMouth} bright pixels, ${JSON.stringify(eyes.called)}`,
+  );
+  await page.keyboard.press("KeyE");
+  await step(130);
+  await page.waitForTimeout(80);
+  await listenTo();
+  const answeredTo = await state();
+  const warned = await page.locator(".foe-hint").innerText();
+  check("whoever answers is told what it costs", answeredTo.stage === "boss" && answeredTo.npc.line === "answered" && answeredTo.called === null && warned.includes("Nó biết tên ngươi"), `${answeredTo.npc.line}, ${warned}`);
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.hurt(5000);
+    for (let i = 0; i < 900 && !m.snapshot().npc.line?.startsWith("down"); i++) m.advance(1);
+    m.step(1);
+  });
+  const nameSaid = await page.locator(".dialogue").innerText();
+  check("and his name is on the screen only when it is his again", spoken.length > 4 && !spoken.join().includes("Vãn") && nameSaid.includes("Vãn Quy"), nameSaid.replace(/\s+/g, " ").slice(0, 80));
+  await callsMe(3);
+  await until((s) => s.stage === "boss", 400);
+  await until((s) => s.enemies[0].state === "stagger", 160);
+  const looking = await state();
+  check("whoever says nothing is not found at once", looking.enemies[0].state === "stagger" && looking.extract === null, looking.enemies[0].state);
+
   // ---------------------------------------------------------------- near is wet, far is water
   await run(() => {
     const m = window.__MEMORY_THIEF__;
@@ -1982,9 +2142,17 @@ try {
   const stands = (await state()).player.view;
   const [coat, post, roof] = await tones([[stands.x + 0.16, 0.55, stands.z, 10, 24], [-2.28, 2.2, -13.5, 8, 60], [0, 5.35, -13.4, 150, 46]]);
   await shot("ink-depth");
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("overview");
+    m.step(4);
+  });
+  // The lens is twenty metres away, and he is still the one who is near.
+  const above = (await state()).player.view;
+  const [faraway] = await tones([[above.x, 0.6, above.z, 8, 12]]);
   check(
     "on paper whoever is near is black, and the gate behind him is a wash with its foot in the mist",
-    post.mean > coat.dark + 0.12 && coat.dark < 0.22 && roof.light - roof.dark > 0.15,
+    post.mean > coat.dark + 0.12 && coat.dark < 0.22 && faraway.dark < 0.3 && roof.light - roof.dark > 0.15,
     `coat ${coat.dark.toFixed(2)}, post ${post.mean.toFixed(2)}, roof ${roof.dark.toFixed(2)} to ${roof.light.toFixed(2)}`,
   );
 
@@ -2132,6 +2300,36 @@ try {
   const lastWord = await state();
   const patience = await until((s) => s.phase === "ended", 300);
   check("whoever walks out through the gate has reached the end, after one more word", lastWord.npc.line === "way-ally" && patience > 60 && patience < 200 && (await state()).summary.survived, `${lastWord.npc.line}, ${patience} ticks later`);
+  // He goes round whoever stands in his way.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.step(30);
+    m.boss();
+    m.step(150);
+    m.place(-2, 4, 0);
+    m.rest();
+    m.hurt(5000);
+    for (let i = 0; i < 900 && !m.snapshot().way; i++) m.advance(1);
+  });
+  const walk = await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    const from = m.snapshot().master.at;
+    // On the straight line between him and the gate.
+    const at = { x: from.x + (1.3 - from.x) * 0.45, z: from.z + (-6.9 - from.z) * 0.45 };
+    let closest = Infinity;
+    for (let i = 0; i < 700; i++) {
+      m.place(at.x, at.z, 0);
+      m.advance(1);
+      if (i % 3 === 0) m.step(1);
+      const { x, z } = m.snapshot().master.at;
+      closest = Math.min(closest, Math.hypot(x - at.x, z - at.z));
+    }
+    const { x, z } = m.snapshot().master.at;
+    return { closest, left: Math.hypot(x - 1.3, z + 6.9) };
+  });
+  check("the master goes round a ronin who stands in his way", walk.closest > 0.7 && walk.left < 0.3, JSON.stringify(walk));
   const dark = await lane("den-long");
   check("whoever burned the festival goes down in the dark", dark.after === 0 && dark.now.way.lined === 1, `${dark.after} lights`);
 

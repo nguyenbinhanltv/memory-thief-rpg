@@ -1,4 +1,4 @@
-import { Color, MathUtils, PointLight, Vector3 } from "three";
+import { Box3, Color, MathUtils, PointLight, Vector3 } from "three";
 import type { Mesh, Object3D } from "three";
 import { HELD, LOST_STANCE, MENTOR_STANCE, MOVE_CLIPS, PLAYER_CLIPS, SKILL_CLIPS } from "../anim/clips";
 import type { BaseId, Clip, Pose } from "../anim/clips";
@@ -105,6 +105,11 @@ class Actor {
   protected mend(k: number, from: Color, to: Color): void {
     for (const m of [this.dress.ink, this.dress.steel]) m.ink.uMend.value = k;
     this.glowColor.lerpColors(from, to, k);
+  }
+
+  /** What the shader of his coat is told, for checks. */
+  get eroded(): number {
+    return this.dress.ink.ink.uErode.value;
   }
 
   setGlow(color: string, power: number): void {
@@ -216,11 +221,6 @@ export class RoninView extends Actor {
     return 1 - this.cloakGone;
   }
 
-  /** What the shader of his coat is told, for checks. */
-  get eroded(): number {
-    return this.dress.ink.ink.uErode.value;
-  }
-
   /** The last page of Vô Ngã: nobody is left to stand there. 0 = whole, 1 = nothing. */
   leave(gone: number): void {
     if (gone === this.gone) return;
@@ -286,6 +286,9 @@ export class EnemyView extends Actor {
   /** He has been on his knees: he does not get up to die. */
   private knelt = false;
   private kneel = 0;
+  /** He stands between the lens and what has to be seen: he is brushed away until he does not. */
+  inTheWay = false;
+  private away = 0;
   /** Pins the number of burned names, to look at them. */
   scrub: number | null = null;
   /** How many tablets the ronin's fires have taken. */
@@ -333,6 +336,13 @@ export class EnemyView extends Actor {
     return this.dress.ink.ink.uMend.value;
   }
 
+  /** Lowest and highest point of the blade in his hand, for checks. */
+  get blade(): [number, number] {
+    this.root.updateWorldMatrix(true, true);
+    const { min, max } = new Box3().setFromObject(this.socket("weapon_grip"), true);
+    return [min.y, max.y];
+  }
+
   get deathTime(): number {
     return deathTime(this.enemy);
   }
@@ -357,7 +367,10 @@ export class EnemyView extends Actor {
     // Written in on arrival, scarred at half, erased on death.
     const mend = mended(enemy);
     if (mend > 0) this.mend(mend, this.cold, this.warm);
-    const gone = dissolve(enemy);
+    this.away += ((this.inTheWay && enemy.state === "empty" ? 1 : 0) - this.away) * (1 - Math.exp(-realDt * 9));
+    if (this.away < 0.004) this.away = 0;
+    const still = dissolve(enemy);
+    const gone = still && this.away ? { body: Math.max(still.body, this.away > 0.99 ? 1 : this.away), glow: still.glow * (1 - this.away) } : still;
     // On his knees the fire is low, so that his face is the brightest thing about him. It comes back to finish.
     const low = this.kneel * (1 - mend);
     if (gone) this.setErode(gone.body * (1 - 0.55 * low * (1 - gone.body)), gone.glow * (1 - 0.65 * low));
