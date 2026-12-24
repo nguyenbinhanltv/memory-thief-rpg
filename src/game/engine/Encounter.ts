@@ -44,6 +44,10 @@ export class Encounter {
     this.memory = memory;
     this.points = points;
     this.mentorAt = { ...points.mentor };
+    combat.events.on("parry", ({ enemy }) => {
+      if (enemy === this.mentorFoe) npc.echo();
+    });
+    combat.events.on("halved", () => npc.bark("bossHalf"));
     npc.events.on("engage", () => {
       if (!this.mentorFoe) this.mentorFoe = combat.spawn("mentor", this.mentorAt);
     });

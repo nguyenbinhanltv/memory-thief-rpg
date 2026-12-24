@@ -156,6 +156,27 @@ describe("Mentor", () => {
     expect(said((m) => (m.steal(STOLEN_CARDS.thich_hon!), m.purge("manh-thich-hon")))).toBe("purge-combat-stolen");
   });
 
+  it("remembers whose guard it is after three parries, and says it only then", () => {
+    const fallen = (parries: number, ...burned: string[]) => {
+      const { memory, npc, last } = setup();
+      for (const id of ["ten-su-phu", "loi-the", ...burned]) memory.purge(id);
+      const said: string[] = [];
+      for (let i = 0; i < parries; i++) {
+        npc.echo();
+        said.push(last().id);
+      }
+      npc.defeat();
+      return { said, last: last() };
+    };
+    expect(fallen(2).last.id).toBe("defeated");
+    const known = fallen(5);
+    expect(known.said).toEqual(["echo-1", "echo-2", "echo-3", "echo-3", "echo-3"]);
+    expect(known.last.id).toBe("defeated-known");
+    expect(known.last.text).toContain("là con");
+    expect(fallen(3, "hoang-hon", "ho-soi-trang").last.id).toBe("defeated-known-dark");
+    expect(fallen(0, "hoang-hon", "ho-soi-trang").last.id).toBe("defeated-dark");
+  });
+
   it("previews the consequence before the player confirms", () => {
     const { memory, npc } = setup();
     expect(npc.preview({ domain: "Bond", origin: "own" }).join(" ")).toContain("Người lạ");

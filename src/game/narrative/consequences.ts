@@ -13,6 +13,14 @@ export interface BurnPreview {
   weakened: string[];
 }
 
+/** Where a card is in the fight, when that changes its price. */
+export interface BurnFate {
+  /** The living enemy a stolen card goes back to. */
+  owner?: string | null;
+  /** The enemy that has swallowed it. */
+  inside?: string | null;
+}
+
 const LAYER_LOSS: Record<WorldLayer, string> = {
   twilight: "Bầu trời mất màu, cảnh vật ngả về mực và giấy.",
   reflection: "Mặt hồ thôi phản chiếu.",
@@ -21,16 +29,16 @@ const LAYER_LOSS: Record<WorldLayer, string> = {
 
 /**
  * The exact price of burning one card, computed from the same rules that will apply it.
- * `owner` is the living enemy a stolen card would go back to.
  */
-export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSystem, owner: string | null): BurnPreview {
+export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSystem, fate: BurnFate = {}): BurnPreview {
   const body: string[] = [];
   if (card.skill) {
     const slot = memory.state.active.findIndex((c) => c?.id === card.id);
     const skill = SKILLS[card.skill];
     body.push(`Mất kỹ năng ${skill.name}${slot >= 0 ? ` (phím ${slot + 1})` : ""}: ${skill.vfx}.`);
   }
-  if (owner) body.push(`${owner} lấy lại đòn này.`);
+  if (fate.owner) body.push(`${fate.owner} lấy lại đòn này.`);
+  if (fate.inside) body.push(`Nó cháy trong bụng ${fate.inside}.`);
   if (card.blade) body.push(`${BLADES[card.blade].name} tan khỏi tay.`);
   if (card.domain === "Combat") body.push("Vệt chém thường mỏng và nhạt đi.");
   if (card.bond === "oath" && npc.state.allegiance === "Ally" && memory.bondStrength("name") > 0) {

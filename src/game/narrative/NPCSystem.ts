@@ -68,6 +68,8 @@ export class NPCSystem {
   private combatLost = false;
   /** How many of his own lessons have been burned. */
   private lessons = 0;
+  /** Times he has been parried in his own duel. */
+  private echoes = 0;
   private lastPurge: PurgeEvent | null = null;
   private talking: DialogueLine | null = null;
   private drawIn: number | null = null;
@@ -145,6 +147,12 @@ export class NPCSystem {
     return true;
   }
 
+  /** The ronin parried him with a guard he once taught. */
+  echo(): void {
+    this.echoes += 1;
+    this.bark("echo");
+  }
+
   defeat(): void {
     this.patch({ defeated: true, engaged: false });
     this.bark("defeated");
@@ -184,6 +192,7 @@ export class NPCSystem {
     this.stage = "prologue";
     this.combatLost = false;
     this.lessons = 0;
+    this.echoes = 0;
     this.lastPurge = null;
     this.drawIn = null;
     this.talking = null;
@@ -267,6 +276,7 @@ export class NPCSystem {
       (!sides || sides.includes(this.current.allegiance)) &&
       (when.burned === undefined || this.lastPurge?.card.domain === when.burned) &&
       (when.origin === undefined || this.lastPurge?.card.origin === when.origin) &&
+      (when.echoes === undefined || (this.echoes >= when.echoes[0] && this.echoes <= when.echoes[1])) &&
       (when.lessons === undefined || (this.lessons >= when.lessons[0] && this.lessons <= when.lessons[1])) &&
       (when.burnedCard === undefined || this.lastPurge?.card.id === when.burnedCard) &&
       (when.worldLost === undefined || (lost >= when.worldLost[0] && lost <= when.worldLost[1])) &&

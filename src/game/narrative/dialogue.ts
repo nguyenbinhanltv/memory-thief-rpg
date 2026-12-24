@@ -13,6 +13,8 @@ export type Trigger =
   | "engage"
   | "hollow"
   | "called"
+  | "echo"
+  | "bossHalf"
   | "defeated";
 
 /** Facts a line can ask about. Every field that is present must match. */
@@ -32,6 +34,8 @@ export interface LineCondition {
   bossDown?: boolean;
   /** The Mentor whose memory of the ronin was stolen. Lines without this field are not his. */
   hollow?: boolean;
+  /** Times the ronin has parried the hostile Mentor: [min, max]. */
+  echoes?: [number, number];
 }
 
 export interface Choice {
@@ -279,7 +283,16 @@ export const DIALOGUE: DialogueLine[] = [
   { id: "turn-hostile-dark", trigger: "turnHostile", when: { worldLost: [2, 9] }, priority: 3, text: "Thêm một kẻ nuốt tên." },
   { id: "engage-boss", trigger: "engage", when: { bossDown: false }, priority: 2, text: "Hai con quỷ. Ta tiễn cả hai." },
   { id: "engage-after", trigger: "engage", when: { bossDown: true }, priority: 2, text: "Nó chết rồi. Còn ngươi." },
+  // Every guard he meets is one he taught. The last line is the only place a hostile Mentor says "con".
+  { id: "echo-1", trigger: "echo", when: { echoes: [1, 1], worldLost: [0, 1] }, priority: 2, text: "Thế đỡ ấy... ai dạy ngươi?" },
+  { id: "echo-2", trigger: "echo", when: { echoes: [2, 2], worldLost: [0, 1] }, priority: 2, text: "Cổ tay hạ thấp, mắt không chớp. Ta chỉ dạy một người như thế." },
+  { id: "echo-3", trigger: "echo", when: { echoes: [3, 3], worldLost: [0, 1] }, priority: 2, text: "Đừng đỡ nữa. Ta sắp nhớ ra rồi." },
+  { id: "echo-1-dark", trigger: "echo", when: { echoes: [1, 1], worldLost: [2, 9] }, priority: 2, text: "Thế đỡ ấy..." },
+  { id: "echo-3-dark", trigger: "echo", when: { echoes: [3, 3], worldLost: [2, 9] }, priority: 2, text: "Đừng." },
   { id: "defeated", trigger: "defeated", text: "Đèn... giữ lấy đèn. Dù ngươi là ai." },
+  { id: "defeated-dark", trigger: "defeated", when: { echoes: [0, 2], worldLost: [2, 9] }, priority: 3, text: "Đèn..." },
+  { id: "defeated-known", trigger: "defeated", when: { echoes: [3, 99], worldLost: [0, 1] }, priority: 5, text: "À... là con. Cầm lấy đèn. Xuống núi nhớ thắp." },
+  { id: "defeated-known-dark", trigger: "defeated", when: { echoes: [3, 99], worldLost: [2, 9] }, priority: 6, text: "À... là con." },
 
   // After the ronin stole himself back out of the Mentor's head
   { id: "hollow", trigger: "hollow", when: { hollow: true }, priority: 2, text: "Ta... đang cầm đèn cho ai?" },
@@ -317,6 +330,11 @@ export const DIALOGUE: DialogueLine[] = [
   { id: "wave-dark", trigger: "waveClear", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 3, text: "Nó tới." },
   { id: "boss-ally", trigger: "bossIntro", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Tuyết Hành... không, nó không còn thưa cái tên ấy nữa. Kết thúc cho nó đi." },
   { id: "boss-stranger", trigger: "bossIntro", when: { allegiance: "Stranger" }, priority: 2, text: "Các ngươi trông giống nhau quá." },
+  { id: "half-ally", trigger: "bossHalf", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Nửa cái tên rụng rồi. Giờ nó giật ký ức của con mà vá vào. Đừng để trúng đòn." },
+  { id: "half-ally-dark", trigger: "bossHalf", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 2, text: "Nó đói." },
+  { id: "half-stranger", trigger: "bossHalf", when: { allegiance: "Stranger" }, priority: 2, text: "Nó nhìn ngươi như nhìn bữa ăn." },
+  { id: "half-hostile", trigger: "bossHalf", when: { allegiance: "Hostile" }, priority: 2, text: "Nó vá mình bằng ngươi. Hai kẻ rách như nhau." },
+  { id: "half-hollow", trigger: "bossHalf", when: { hollow: true }, priority: 3, text: "Con vật kia đang khóc, phải không?" },
   { id: "down-ally", trigger: "bossDown", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Nghe không? Những cái tên đang bay về. Cả tên con nữa. Về thôi, đồ nhi." },
   { id: "down-ally-dark", trigger: "bossDown", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 3, text: "Xong rồi. Đưa tay đây. Ta dắt con về, con không cần thấy đường." },
 ];
