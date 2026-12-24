@@ -51,6 +51,7 @@ export interface ExtractState {
 
 /** Walkable radius: just inside the ring of stone lanterns. */
 const LIMIT = 8.3;
+const SKILL_BUFFER = 0.28;
 /** The Mentor guards what he remembers until half his strength is gone. */
 export const RECLAIM_BELOW = 0.5;
 /** The boss can hold this many of the ronin's memories at once. */
@@ -80,6 +81,7 @@ export class CombatSystem {
   private readonly npc: NPCSystem;
   private readonly random: () => number;
   private readonly later: { left: number; run: () => void }[] = [];
+  private waiting: { index: number; left: number } | null = null;
   private sinceHit = 99;
   private sinceAttack = 99;
 
@@ -149,6 +151,11 @@ export class CombatSystem {
       this.composure = Math.min(100, this.composure + REGEN * this.memory.layerStrength("reflection") * dt);
     }
 
+    if (this.waiting) {
+      this.waiting.left -= dt;
+      if (this.useSlot(this.waiting.index) || this.waiting.left <= 0) this.waiting = null;
+    }
+
     const target = this.target;
     const aim = target ? this.yawTo(target.pos) : null;
     const gap = target ? this.distanceTo(target) - target.def.radius : Infinity;
@@ -180,6 +187,11 @@ export class CombatSystem {
         task.run();
       }
     }
+  }
+
+  /** A skill key was pressed. Too early in a cut, it waits for its moment like the other keys do. */
+  pressSlot(index: number): void {
+    if (!this.useSlot(index)) this.waiting = { index, left: SKILL_BUFFER };
   }
 
   /** Use the memory in an active slot (0-4). */
@@ -303,6 +315,7 @@ export class CombatSystem {
     this.cooldowns.clear();
     this.composure = 100;
     this.extractState = null;
+    this.waiting = null;
     this.slowed = 0;
     this.sinceHit = this.sinceAttack = 99;
     this.player.reset(at, yaw);

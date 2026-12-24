@@ -90,7 +90,9 @@ export class Player {
   }
 
   useSkill(id: SkillId, faceYaw: number | null): boolean {
-    if (!this.canAct && !(this.state === "attack" && this.phase >= 2)) return false;
+    // A move that was just torn out may be thrown straight back.
+    const fromTheft = this.state === "extract" && this.time > 0.18;
+    if (!this.canAct && !fromTheft && !(this.state === "attack" && this.phase >= 2)) return false;
     this.skill = SKILLS[id];
     this.enter("skill");
     if (faceYaw !== null) this.yaw = faceYaw;

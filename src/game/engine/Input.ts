@@ -63,7 +63,8 @@ export class Input {
         // Focused buttons keep Space for themselves.
         if (event.code === "Space" && event.target instanceof HTMLButtonElement) return;
         if (command || AXES[event.code] || event.code.startsWith("Arrow")) event.preventDefault();
-        if (event.repeat) return;
+        // A key held through a pause keeps repeating: it still counts as held afterwards.
+        if (event.repeat && !AXES[event.code]) return;
         this.held.add(event.code);
         if (command) hooks.command(command);
       },
@@ -114,10 +115,6 @@ export class Input {
   /** Arrow keys turn the camera while held: -1..1. */
   get turning(): number {
     return (this.held.has("ArrowLeft") ? 1 : 0) - (this.held.has("ArrowRight") ? 1 : 0);
-  }
-
-  clear(): void {
-    this.held.clear();
   }
 
   dispose(): void {

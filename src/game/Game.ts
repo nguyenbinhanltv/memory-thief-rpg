@@ -284,7 +284,7 @@ export class Game {
         this.ui.set({ blade: this.bladeView() });
         break;
       default:
-        this.combat.useSlot(Number(command.slice(4)));
+        this.combat.pressSlot(Number(command.slice(4)));
     }
   }
 
@@ -295,7 +295,6 @@ export class Game {
   setPaused(paused: boolean): void {
     const { phase } = this.ui.get();
     if (phase !== "playing" && phase !== "paused") return;
-    this.input.clear();
     this.loop.paused = paused;
     this.ui.set({ phase: paused ? "paused" : "playing" });
   }
@@ -325,7 +324,6 @@ export class Game {
     if (!this.memory.state.purgePending) return;
     if (!this.memory.purge(id)) return;
     this.combat.recover();
-    this.input.clear();
     this.pass.focus = 0;
     this.loop.paused = false;
     // The world holds its breath while the card burns.
@@ -563,7 +561,7 @@ export class Game {
       vfx.splat(at, 1.25, "lamp", 0.32);
       vfx.spray(at, 34, "lamp", 6, { size: 0.7 });
       vfx.ring(this.chest, 3.2, "lamp", 0.55);
-      this.enemyViews.get(enemy)?.hitFlash("#ffe2ae", 0.8);
+      this.enemyViews.get(enemy)?.hitFlash("#ffd48a", 1, 3.2);
       const fragments = enemy.fragments();
       const next = fragments.find((m) => m.id === move.id) ?? fragments[0];
       const bond = combat.reclaimable(enemy);
@@ -657,7 +655,6 @@ export class Game {
       return;
     }
     this.loop.paused = true;
-    this.input.clear();
     this.pass.focus = 1;
     this.ui.set({
       phase: "purge",

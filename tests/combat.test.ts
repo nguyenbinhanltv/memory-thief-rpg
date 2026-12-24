@@ -305,6 +305,40 @@ describe("What the quiet memories hold up", () => {
   });
 });
 
+describe("Skill keys", () => {
+  it("wait for their moment instead of being lost", () => {
+    const { combat } = createRun();
+    const used: string[] = [];
+    combat.events.on("skill", ({ skill }) => used.push(skill.id));
+    combat.player.press("attack");
+    for (let i = 0; i < 4; i++) combat.update(FIXED_STEP, still);
+    expect(combat.player.state).toBe("attack");
+    combat.pressSlot(0);
+    expect(combat.player.state).toBe("attack");
+    for (let i = 0; i < 40; i++) combat.update(FIXED_STEP, still);
+    expect(used).toEqual(["nhat_thiem"]);
+  });
+
+  it("throw a stolen move straight back, and forget a press that came far too early", () => {
+    const { combat, enemy } = duel("grunt");
+    enemy.force("g_lunge");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    combat.tryExtract();
+    combat.pressSlot(4);
+    for (let i = 0; i < 16; i++) combat.update(FIXED_STEP, still);
+    expect(combat.player.state).toBe("skill");
+    expect(combat.player.skill?.id).toBe("thich_hon");
+
+    const late = createRun().combat;
+    late.player.hurt(0, 0);
+    late.pressSlot(0);
+    for (let i = 0; i < 40; i++) late.update(FIXED_STEP, still);
+    expect(late.player.state).toBe("move");
+    expect(late.cooldowns.size).toBe(0);
+  });
+});
+
 describe("Poise", () => {
   it("makes a mashed grunt stand its ground and answer", () => {
     let windups = 0;
