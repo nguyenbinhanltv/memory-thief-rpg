@@ -56,6 +56,10 @@ export class Puppet {
   /** Correction that keeps the lowest sole on the stone. */
   private ground = 0;
   private cycle = 0;
+  /** Where a foot came down in this update, or null. */
+  footfall: Vector3 | null = null;
+  private readonly fell = new Vector3();
+  private strides = 0;
   private clock: number;
   private readonly phase: number;
 
@@ -92,6 +96,7 @@ export class Puppet {
     this.lift += ((pose.lift ?? 0) - this.lift) * k;
     this.hips.position.y = this.restY + this.lift;
     this.plant(dt, input.speed);
+    this.listen(input);
   }
 
   /** Height of the lowest sole above the floor, or 0 for bodies without feet. */
@@ -119,6 +124,18 @@ export class Puppet {
     // Ease, but never below the floor: a fast strike outruns any easing.
     this.ground = Math.max(this.ground + (want - this.ground) * (1 - Math.exp(-28 * dt)), -low);
     this.hips.position.y += this.ground;
+  }
+
+  /** A foot lands when its leg is furthest forward. */
+  private listen(input: PuppetInput): void {
+    this.footfall = null;
+    const strides = Math.floor(this.cycle / Math.PI + 0.5);
+    if (strides === this.strides) return;
+    this.strides = strides;
+    const shin = this.bones.get(strides % 2 ? "leg_lower_L" : "leg_lower_R")?.node;
+    const soles = SOLES[this.baseId];
+    if (!shin || !soles || input.speed < 0.6) return;
+    this.footfall = shin.localToWorld(this.fell.set(0, soles[0]![1], 0.05));
   }
 
   /** Put every joint on its pose at once: spawns, resets and screenshots. */

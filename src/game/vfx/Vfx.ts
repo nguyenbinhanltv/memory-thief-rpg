@@ -135,7 +135,7 @@ function streakGeometry(segments = 28): BufferGeometry {
 /** Pooled, shader-driven effects. Nothing is allocated during a fight. */
 export class Vfx {
   readonly group = new Group();
-  private readonly pools = new Map<ErosionKind, Effect[]>();
+  private readonly pools = new Map<ErosionKind | "print", Effect[]>();
   private readonly telegraphs: Telegraph[] = [];
   private readonly shapes: Record<"arc" | "wide" | "streak" | "disc" | "lane" | "quad" | "card", BufferGeometry>;
   private readonly camera: PerspectiveCamera;
@@ -167,7 +167,7 @@ export class Vfx {
       quad: registry.track(new PlaneGeometry(2, 2)),
       card: registry.track(new PlaneGeometry(0.72, 1.08)),
     };
-    const pool = (kind: ErosionKind, size: number, shape: BufferGeometry, billboard = false) => {
+    const pool = (kind: ErosionKind, size: number, shape: BufferGeometry, billboard = false, name: ErosionKind | "print" = kind) => {
       const list: Effect[] = [];
       for (let i = 0; i < size; i++) {
         const mesh = new Mesh(shape, registry.track(createErosionMaterial(kind)));
@@ -178,7 +178,7 @@ export class Vfx {
         this.group.add(mesh);
         list.push({ mesh, kind, age: 0, life: 1, busy: false, billboard, tick: null });
       }
-      this.pools.set(kind, list);
+      this.pools.set(name, list);
     };
     pool("ribbon", 14, this.shapes.arc);
     pool("ring", 8, this.shapes.disc);
@@ -186,6 +186,8 @@ export class Vfx {
     pool("sector", 5, this.shapes.disc);
     pool("lane", 5, this.shapes.lane);
     pool("vortex", 2, this.shapes.disc);
+    // The same splat, lying down.
+    pool("splat", 26, this.shapes.disc, false, "print");
 
     this.cardCanvas.width = 480;
     this.cardCanvas.height = 720;
@@ -222,11 +224,13 @@ export class Vfx {
     effect.mesh.scale.set(mirror ? -radius : radius, radius, radius * (0.72 + 0.28 * strength));
   }
 
-  streak(at: Vector3, yaw: number, length: number, width: number, tone: Tone, life = 0.5, roll = 0): void {
+  /** `pitch` tips it down; `from` starts it part of the way, for a stroke that has already landed. */
+  streak(at: Vector3, yaw: number, length: number, width: number, tone: Tone, life = 0.5, roll = 0, { pitch = 0, from = 0 } = {}): void {
     const effect = this.take("ribbon", life, tone);
+    effect.age = from * life;
     effect.mesh.geometry = this.shapes.streak;
     effect.mesh.position.copy(at);
-    effect.mesh.rotation.set(0, yaw, roll);
+    effect.mesh.rotation.set(pitch, yaw, roll);
     effect.mesh.scale.set(width, 1, length);
   }
 
@@ -241,6 +245,19 @@ export class Vfx {
     const effect = this.take("splat", life, tone);
     effect.mesh.position.copy(at);
     effect.mesh.scale.setScalar(size);
+  }
+
+  get prints(): number {
+    return this.pools.get("print")!.filter((e) => e.busy).length;
+  }
+
+  /** On paper every step is a wet print that bleeds into the page and dries away. */
+  footprint(at: Vector3, yaw: number): void {
+    const effect = this.take("print", 5.5, "ink", 0.8);
+    effect.mesh.material.uniforms.uFill.value = 1;
+    effect.mesh.position.set(at.x, 0.05, at.z);
+    effect.mesh.rotation.set(0, yaw, 0);
+    effect.mesh.scale.set(0.15, 1, 0.25);
   }
 
   vortex(at: Vector3, radius: number, tone: Tone, life = 0.95): void {
@@ -405,7 +422,7 @@ export class Vfx {
     effect.tick = null;
   }
 
-  private take(kind: ErosionKind, life: number, tone: Tone, opacity = 1): Effect {
+  private take(kind: ErosionKind | "print", life: number, tone: Tone, opacity = 1): Effect {
     const pool = this.pools.get(kind)!;
     // Reuse the oldest stroke when the pool is spent.
     const effect = pool.find((e) => !e.busy) ?? pool.reduce((a, b) => (a.age / a.life > b.age / b.life ? a : b));

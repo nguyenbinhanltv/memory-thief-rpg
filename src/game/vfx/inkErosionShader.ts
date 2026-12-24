@@ -176,6 +176,16 @@ void main() {
   float heart = smoothstep(rays, rays * 0.25, r) * smoothstep(0.55, 0.10, p);
   body = max(body, heart);
   rim = max(rim, heart);
+  if (uFill > 0.5) {
+    // A straw sandal on wet paper: sole and heel, crisp at first, then the ink creeps along the fibres.
+    float foot = min(length((c - vec2(0.0, 0.26)) / vec2(0.58, 0.50)), length((c + vec2(0.0, 0.52)) / vec2(0.46, 0.30))) - 1.0;
+    float creep = smoothstep(0.0, 0.4, p) * (0.12 + 0.42 * ink_fbm(c * 4.0 + uSeed)) + 0.10 * (ink_noise(c * 9.0 + uSeed) - 0.5);
+    float wet = smoothstep(0.10, -0.06, foot - creep);
+    float straw = 0.80 + 0.20 * sin(c.y * 34.0 + ink_noise(c * 5.0) * 3.0);
+    float dries = smoothstep(0.30, 1.0, p) * 1.15;
+    body = wet * straw * smoothstep(dries, dries + 0.18, grit + 0.38) * mix(0.9, 0.5, smoothstep(0.0, 0.5, p));
+    rim = 0.0;
+  }
 #elif KIND == 3
   // Memory card: burns from the lower corner, ember line first, then nothing.
   vec4 face = texture2D(uMap, vUv);
@@ -236,7 +246,7 @@ void main() {
   float along3 = dot(q3, ray);
   vec3 off3 = q3 - ray * along3;
   off3.y *= 0.45;  // a standing figure, not a ball
-  float veil = smoothstep(0.42, 0.92, length(off3));
+  float veil = max(uFill, smoothstep(0.42, 0.92, length(off3)));
   // The paint is brighter than white: even one percent of it would read as a film over his coat.
   body *= mix(veil, 1.0, step(len - 0.15, along3));
 #endif

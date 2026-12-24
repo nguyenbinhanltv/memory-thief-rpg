@@ -144,7 +144,7 @@ void main() {
   // Light painted over a line hides it. On paper the strokes are ink, so every line stays.
   line *= 1.0 - smoothstep(0.55, 0.95, max(hdr.r, max(hdr.g, hdr.b))) * (1.0 - ink);
   // So does any stroke of paint in front of it: alpha is what the strokes left uncovered.
-  line *= mix(drawn.a, 1.0, ink);
+  line *= mix(smoothstep(0.4, 1.0, drawn.a), 1.0, ink);
 
   float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
 
