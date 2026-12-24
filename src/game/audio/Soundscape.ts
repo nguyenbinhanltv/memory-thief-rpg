@@ -98,6 +98,11 @@ export class Soundscape {
     return this.ctx?.state ?? "none";
   }
 
+  /** Is a line being spoken, or about to be? */
+  get talking(): boolean {
+    return this.ctx !== null && this.speaking !== null && this.ctx.currentTime < this.speaking.until;
+  }
+
   get volume(): number {
     return this.level;
   }
@@ -132,21 +137,28 @@ export class Soundscape {
     this.sound(id, SKILL_SOUNDS[id]);
   }
 
-  /** Speaks a line in the tones it is written with. Whoever speaks next has the floor. */
-  say(text: string, throat: Throat, longest = Infinity): void {
-    const { ctx } = this;
-    if (!ctx || ctx.state !== "running" || this.silent) return;
-    const now = ctx.currentTime;
-    this.speaking?.bus.gain.setTargetAtTime(0, now, 0.02);
+  /** Stops the line that is being spoken: its box has closed, or somebody else has the floor. */
+  silence(wait = 0): void {
+    if (this.ctx) this.speaking?.bus.gain.setTargetAtTime(0, this.ctx.currentTime + wait, 0.02);
     this.speaking = null;
+  }
+
+  /**
+   * Speaks a line in the tones it is written with, `wait` seconds from now. Whoever speaks next has the floor.
+   * Behind a menu the clock stands still, so the line begins when the game goes on, like its box.
+   */
+  say(text: string, throat: Throat, longest = Infinity, wait = 0): void {
+    const { ctx } = this;
+    if (!ctx || this.silent) return;
+    this.silence(wait);
     const said = syllables(text, throat.pace);
     if (!said.length) return;
     const length = said.at(-1)!.at + said.at(-1)!.life;
     const bus = ctx.createGain();
     bus.connect(this.voices);
     const pace = throat.pace * Math.min(1, longest / length);
-    const until = now + 0.03 + speak({ ctx, out: bus, at: now + 0.03 }, text, { ...throat, pace });
-    this.speaking = { bus, until };
+    const at = ctx.currentTime + wait + 0.03;
+    this.speaking = { bus, until: at + speak({ ctx, out: bus, at }, text, { ...throat, pace }) };
   }
 
   /** Once per frame, in real time. */
@@ -165,20 +177,27 @@ export class Soundscape {
     glide(this.echo.gain, 0.34 * scene.pond);
     glide(this.water.gain, 0.05 * scene.pond);
     glide(this.wind.gain, 0.05 + 0.05 * (1 - scene.sky));
-    const spoken = this.speaking !== null && now < this.speaking.until;
     if (scene.hush) glide(this.music.gain, 0, 0.08);
-    else glide(this.music.gain, spoken ? 0.34 : scene.playing ? 0.62 : 0.4, spoken ? 0.08 : 0.4);
+    else glide(this.music.gain, this.talking ? 0.34 : scene.playing ? 0.62 : 0.4, this.talking ? 0.08 : 0.4);
 
     if (scene.frayed && now >= this.nextHeart) {
       this.nextHeart = now + 1.05;
       this.play("heart");
     }
     const length = 60 / tempo(scene);
+    if (scene.hush && !this.hushed) {
+      // The chord that still sounds dies with him. It must not come back when the music does.
+      this.music.gain.setTargetAtTime(0, now, 0.08);
+      this.music = ctx.createGain();
+      this.music.gain.value = 0;
+      this.music.connect(this.veil);
+      this.music.connect(this.echo);
+    }
     if (this.hushed && !scene.hush) {
       // The first note after the silence is the one his name stands for. Without the name nothing comes, for longer.
       this.beat = 0;
       this.nextBeat = now + (scene.name > 0 ? 2 * length : 2);
-      if (scene.name > 0) pluck({ ctx, out: this.music, at: now + 0.05 }, D4, 0.4 * scene.name, 2.3);
+      if (scene.name > 0) pluck({ ctx, out: this.effects, at: now + 0.05 }, D4, 0.4 * scene.name, 2.3);
     }
     this.hushed = scene.hush === true;
     if (this.nextBeat < now) this.nextBeat = now + 0.05;
@@ -193,6 +212,7 @@ export class Soundscape {
 
   /** A new run starts the music from its first note. */
   reset(): void {
+    this.silence();
     this.beat = 0;
     this.nextHeart = 0;
     this.hushed = false;

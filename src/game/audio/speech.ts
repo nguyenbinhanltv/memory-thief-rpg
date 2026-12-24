@@ -64,6 +64,9 @@ export const THROATS = {
   ronin: { pitch: 220, range: 1, gain: 0.9, type: "triangle", pace: 0.34 },
 } as const satisfies Record<string, Throat>;
 
+/** Seconds the ronin needs to call the master's name, before anybody can answer. */
+export const CALL = 0.75;
+
 /** Speaks a line and returns how long it takes. */
 export function speak({ ctx, out, at }: Voice, text: string, { pitch, range, gain, type, pace }: Throat): number {
   const said = syllables(text, pace);
