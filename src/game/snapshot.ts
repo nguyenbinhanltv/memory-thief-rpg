@@ -73,6 +73,7 @@ export function createDebugApi(game: Game) {
         face: game.face,
         timeScale: loop.timeScale,
         burn: game.vfx?.burn ?? null,
+        words: game.vfx?.words ?? "",
         render: {
           frames: game.drawn,
           calls: info.render.calls,

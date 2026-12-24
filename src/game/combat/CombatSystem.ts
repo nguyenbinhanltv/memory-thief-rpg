@@ -1,5 +1,6 @@
 import { Emitter } from "../engine/Emitter";
 import type { MemoryCard, MemoryEngine } from "../engine/MemoryEngine";
+import { lastWords } from "../narrative/lastWords";
 import type { NPCSystem } from "../narrative/NPCSystem";
 import type { SkillId, Vec2 } from "../types";
 import { EnemyAI, EXTRACT_WINDOW } from "./EnemyAI";
@@ -112,6 +113,8 @@ export class CombatSystem {
   private waiting: { index: number; left: number; burn: boolean } | null = null;
   /** Card being burned by the cast in progress. */
   private blaze: string | null = null;
+  /** Counts on through every run, so that the next run meets other people. Never drawn from the seeded numbers. */
+  private faces = 0;
   /** Cards already thrown into the fire. Their glow is still in the air, but they cannot pay twice. */
   private readonly spent = new Set<string>();
   private sinceHit = 99;
@@ -184,6 +187,7 @@ export class CombatSystem {
       brace: (e) => this.events.emit("brace", { enemy: e }),
       recite: (e, how) => this.events.emit("recite", { enemy: e, how }),
     });
+    if (kind === "grunt") enemy.face = this.faces++;
     this.enemies.push(enemy);
     this.events.emit("spawn", { enemy });
     return enemy;
@@ -289,6 +293,15 @@ export class CombatSystem {
   }
 
   /** A memory is on fire right now. The story waits for what its loss does. */
+  /** Would stealing this move push a living memory out? The one that burns right now is ash by then. */
+  forgets(skill: SkillId): MemoryCard | null {
+    const id = STOLEN_CARDS[skill]?.id;
+    if (!id) return null;
+    const ash = new Set([...this.spent].filter((spent) => this.memory.find(spent)?.skill !== "goi_ten"));
+    const card = this.memory.state.active[this.memory.slotFor(id, ash)];
+    return card && card.id !== id && card.decay !== "Voided" && !ash.has(card.id) ? card : null;
+  }
+
   get burning(): boolean {
     return this.blaze !== null || this.spent.size > 0;
   }
@@ -392,10 +405,12 @@ export class CombatSystem {
     }
     const ash = this.burnOut();
     const seed = STOLEN_CARDS[taken.skill];
-    const kept = seed !== undefined && this.memory.steal(seed) !== null;
+    const { def, face } = open.enemy;
+    const theirs = seed && def.kind === "grunt" ? { ...seed, text: lastWords(face, false), voice: face } : seed;
+    const kept = theirs !== undefined && this.memory.steal(theirs) !== null;
     if (kept) {
       this.cooldowns.delete(taken.skill);
-      if (seed.blade) this.player.blade = BLADES[seed.blade];
+      if (theirs.blade) this.player.blade = BLADES[theirs.blade];
     }
     this.events.emit("extract", { enemy: open.enemy, ...taken, kept, ash });
     return true;

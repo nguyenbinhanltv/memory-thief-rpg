@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Game } from "../game/Game";
 import type { MemoryState } from "../game/engine/MemoryEngine";
 import type { UiState } from "../game/UiBridge";
+import { recall } from "../game/narrative/recall";
 import { DECAY_LABEL, DOMAIN_LABEL } from "../game/types";
 import { AnchorIcon, Cracks, Glyph } from "./Glyph";
 
@@ -112,7 +113,7 @@ export function PurgeModal({ game, purge, memory, swallowed }: PurgeProps) {
         </fieldset>
 
         <section className="price" aria-live="polite">
-          <blockquote>{preview.card.text}</blockquote>
+          <blockquote>{recall(preview.card)}</blockquote>
           <dl>
             <div>
               <dt>Thân kiếm và cảnh vật</dt>
@@ -128,7 +129,12 @@ export function PurgeModal({ game, purge, memory, swallowed }: PurgeProps) {
             </div>
             <div>
               <dt>Phai theo, vì cùng là ký ức {DOMAIN_LABEL[preview.card.domain]}</dt>
-              <dd>{preview.weakened.length ? preview.weakened.map((w) => w.name).join(", ") : "Không ký ức nào khác."}</dd>
+              {preview.weakened.map((w) => (
+                <dd key={w.id}>
+                  {w.name}: <q>{w.text}</q>
+                </dd>
+              ))}
+              {preview.weakened.length === 0 && <dd>Không ký ức nào khác.</dd>}
             </div>
           </dl>
           <button type="submit" className="primary" disabled={!armed}>

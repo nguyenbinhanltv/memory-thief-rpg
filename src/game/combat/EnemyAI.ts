@@ -58,6 +58,8 @@ export class EnemyAI {
   time = 0;
   move: MoveDef | null = null;
   readonly stolen = new Set<MoveId>();
+  /** Soldiers only: which of them he is. It decides what he still remembers. */
+  face = 0;
   /** Moves of the ronin's own that he can use while he holds the memory. */
   readonly borrowed = new Set<MoveId>();
   /** Scales the current move's windup (boss phase two). */

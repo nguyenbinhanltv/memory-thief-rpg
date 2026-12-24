@@ -2,6 +2,7 @@ import { BLADES, SKILLS } from "../combat/moves";
 import type { MemoryCard, MemoryEngine } from "../engine/MemoryEngine";
 import type { Decay, WorldLayer } from "../types";
 import type { NPCSystem } from "./NPCSystem";
+import { recall } from "./recall";
 
 export interface BurnPreview {
   card: MemoryCard;
@@ -12,7 +13,7 @@ export interface BurnPreview {
   /** What the Mentor will do. */
   mentor: string[];
   /** Cards that decay one step with it. */
-  weakened: { id: string; name: string; to: Decay }[];
+  weakened: { id: string; name: string; to: Decay; text: string }[];
 }
 
 /** Where a card is in the fight, when that changes its price. */
@@ -45,6 +46,7 @@ export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSyst
   const again = AGAIN[Math.min(3, memory.burns(card.id) + 1)]!;
   if (fate.owner) body.push(`${fate.owner} lấy lại đòn này.`, again);
   if (fate.inside) body.push(`Nó cháy trong bụng ${fate.inside}.`);
+  if (card.voice !== undefined && !fate.owner) body.push("Không còn ai nhớ người lính ấy nữa.");
   const twin = memory.state.active.some((c) => c && c.id !== card.id && c.blade === card.blade && c.decay !== "Voided");
   if (card.blade && !twin) body.push(`${BLADES[card.blade].name} tan khỏi tay.`);
   if (card.domain === "Combat") body.push("Vệt chém thường mỏng và nhạt đi.");
@@ -66,6 +68,9 @@ export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSyst
     ],
     body,
     mentor: npc.preview(card),
-    weakened: memory.weakenedBy(card.id).map(({ id, name, decay }) => ({ id, name, to: decay === "Intact" ? "Faded" : "Fractured" })),
+    weakened: memory.weakenedBy(card.id).map((other) => {
+      const to: Decay = other.decay === "Intact" ? "Faded" : "Fractured";
+      return { id: other.id, name: other.name, to, text: recall({ ...other, decay: to }) };
+    }),
   };
 }

@@ -5,6 +5,7 @@ import { formatTime } from "../game/engine/MemoryEngine";
 import type { MemoryCard } from "../game/engine/MemoryEngine";
 import { ENDINGS } from "../game/narrative/endings";
 import type { EndingId, RunSummary } from "../game/narrative/endings";
+import { recall } from "../game/narrative/recall";
 import { lastEnding, seenEndings } from "../game/narrative/seenEndings";
 import { DECAY_LABEL } from "../game/types";
 import type { UiState } from "../game/UiBridge";
@@ -128,7 +129,8 @@ function CarriedMemories({ game, state }: { game: Game; state: UiState }) {
               <Glyph id={card.id} />
               <div>
                 <strong>{card.name}</strong> <small>{held ? "Bị nuốt" : DECAY_LABEL[card.decay]}</small>
-                <p>{burned ? "Ngươi không còn nhớ đây là gì." : card.skill ? skillHint(card.skill, state.npc.allegiance) : card.text}</p>
+                <p>{card.skill && !burned ? skillHint(card.skill, state.npc.allegiance) : recall(card)}</p>
+                {card.skill && !burned && (card.origin === "stolen" || card.decay !== "Intact") && <p className="words">{recall(card)}</p>}
               </div>
               {!burned && (anchors > 0 || card.pinned) && (
                 <button type="button" aria-pressed={card.pinned} onClick={() => game.togglePin(card.id)}>

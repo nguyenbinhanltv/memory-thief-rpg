@@ -6,7 +6,8 @@ import { CameraRig } from "../src/game/engine/CameraRig";
 import { EULOGY } from "../src/game/engine/Encounter";
 import { FIXED_STEP, GameLoop } from "../src/game/engine/GameLoop";
 import { previewBurn } from "../src/game/narrative/consequences";
-import { lastWords } from "../src/game/narrative/lastWords";
+import { endingText } from "../src/game/narrative/endings";
+import { carriedWords, lastWords } from "../src/game/narrative/lastWords";
 import { deathTime, dissolve } from "../src/game/world/dissolve";
 import { createRun, play } from "./helpers";
 
@@ -960,6 +961,57 @@ describe("Soldiers", () => {
     expect(new Set([0, 1, 2, 3, 4, 5].map((n) => lastWords(n, false))).size).toBe(6);
     expect(lastWords(7, false)).toBe(lastWords(1, false));
     expect(lastWords(1, true)).toBe("...");
+  });
+
+  it("lose their sentence with their move, and it goes on the card", () => {
+    const sentences = new Set<string>();
+    const run = createRun();
+    for (let i = 0; i < 6; i++) {
+      const enemy = run.combat.spawn("grunt", { x: 0, z: 0 });
+      enemy.state = "approach";
+      enemy.force("g_lunge");
+      enemy.parried();
+      run.combat.extractState = { enemy, left: 1 };
+      expect(run.combat.tryExtract()).toBe(true);
+      const card = run.memory.find("manh-thich-hon")!;
+      expect(card).toMatchObject({ voice: enemy.face, text: lastWords(enemy.face, false) });
+      expect(lastWords(enemy.face, enemy.stolen.size > 0)).toBe("...");
+      sentences.add(card.text);
+      run.combat.reset({ x: 0, z: 4 }, 0);
+    }
+    // A new run meets other people.
+    expect(sentences.size).toBe(6);
+  });
+
+  it("are forgotten for good when their card burns after them", () => {
+    const { memory, npc } = createRun();
+    memory.steal({ ...STOLEN_CARDS.thich_hon!, voice: 2 });
+    const card = memory.find("manh-thich-hon")!;
+    const words = (owner: string | null) => previewBurn(card, memory, npc, { owner }).body.join(" ");
+    expect(words(null)).toContain("Không còn ai nhớ người lính ấy nữa.");
+    expect(words("Kẻ Vô Danh")).not.toContain("người lính ấy");
+  });
+
+  it("go down the mountain in whoever still carries them", () => {
+    const { memory } = createRun();
+    const text = (over: object = {}) => endingText(memory, { ending: "remembered", survived: true, mentorDefeated: false, mentorKnew: false, ...over });
+    const before = text();
+    memory.steal({ ...STOLEN_CARDS.thich_hon!, voice: 0 });
+    expect(text()).toBe(`${before} ${carriedWords(0)}`);
+    expect(text({ told: true })).not.toContain(carriedWords(0));
+    expect(text({ survived: false })).not.toContain(carriedWords(0));
+    memory.purge("manh-thich-hon");
+    expect(text()).not.toContain(carriedWords(0));
+  });
+
+  it("warn that a theft would push a living memory out", () => {
+    const { combat, memory } = createRun();
+    expect(combat.forgets("van_danh")).toBeNull();
+    memory.steal(STOLEN_CARDS.thich_hon!);
+    expect(combat.forgets("van_danh")?.id).toBe("manh-thich-hon");
+    expect(combat.forgets("thich_hon")).toBeNull();
+    memory.purge("nhat-thiem");
+    expect(combat.forgets("van_danh")).toBeNull();
   });
 });
 

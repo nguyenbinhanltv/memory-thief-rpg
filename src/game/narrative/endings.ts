@@ -2,6 +2,7 @@ import type { MemoryEngine } from "../engine/MemoryEngine";
 import { formatTime } from "../engine/MemoryEngine";
 import { ALLEGIANCE_LABEL } from "../types";
 import type { Allegiance } from "../types";
+import { carriedWords } from "./lastWords";
 
 export type EndingId = "remembered" | "known" | "no-self" | "thief" | "fragment";
 
@@ -72,8 +73,16 @@ interface Outcome {
 
 const TOLD = " Dọc đường người kể lại cho ngươi nghe chuyện ấy. Ngươi nghe như chuyện của ai khác, mà vẫn thấy ấm.";
 
-/** The ending's own words, told about this run and not about runs like it. First match wins. */
-export function endingText(memory: MemoryEngine, { ending, survived, mentorDefeated, mentorKnew, told }: Outcome): string {
+/** The ending's own words, and the dead man's, if the ronin still carries one of them down the mountain. */
+export function endingText(memory: MemoryEngine, outcome: Outcome): string {
+  const text = ownWords(memory, outcome);
+  const carried = memory.cards().find((card) => card.voice !== undefined && card.decay !== "Voided");
+  const room = outcome.survived && !outcome.told && !outcome.mentorDefeated && (outcome.ending === "remembered" || outcome.ending === "known" || outcome.ending === "fragment");
+  return carried && room ? `${text} ${carriedWords(carried.voice!)}` : text;
+}
+
+/** Told about this run and not about runs like it. First match wins. */
+function ownWords(memory: MemoryEngine, { ending, survived, mentorDefeated, mentorKnew, told }: Outcome): string {
   const burned = memory.state.log.filter((entry) => entry.kind === "purged");
   const kept = memory.cards().find((card) => card.pinned);
   if (!survived && kept) return `Ngươi giữ “${kept.name}” đến cùng. Nó ở lại. Ngươi thì không.`;

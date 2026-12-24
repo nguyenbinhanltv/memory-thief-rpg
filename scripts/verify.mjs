@@ -423,6 +423,7 @@ try {
   check("the cards that would fade are marked on the row", fading.join(", ") === "Hồ Soi Trăng, Đêm Hội Đèn Lồng", fading.join(", "));
   await shot("purge-choice");
   const price = await page.locator("dialog.purge .price").innerText();
+  check("the dialog shows what the fading cards will still say", price.includes("Mặt nước từng trả lại một khuôn mặt.") && price.includes("Nhiều đèn lắm, và ai đó nắm tay ta."));
   check("the dialog names the price", price.includes("Tà Dương") && price.includes("mất màu") && price.includes("nói ít đi") && price.includes("Hồ Soi Trăng"));
   await page.locator("dialog.purge button[type=submit]").click();
   await step(40);
@@ -635,6 +636,7 @@ try {
   await step(75);
   const hollow = await state();
   await shot("bond-reclaimed");
+  check("reclaim: the card comes back unburned, in his words", hollow.burn !== null && hollow.words.startsWith("Ta nhặt nó ở bãi tha ma"), hollow.words);
   check("reclaim: the Bond is back, cracked and stolen", hollow.deck.some((c) => c.id === "ten-su-phu" && c.decay === "Fractured" && c.origin === "stolen"));
   check("reclaim: the Mentor stops fighting and knows nobody", hollow.npc.hollow && !hollow.npc.engaged && hollow.enemies.every((e) => e.kind !== "mentor"), hollow.npc.line);
   await until((s) => s.phase === "ended", 700);
@@ -816,6 +818,127 @@ try {
   await step(30);
   const anew = await state();
   check("his forgetting waits behind the pause menu, and does not follow into a new run", waits.phase === "paused" && resumes.camera === "witness" && anew.camera === "follow" && anew.timeScale === 1 && anew.face.eyes === 0 && anew.npc.allegiance === "Ally", `${waits.phase}, ${resumes.camera}, ${anew.camera} ${anew.face.eyes}`);
+
+  // ---------------------------------------------------------------- the words on a card
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(60);
+    m.forcePurge("World", "ho-soi-trang");
+    m.step(200);
+    m.lethal();
+    m.step(60);
+  });
+  await page.locator("dialog.purge").waitFor();
+  await page.locator('dialog.purge input[value="den-long"]').check({ force: true });
+  const faded = await page.locator("dialog.purge blockquote").innerText();
+  const saidByFire = [];
+  await run(() => window.__MEMORY_THIEF__.confirmPurge("den-long"));
+  await step(20);
+  saidByFire.push((await state()).words);
+  await step(200);
+  await run(() => window.__MEMORY_THIEF__.forcePurge("World", "hoang-hon"));
+  await step(24);
+  saidByFire.push((await state()).words);
+  await shot("card-cracked");
+  check(
+    "a memory that faded says less, in the dialog and in the fire",
+    faded === "Nhiều đèn lắm, và ai đó nắm tay ta." && saidByFire[0] === faded && saidByFire[1] === "Một màu. Không nhớ là màu gì.",
+    [faded, ...saidByFire].join(" | "),
+  );
+
+  // A soldier's move carries his sentence, and the prompt says what it pushes out.
+  const parryNow = async (move) => {
+    await run((id) => {
+      const m = window.__MEMORY_THIEF__;
+      const { x, z } = m.snapshot().enemies[0];
+      m.place(x, z + 2, Math.PI);
+      m.rest();
+      m.step(2);
+      m.force(id);
+    }, move);
+    await until((s) => s.enemies[0].strikeIn !== null && s.enemies[0].strikeIn < 0.12, 300);
+    await run(() => window.__MEMORY_THIEF__.parry());
+    await until((s) => s.extract !== null, 60);
+    await step(4);
+    await page.waitForTimeout(80);
+    return page.locator(".extract p").innerText();
+  };
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(30);
+    m.begin();
+    m.step(90);
+  });
+  const free = await parryNow("g_lunge");
+  await page.keyboard.press("KeyE");
+  await step(2);
+  await page.waitForTimeout(80);
+  const sentence = (await page.locator(".toast[data-voice]").innerText().catch(() => "")).match(/“(.+)”/)?.[1] ?? "";
+  await page.keyboard.press("Escape");
+  const inMenu = await page.locator(".carried li", { hasText: "Xuyên Hồn Thích" }).innerText();
+  await shot("soldier-card");
+  await page.keyboard.press("Escape");
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.boss();
+    m.step(150);
+  });
+  const costly = await parryNow("b_slam");
+  await shot("theft-price");
+  check("a soldier's sentence goes on the card that was his move", sentence.length > 10 && inMenu.includes(sentence), sentence);
+  check("the prompt says which memory a theft pushes out", !free.includes("quên") && costly.includes("quên “Xuyên Hồn Thích”"), `${free} / ${costly}`);
+
+  // The last blow is a burned memory, and still nobody talks or plays over the dying man.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(30);
+    m.boss();
+    m.step(150);
+    const { x, z } = m.snapshot().enemies[0];
+    m.place(x, z + 1.8, Math.PI);
+    m.rest();
+    m.hurt(m.snapshot().enemies[0].hp - 40);
+    m.step(2);
+  });
+  await page.keyboard.down("KeyF");
+  await step(2);
+  await page.keyboard.press("Digit1");
+  await until((s) => s.stage === "aftermath", 200);
+  await page.keyboard.up("KeyF");
+  // Notes already on their way may still start. After that there is nothing but his own voice.
+  await step(4);
+  const lineThen = (await state()).npc.line;
+  const startsThen = await run(() => window.__starts);
+  const spokenOver = new Set();
+  for (let i = 0; i < 18; i++) {
+    await step(8);
+    await page.waitForTimeout(60);
+    spokenOver.add((await state()).npc.line);
+  }
+  const during = (await run(() => window.__starts)) - startsThen;
+  check("the boss dies in silence, even when a burned memory killed him", during === 0 && [...spokenOver].every((line) => line === null || line === lineThen), `${during} new sources, lines ${[...spokenOver].join()}`);
+
+  // The master asks. A second tap of E is not an answer, and the question waits.
+  await until((s) => s.npc.line?.startsWith("down-") || s.npc.line === null, 200);
+  await step(120);
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.talk();
+    m.step(6);
+  });
+  const question = (await state()).npc.line;
+  await page.keyboard.press("Escape");
+  await step(150);
+  const stillThere = (await state()).phase;
+  await run(() => window.__MEMORY_THIEF__.talk());
+  await step(2);
+  const askedAgain = (await state()).npc.line;
+  await run(() => window.__MEMORY_THIEF__.choose("honest"));
+  await step(2);
+  check("a question closed by mistake can be asked again", question === "ask-nhat-thiem" && stillThere === "playing" && askedAgain === question && (await state()).npc.line === "told-nhat-thiem", `${question}, ${stillThere}, ${askedAgain}`);
 
   // ---------------------------------------------------------------- the card is a window
   await run(() => window.__MEMORY_THIEF__.restart());

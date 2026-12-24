@@ -77,7 +77,7 @@ export interface DialogueLine {
   /** Higher wins; more specific lines carry higher numbers. */
   priority?: number;
   choices?: Choice[];
-  /** Said at most once in a run. */
+  /** A question: once it is answered it is not asked again in this run. */
   once?: true;
 }
 

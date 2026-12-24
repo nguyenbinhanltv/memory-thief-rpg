@@ -135,7 +135,6 @@ export class Game {
   /** Boss and ronin called the master in one voice, and he answered them both. */
   private bothCalled = false;
   /** Nameless soldiers killed in this run. */
-  private fallen = 0;
   private taught = false;
   /** When each refusal was last explained, so a mashed key does not repeat itself. */
   private readonly refused = new Map<string, number>();
@@ -316,7 +315,6 @@ export class Game {
     this.refused.clear();
     this.reached.clear();
     this.bothCalled = false;
-    this.fallen = 0;
     this.quality.reset();
     this.sound.reset();
     this.npc.last = lastEnding();
@@ -743,20 +741,23 @@ export class Game {
     const c = combat.events;
 
     memory.events.on("change", (state) => ui.set({ memory: state }));
-    memory.events.on("purge", ({ card, kept, willing }) => {
+    memory.events.on("purge", ({ card, previous, kept, willing }) => {
       if (kept) this.toast(`Neo tan ra. “${kept.name}” vẫn còn đây`);
       if (card.domain === "World") this.pass.setOrigin(combat.player.pos.x, combat.player.pos.z);
       this.pass.setTarget(worldLayers(memory));
       this.ronin.setOath(memory.bondStrength("oath"));
       const { life, hold } = willing && this.forgetting === null ? BLAZE : BURN;
-      vfx.burnCard(card, life, hold);
+      // As it was a moment ago: the card in the fire still says what was known.
+      vfx.burnCard({ ...card, decay: previous }, life, hold);
       vfx.spray(this.chest, 36, card.domain === "Bond" ? "lamp" : "ink", 3.4);
       vfx.ring(this.chest, 6.5, card.domain === "World" ? "dusk" : "moon", 1);
       if (!combat.blades().includes(combat.player.blade.id)) combat.player.blade = BLADES.katana;
       ui.set({ speaker: npc.speaker, blade: this.bladeView(), swallowed: [...combat.swallowed] });
     });
 
-    memory.events.on("reclaim", () => {
+    memory.events.on("reclaim", ({ card }) => {
+      // It comes back in his words.
+      vfx.showCard(card, 3);
       this.ronin.setOath(memory.bondStrength("oath"));
       ui.set({ speaker: npc.speaker });
     });
@@ -861,7 +862,7 @@ export class Game {
       vfx.splat(at, heavy ? 1.15 : 0.75, "ink", 0.4);
       vfx.spray(at, heavy ? 22 : 11, enemy.def.kind === "boss" ? "spirit" : "ink", 4.2, { dir });
       if (killed && enemy.def.kind === "grunt") {
-        const words = lastWords(this.fallen++ + this.runs * 3, enemy.stolen.size > 0);
+        const words = lastWords(enemy.face, enemy.stolen.size > 0);
         this.speak(words, "soldier");
         this.sound.say(words, THROATS.soldier);
       }
@@ -914,6 +915,12 @@ export class Game {
             ? "Nó mất đòn. Ngươi đã đốt ký ức này quá nhiều lần để còn nhớ được"
             : "Nó đã mất đòn, nhưng ngươi không còn chỗ để nhớ",
       );
+      if (kept && enemy.def.kind === "grunt") {
+        // What he still had. When he falls he has nothing left to say, and the player knows why.
+        const words = lastWords(enemy.face, false);
+        this.speak(words, "soldier");
+        if (!ash) this.sound.say(words, THROATS.soldier);
+      }
       // What he says about the fire is worth more than what he says about the theft.
       if (kept && !ash) npc.bark("steal");
     });
@@ -1026,7 +1033,9 @@ export class Game {
     if (mine) return { label: `Đoạt lại “${mine.name}”`, available: true };
     const fragments = enemy.fragments();
     const next = fragments.find((m) => m.id === enemy.move?.id) ?? fragments[0];
-    return { label: `Đoạt ${next?.name ?? ""}`, available: next !== undefined };
+    // Taking is not free, and the hand that reaches should know what it lets go of.
+    const lost = next?.steals && combat.forgets(next.steals);
+    return { label: `Đoạt ${next?.name ?? ""}${lost ? `, quên “${lost.name}”` : ""}`, available: next !== undefined };
   }
 
   private openPurge(): void {

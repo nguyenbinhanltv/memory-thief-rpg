@@ -68,7 +68,7 @@ uniform float uSeed;
 uniform float uOpacity;
 uniform float uFill;      // telegraph charge 0..1
 uniform float uArc;       // telegraph half angle, radians
-uniform float uDry;       // 1 = a stroke whose memory is gone: a few stray hairs and falling ash
+uniform float uDry;       // 1 = a stroke whose memory is gone: a few stray hairs and falling ash. Card: how worn it was
 uniform vec2 uAspect;
 uniform vec3 uColor;
 uniform vec3 uEdge;
@@ -188,12 +188,30 @@ void main() {
   }
 #elif KIND == 3
   // Memory card: burns from the lower corner, ember line first, then nothing.
-  vec4 face = texture2D(uMap, vUv);
   vec2 q = vUv * uAspect;
+  vec2 at = vUv;
+  float whole = 1.0;
+  if (uDry > 0.75) {
+    // It was cracked long before the fire: straight breaks, and pieces that no longer quite fit.
+    vec2 s = q * 1.9 + uSeed;
+    vec2 shard = vec2(0.0);
+    float d1 = 9.0, d2 = 9.0;
+    for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
+      vec2 cell = floor(s) + vec2(i, j);
+      float d = length(s - cell - vec2(ink_hash(cell), ink_hash(cell + 3.1)));
+      if (d < d1) { d2 = d1; d1 = d; shard = cell; } else d2 = min(d2, d);
+    }
+    whole = smoothstep(0.010, 0.026, d2 - d1);
+    at += (vec2(ink_hash(shard + 1.7), ink_hash(shard + 6.3)) - 0.5) * 0.024;
+  }
+  vec4 face = texture2D(uMap, at);
+  // What had already been forgotten: the ink has sunk back into the paper, patch by patch.
+  float sunk = smoothstep(0.66 - 0.26 * uDry, 0.40 - 0.26 * uDry, 1.0 - ink_fbm(q * 3.4 + uSeed * 1.7)) * step(0.01, uDry);
+  face.rgb = mix(face.rgb, max(face.rgb, vec3(0.871, 0.823, 0.737)), sunk * 0.78);
   float fray = (ink_noise(q * vec2(52.0, 38.0) + uSeed) - 0.5) * 0.045;
   float front = ink_fbm(q * 4.0 + uSeed) * 0.75 + (vUv.y * 0.75 + vUv.x * 0.25) * 0.72 + fray;
   float need = p * 1.5 - 0.06;
-  body = face.a * smoothstep(need, need + 0.015, front);
+  body = face.a * whole * smoothstep(need, need + 0.015, front);
   float near = front - need;
   // Four bands from paper to hole: brown scorch, black char, one thin live ember, nothing.
   float burning = step(0.001, p);

@@ -54,7 +54,8 @@ export function wireSound(sound: Soundscape, { combat, memory, npc, encounter }:
     // Whoever has forgotten his name hears a stranger: the words are there, the melody is not.
     const range = allegiance === "Ally" ? 1 : 0.3 + 0.7 * memory.bondStrength("name");
     // One after the other: the call, the pupil who heard it too, the master. And over the dead, the one note first.
-    const wait = id.startsWith("both-") ? CALL + 0.85 : id.startsWith("called-") ? CALL : id.includes("down-") ? 1.2 : forgetting() ? WORD : 0;
+    // He lets the soldier finish: what was taken is said first, and then what he thinks of it.
+    const wait = id.startsWith("steal-") ? Math.min(2.4, sound.left) : id.startsWith("both-") ? CALL + 0.85 : id.startsWith("called-") ? CALL : id.includes("down-") ? 1.2 : forgetting() ? WORD : 0;
     sound.say(text, { ...THROATS.master, range }, mode === "bark" ? LONGEST_BARK - wait : undefined, wait);
   });
   npc.events.on("allegiance", ({ to }) => sound.play(to === "Ally" ? "home" : "turned", forgetting() ? DARK : 0));

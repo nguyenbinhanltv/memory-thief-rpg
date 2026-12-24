@@ -103,6 +103,11 @@ export class Soundscape {
     return this.ctx !== null && this.speaking !== null && this.ctx.currentTime < this.speaking.until;
   }
 
+  /** Seconds until whoever is speaking has finished. */
+  get left(): number {
+    return this.talking ? this.speaking!.until - this.ctx!.currentTime : 0;
+  }
+
   get volume(): number {
     return this.level;
   }

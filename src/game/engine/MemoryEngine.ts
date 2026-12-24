@@ -2,6 +2,8 @@ import { DECAY_LABEL, DOMAIN_LABEL } from "../types";
 import type { BladeId, BondKind, Decay, Domain, SkillId, WorldLayer } from "../types";
 import { Emitter } from "./Emitter";
 
+const NOTHING: ReadonlySet<string> = new Set();
+
 export const ACTIVE_SLOTS = 5;
 export const PASSIVE_SLOTS = 3;
 
@@ -21,6 +23,8 @@ export interface MemoryCard {
   readonly layer?: WorldLayer;
   readonly bond?: BondKind;
   readonly blade?: BladeId;
+  /** Taken from a soldier: which one he was, so that his sentence stays his. */
+  readonly voice?: number;
 }
 
 export type LogKind = "stolen" | "purged" | "decayed" | "anchored" | "released";
@@ -276,17 +280,12 @@ export class MemoryEngine {
    * its place as long as it can: somebody may still remember it.
    */
   steal(seed: CardSeed): { slot: number; replaced: MemoryCard | null } | null {
-    const decay = STOLEN_DECAY[this.burns(seed.id)];
-    if (!decay) return null;
-    const active = this.current.active;
-    const again = active.findIndex((card) => card?.id === seed.id);
-    let slot = again;
-    if (slot < 0) slot = active.findIndex((card) => card === null);
-    if (slot < 0) slot = active.findIndex((card) => card?.decay === "Voided" && card.domain !== "Bond");
-    if (slot < 0) slot = this.oldestFragment();
-    if (slot < 0) slot = active.findIndex((card) => card?.decay === "Voided");
+    const slot = this.slotFor(seed.id);
     if (slot < 0) return null;
-    const replaced = again < 0 ? active[slot] : null;
+    const decay = STOLEN_DECAY[this.burns(seed.id)]!;
+    const active = this.current.active;
+    const again = active[slot]?.id === seed.id ? slot : -1;
+    const replaced = again < 0 ? active[slot]! : null;
     const card: MemoryCard = { ...seed, decay, pinned: again >= 0 && active[again]!.pinned, origin: "stolen" };
     const log = [...this.current.log];
     const note = again >= 0 ? `Đoạt lần nữa: ${DECAY_LABEL[decay]}` : replaced ? `Thay cho “${replaced.name}”` : `Vào ô ${slot + 1}`;
@@ -391,6 +390,25 @@ export class MemoryEngine {
   }
 
   /** Slot of the stolen Combat fragment that was taken longest ago, anchored ones excepted. */
+  /** Where a stolen memory would go, -1 for nowhere. `ash` are cards that will have burned by then. */
+  slotFor(id: string, ash: ReadonlySet<string> = NOTHING): number {
+    if (!STOLEN_DECAY[this.burns(id) + (ash.has(id) ? 1 : 0)]) return -1;
+    const { active } = this.current;
+    const gone = (card: MemoryCard | null) => card !== null && (card.decay === "Voided" || ash.has(card.id));
+    const order = [
+      () => active.findIndex((card) => card?.id === id),
+      () => active.indexOf(null),
+      () => active.findIndex((card) => gone(card) && card!.domain !== "Bond"),
+      () => this.oldestFragment(),
+      () => active.findIndex(gone),
+    ];
+    for (const look of order) {
+      const slot = look();
+      if (slot >= 0) return slot;
+    }
+    return -1;
+  }
+
   private oldestFragment(): number {
     const { active, log } = this.current;
     let slot = -1;

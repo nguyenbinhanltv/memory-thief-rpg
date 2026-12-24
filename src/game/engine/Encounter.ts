@@ -143,6 +143,8 @@ export class Encounter {
         }
         // A Stranger who is still deciding holds the story open, and so does an enemy who still stands.
         if (this.npc.state.turning !== null || (this.npc.state.allegiance === "Hostile" && !this.npc.state.defeated)) this.rest = 0;
+        // A question left open by a second tap of `E` leaves time to ask for it again.
+        else if (this.npc.asking) this.rest = Math.min(this.rest, FAREWELL - 4);
         // Time to walk over and talk. After a talk the story closes shortly.
         else if (this.npc.inConversation) this.rest = Math.max(this.rest, FAREWELL - 1.5);
         else if ((this.rest += calm) > (this.npc.state.defeated ? FAREWELL - 4 : FAREWELL) && !this.combat.burning) this.finish(true);

@@ -104,7 +104,7 @@ describe("Mentor", () => {
       npc.setStage("aftermath");
       npc.talk();
       // He asks about what burned first. After that he says what he has to say.
-      if (last().id.startsWith("ask-")) npc.closeTalk(), npc.talk();
+      if (last().id.startsWith("ask-")) npc.choose("right"), npc.closeTalk(), npc.talk();
       return last().id;
     };
     expect(talkAfter()).toBe("after-greet");
@@ -436,6 +436,20 @@ describe("The question", () => {
       expect(last().id).not.toMatch(/^ask-/);
       expect(npc.told).toBe(false);
     }
+  });
+
+  it("stays open when the ronin bows out before answering", () => {
+    const { npc, last } = asked("den-long");
+    npc.choose("leave");
+    expect(npc.inConversation).toBe(false);
+    npc.talk();
+    expect(last().id).toBe("ask-den-long");
+    npc.closeTalk();
+    npc.talk();
+    npc.choose("wrong");
+    npc.closeTalk();
+    npc.talk();
+    expect(last().id).not.toMatch(/^ask-/);
   });
 
   it("gives something back only to an honest answer", () => {

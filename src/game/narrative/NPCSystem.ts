@@ -82,7 +82,7 @@ export class NPCSystem {
   private lastPin: MemoryCard | null = null;
   /** Cards he has already seen under the anchor. He says it once. */
   private readonly noticed = new Set<string>();
-  /** Lines marked `once` that have been said. */
+  /** Lines marked `once` that have been answered. */
   private readonly said = new Set<string>();
   /** The ronin admitted that he did not remember, and was told. */
   told = false;
@@ -118,6 +118,11 @@ export class NPCSystem {
 
   get inConversation(): boolean {
     return this.talking !== null;
+  }
+
+  /** He has asked something, and nobody has answered yet. */
+  get asking(): boolean {
+    return this.talking?.once === true;
   }
 
   /** Who the player believes is speaking: the name decays with the Bond card. */
@@ -166,6 +171,8 @@ export class NPCSystem {
   }
 
   choose(choiceId: string): void {
+    // Asked and not answered, a question can be asked again.
+    if (this.talking?.once && choiceId !== "leave") this.said.add(this.talking.id);
     const next = this.talking?.choices?.find((c) => c.id === choiceId)?.goto;
     const line = next ? DIALOGUE.find((l) => l.id === next) : undefined;
     if (!line) return this.closeTalk();
@@ -324,7 +331,6 @@ export class NPCSystem {
   }
 
   private speak(line: DialogueLine, mode: SpokenLine["mode"]): void {
-    if (line.once) this.said.add(line.id);
     if (line.id.startsWith("told-")) this.told = true;
     this.events.emit("line", {
       id: line.id,
