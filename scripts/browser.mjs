@@ -51,9 +51,10 @@ async function launch() {
 
 /**
  * `touch`: a phone or a tablet, with fingers and a coarse pointer. PORT fixes the port of the preview server.
- * `visit` opens another page than the game itself, for example one that holds it in a frame.
+ * `visit` opens another page than the game itself, for example one that holds it in a frame. `init` runs in the
+ * page before the game does.
  */
-export async function openGame({ width = 1440, height = 810, touch = false, visit = (page, url) => page.goto(url) } = {}) {
+export async function openGame({ width = 1440, height = 810, touch = false, init = null, visit = (page, url) => page.goto(url) } = {}) {
   if (!existsSync(join(root, "dist/index.html"))) throw new Error("dist/ is missing: run `pnpm build` first.");
   const server = await preview({ root, logLevel: "error", preview: { port: Number(process.env.PORT ?? 0), strictPort: false, open: false } });
   const url = server.resolvedUrls.local[0];
@@ -68,6 +69,7 @@ export async function openGame({ width = 1440, height = 810, touch = false, visi
   page.on("response", (r) => {
     if (r.status() >= 400) problems.push(`http ${r.status()}: ${r.url()}`);
   });
+  if (init) await page.addInitScript(init);
   const answer = await visit(page, url);
   const frame = page.frames().find((f) => f.url().startsWith(url));
   if (!frame) throw new Error(`The game did not open: ${problems.join(" | ")}`);

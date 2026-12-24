@@ -30,6 +30,8 @@ import { Assets } from "./world/Assets";
 
 const TALK_RANGE = 2.6;
 const BARK_TIME = 5.2;
+/** As long as the animation of `.toast`. */
+const TOAST_TIME = 2.8;
 const PURGE_DELAY = 0.65;
 const BURN_TIME = 1.5;
 const HUD_INTERVAL = 1 / 20;
@@ -92,6 +94,7 @@ export class Game {
   private quality = 1;
   private key = 0;
   private barkLeft = 0;
+  private toastLeft = 0;
   private purgeIn = 0;
   private purgeCause = "";
   private slowLeft = 0;
@@ -227,7 +230,7 @@ export class Game {
     this.rig.reset();
     this.combat.reset(this.spawnPlayer, Math.PI);
     this.encounter.reset();
-    this.purgeIn = this.slowLeft = this.barkLeft = 0;
+    this.purgeIn = this.slowLeft = this.barkLeft = this.toastLeft = 0;
     this.wounded = false;
     this.pass.setTarget(worldLayers(this.memory), true);
     this.pass.wound = 0;
@@ -417,10 +420,12 @@ export class Game {
   }
 
   private timers(realDt: number): void {
+    const reading = this.toastLeft > 0;
+    if (reading && (this.toastLeft -= realDt) <= 0) this.ui.set({ toast: null });
     if (this.loop.paused) return;
     if (this.purgeIn > 0 && (this.purgeIn -= realDt) <= 0) this.openPurge();
     if (this.slowLeft > 0 && (this.slowLeft -= realDt) <= 0) this.loop.timeScale = 1;
-    if (this.barkLeft > 0 && (this.barkLeft -= realDt) <= 0 && this.ui.get().line?.mode === "bark") this.ui.set({ line: null });
+    if (!reading && this.barkLeft > 0 && (this.barkLeft -= realDt) <= 0 && this.ui.get().line?.mode === "bark") this.ui.set({ line: null });
   }
 
   private subject() {
@@ -707,6 +712,7 @@ export class Game {
   }
 
   private toast(text: string): void {
+    this.toastLeft = TOAST_TIME;
     this.ui.set({ toast: { key: ++this.key, text } });
   }
 

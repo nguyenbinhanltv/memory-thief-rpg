@@ -48,7 +48,8 @@ export function PlayHud({ game, state, touch, hidden }: HudProps) {
       </div>
       <div className="headline">
         <FoeName foe={state.foe} />
-        {compact && line && !talking && <DialogueBox game={game} line={line} />}
+        {/* Not both at once over the fight: what the Mentor says waits for the short word to go. */}
+        {compact && line && !talking && !state.toast && <DialogueBox game={game} line={line} />}
         {state.toast && <Toast key={state.toast.key} text={state.toast.text} />}
       </div>
       <TopBar game={game} />
