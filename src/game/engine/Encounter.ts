@@ -72,8 +72,8 @@ export class Encounter {
         break;
       case "aftermath":
         this.mentorDown();
-        // A Stranger is still deciding: wait for him. An Ally or a fallen foe closes the story.
-        if (this.npc.state.allegiance === "Stranger" || (this.mentorFoe && this.mentorFoe.alive)) this.rest = 0;
+        // A Stranger who is still deciding holds the story open. Anyone else closes it.
+        if (this.npc.state.turning !== null || (this.mentorFoe && this.mentorFoe.alive)) this.rest = 0;
         else if ((this.rest += dt) > 5) this.finish(true);
         break;
     }
@@ -116,7 +116,7 @@ export class Encounter {
   }
 
   private mentorDown(): void {
-    if (this.mentorFoe && !this.mentorFoe.alive && !this.npc.state.defeated) this.npc.defeat();
+    if (this.mentorFoe?.state === "dead" && !this.npc.state.defeated) this.npc.defeat();
   }
 
   private spawnWave(n: number): void {

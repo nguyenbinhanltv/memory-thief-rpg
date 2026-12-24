@@ -11,6 +11,7 @@ export type Trigger =
   | "turnStranger"
   | "turnHostile"
   | "engage"
+  | "hollow"
   | "defeated";
 
 /** Facts a line can ask about. Every field that is present must match. */
@@ -24,6 +25,8 @@ export interface LineCondition {
   /** Has any Combat memory been burned in this run? */
   combatLost?: boolean;
   bossDown?: boolean;
+  /** The Mentor whose memory of the ronin was stolen. Lines without this field are not his. */
+  hollow?: boolean;
 }
 
 export interface Choice {
@@ -204,6 +207,26 @@ export const DIALOGUE: DialogueLine[] = [
   { id: "engage-boss", trigger: "engage", when: { bossDown: false }, priority: 2, text: "Hai con quỷ. Ta tiễn cả hai." },
   { id: "engage-after", trigger: "engage", when: { bossDown: true }, priority: 2, text: "Nó chết rồi. Còn ngươi." },
   { id: "defeated", trigger: "defeated", text: "Đèn... giữ lấy đèn. Dù ngươi là ai." },
+
+  // After the ronin stole himself back out of the Mentor's head
+  { id: "hollow", trigger: "hollow", when: { hollow: true }, priority: 2, text: "Ta... đang cầm đèn cho ai?" },
+  { id: "hollow-dark", trigger: "hollow", when: { hollow: true, worldLost: [2, 9] }, priority: 3, text: "Đèn này. Của ai." },
+  {
+    id: "hollow-talk",
+    trigger: "talk",
+    when: { hollow: true, worldLost: [0, 1] },
+    priority: 5,
+    text: "Người trẻ, sao nhìn ta như thế? Chắc ngươi nhận lầm rồi. Thôi, đứng gần đèn cho ấm.",
+    choices: [
+      { id: "tell", label: "Con là đồ nhi của người", goto: "hollow-told" },
+      { id: "sorry", label: "Con xin lỗi", goto: "hollow-sorry" },
+      LEAVE,
+    ],
+  },
+  { id: "hollow-told", trigger: null, text: "Vậy hẳn ta từng là người tốt. Kể ta nghe đi, đường xuống núi còn dài.", choices: [LEAVE] },
+  { id: "hollow-sorry", trigger: null, text: "Vì chuyện gì? Ngươi đã làm gì ta đâu.", choices: [LEAVE] },
+  { id: "hollow-talk-dark", trigger: "talk", when: { hollow: true, worldLost: [2, 9] }, priority: 6, text: "Ấm không?", choices: [LEAVE] },
+  { id: "hollow-down", trigger: "bossDown", when: { hollow: true }, priority: 4, text: "Nhiều tên bay quá. Không cái nào của ta." },
 
   // Story beats
   { id: "steal-ally", trigger: "steal", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 2, text: "Con lấy được đòn của nó rồi. Cẩn thận, ký ức của kẻ khác nặng lắm." },

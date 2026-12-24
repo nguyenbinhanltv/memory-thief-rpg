@@ -10,7 +10,8 @@ export type EnemyState =
   | "recover"
   | "stagger"
   | "hurt"
-  | "dead";
+  | "dead"
+  | "left";
 
 export interface AIContext {
   target: Vec2;
@@ -65,7 +66,7 @@ export class EnemyAI {
   }
 
   get alive(): boolean {
-    return this.state !== "dead";
+    return this.state !== "dead" && this.state !== "left";
   }
 
   get enraged(): boolean {
@@ -105,7 +106,7 @@ export class EnemyAI {
     this.prev.x = this.pos.x;
     this.prev.z = this.pos.z;
     this.speedNow = 0;
-    if (this.state === "dead") {
+    if (!this.alive) {
       this.time += dt;
       return;
     }
@@ -199,6 +200,12 @@ export class EnemyAI {
       this.enter("hurt");
     }
     return false;
+  }
+
+  /** Walk out of the fight without dying. */
+  leave(): void {
+    this.move = null;
+    this.enter("left");
   }
 
   /** Mercy after a purge: drop the attack and step back. */

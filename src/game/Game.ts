@@ -1,5 +1,5 @@
 import { NoToneMapping, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
-import { CombatSystem } from "./combat/CombatSystem";
+import { CombatSystem, RECLAIM_BELOW } from "./combat/CombatSystem";
 import type { EnemyAI } from "./combat/EnemyAI";
 import { BLADES, SKILLS } from "./combat/moves";
 import type { SkillDef } from "./combat/moves";
@@ -92,6 +92,9 @@ export class Game {
   private purgeIn = 0;
   private purgeCause = "";
   private slowLeft = 0;
+  /** Seconds the camera stays on the Mentor for a story beat. */
+  private beatLeft = 0;
+  private autoMentor = false;
   private hudClock = 0;
   private perf = { time: 0, frames: 0, worst: 0 };
   private slowSpans = 0;
@@ -221,7 +224,8 @@ export class Game {
     this.rig.reset();
     this.combat.reset(this.spawnPlayer, Math.PI);
     this.encounter.reset();
-    this.purgeIn = this.slowLeft = this.barkLeft = 0;
+    this.purgeIn = this.slowLeft = this.barkLeft = this.beatLeft = 0;
+    this.autoMentor = false;
     this.pass.setTarget(worldLayers(this.memory), true);
     this.pass.wound = 0;
     this.pass.focus = 0;
@@ -365,7 +369,7 @@ export class Game {
     this.ronin.update(player, simDt, realDt, alpha);
     for (const view of this.enemyViews.values()) view.update(simDt, realDt, alpha);
     if (this.mentor.root.visible) {
-      const settled = this.encounter.stage === "prologue" || this.encounter.stage === "ended";
+      const settled = this.encounter.stage === "prologue" || this.encounter.stage === "ended" || this.npc.state.hollow;
       const beside = this.encounter.stage === "aftermath" && this.npc.state.allegiance === "Ally";
       const goal = settled ? this.encounter.mentorAt : beside ? this.besidePlayer() : this.watchPoint;
       this.mentor.update(this.encounter.mentorAt, goal, player.pos, simDt, realDt);
@@ -379,7 +383,7 @@ export class Game {
     const subject = this.subject();
     this.rig.update(simDt, realDt, subject);
     inkShared.uSeeA.value.copy(this.chest);
-    const other = this.npc.inConversation ? subject.mentor : subject.focus;
+    const other = this.rig.mode === "mentor" ? subject.mentor : subject.focus;
     if (other) inkShared.uSeeB.value.set(other.x, Math.max(1.2, subject.focusHeight * 0.55), other.z);
     else inkShared.uSeeB.value.copy(this.chest);
     this.pushHud(realDt);
@@ -397,14 +401,20 @@ export class Game {
     if (this.loop.paused) return;
     if (this.purgeIn > 0 && (this.purgeIn -= realDt) <= 0) this.openPurge();
     if (this.slowLeft > 0 && (this.slowLeft -= realDt) <= 0) this.loop.timeScale = 1;
+    this.beatLeft = Math.max(0, this.beatLeft - realDt);
     if (this.barkLeft > 0 && (this.barkLeft -= realDt) <= 0 && this.ui.get().line?.mode === "bark") this.ui.set({ line: null });
   }
 
   private subject() {
     const { player, target } = this.combat;
-    const talking = this.npc.inConversation;
-    if (talking && this.rig.mode === "follow") this.rig.mode = "mentor";
-    if (!talking && this.rig.mode === "mentor" && !this.loop.manual) this.rig.mode = "follow";
+    const onMentor = this.npc.inConversation || this.beatLeft > 0;
+    if (onMentor && this.rig.mode === "follow") {
+      this.rig.mode = "mentor";
+      this.autoMentor = true;
+    } else if (!onMentor && this.autoMentor) {
+      this.autoMentor = false;
+      if (this.rig.mode === "mentor") this.rig.mode = "follow";
+    }
     return {
       player: this.ronin.root.position,
       playerYaw: player.yaw,
@@ -438,6 +448,11 @@ export class Game {
       vfx.ring(this.chest, 6.5, card.domain === "World" ? "dusk" : "moon", 1);
       if (!combat.blades().includes(combat.player.blade.id)) combat.player.blade = BLADES.katana;
       ui.set({ speaker: npc.speaker, blade: this.bladeView() });
+    });
+
+    memory.events.on("reclaim", () => {
+      this.ronin.setOath(memory.bondStrength("oath"));
+      ui.set({ speaker: npc.speaker });
     });
 
     npc.events.on("change", (state) => ui.set({ npc: state, speaker: npc.speaker }));
@@ -487,7 +502,9 @@ export class Game {
     });
     c.on("skill", ({ skill, yaw, answered }) => this.skillVfx(skill, yaw, answered));
     c.on("projectile", (bolt) => vfx.crescent(bolt.pos, bolt.yaw, 1.05, "moon", bolt.life));
-    c.on("enemyHit", ({ enemy, killed, heavy }) => {
+    c.on("enemyHit", ({ enemy, damage, killed, heavy }) => {
+      const half = enemy.def.hp * RECLAIM_BELOW;
+      if (enemy.hp <= half && enemy.hp + damage > half && combat.reclaimable(enemy)) this.toast("Người lung lay: đỡ đòn rồi đoạt lại ký ức");
       this.loop.hitStop(killed || heavy ? 60 : 38);
       this.rig.shake(killed ? 0.55 : heavy ? 0.42 : 0.2);
       this.enemyViews.get(enemy)?.hitFlash("#fff2e0");
@@ -520,7 +537,9 @@ export class Game {
       this.enemyViews.get(enemy)?.hitFlash("#ffe2ae", 0.8);
       const fragments = enemy.fragments();
       const next = fragments.find((m) => m.id === move.id) ?? fragments[0];
-      ui.set({ extract: { key: ++this.key, move: next?.name ?? move.name, available: next !== undefined } });
+      const bond = combat.reclaimable(enemy);
+      const label = bond ? `lại “${bond.name}”` : (next?.name ?? move.name);
+      ui.set({ extract: { key: ++this.key, move: label, available: bond !== null || next !== undefined } });
     });
     c.on("extract", ({ enemy, move, skill }) => {
       this.loop.hitStop(60);
@@ -534,6 +553,25 @@ export class Game {
       ui.set({ extract: null, blade: this.bladeView() });
       this.toast(`Đã đoạt: ${move.name}`);
       npc.bark("steal");
+    });
+    c.on("reclaim", ({ enemy, card }) => {
+      this.loop.hitStop(60);
+      this.rig.punch(0.8);
+      const at = this.point(enemy, 1.5);
+      vfx.splat(at, 0.95, "lamp", 1);
+      vfx.vortex(at, 2.6, "lamp", 1.2);
+      vfx.spray(at, 90, "lamp", 3.2, { homing: true });
+      // Hold on his face while he forgets.
+      this.beatLeft = 3.4;
+      // The fighter becomes the old man again, on the same spot.
+      this.enemyViews.get(enemy)?.dispose();
+      this.enemyViews.delete(enemy);
+      combat.enemies.splice(combat.enemies.indexOf(enemy), 1);
+      Object.assign(encounter.mentorAt, enemy.pos);
+      this.mentor.root.visible = true;
+      this.mentor.snap(encounter.mentorAt, combat.player.pos);
+      ui.set({ extract: null });
+      this.toast(`Đã đoạt lại: ${card.name}`);
     });
     c.on("extractFailed", () => {
       ui.set({ extract: null });
@@ -695,7 +733,7 @@ export class Game {
     const at = encounter.mentorAt;
     const near = Math.hypot(at.x - combat.player.pos.x, at.z - combat.player.pos.z) < TALK_RANGE;
     const calm = !combat.enemies.some((e) => e.alive);
-    const canTalk = near && calm && !npc.inConversation && !encounter.mentorFoe && encounter.stage !== "ended";
+    const canTalk = near && calm && !npc.inConversation && !npc.state.defeated && !encounter.mentorFoe?.alive && encounter.stage !== "ended";
     const state = ui.get();
     if (state.canTalk !== canTalk) ui.set({ canTalk });
     if (state.extract && !combat.extractState) ui.set({ extract: null });
@@ -708,7 +746,7 @@ export class Game {
     }
     const letters = foe.def.name.replaceAll(" ", "").length;
     const erased = Math.min(letters, Math.floor((1 - foe.hp / foe.def.hp) * (letters + 0.999)));
-    const hint = foe.def.kind === "boss" ? `Còn ${foe.fragments().length} đòn có thể đoạt` : "Người từng dạy ngươi cầm kiếm";
+    const hint = foe.def.kind === "boss" ? `Còn ${foe.fragments().length} đòn có thể đoạt` : combat.reclaimable(foe) ? "Đỡ đòn để đoạt lại ký ức về mình" : "Người từng dạy ngươi cầm kiếm";
     if (state.foe?.name !== foe.def.name || state.foe.erased !== erased || state.foe.hint !== hint) {
       ui.set({ foe: { name: foe.def.name, erased, hint } });
     }

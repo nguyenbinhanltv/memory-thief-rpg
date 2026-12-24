@@ -14,6 +14,8 @@ export function StatusPanel({ state }: { state: UiState }) {
       <p className="support">
         {npc.defeated
           ? "Đã ngã xuống"
+          : npc.hollow
+            ? "Không còn nhớ ngươi là ai"
           : npc.buff
             ? `Trợ lực: sát thương +20%, giảm đòn 20%${npc.hints ? ", nhắc đỡ đòn" : ""}`
             : npc.allegiance === "Stranger"

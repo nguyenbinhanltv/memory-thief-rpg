@@ -30,6 +30,8 @@ export interface NPCState {
   /** Hostile and in the fight. */
   readonly engaged: boolean;
   readonly defeated: boolean;
+  /** The ronin stole the Mentor's memory of him: no anger left, and no recognition. */
+  readonly hollow: boolean;
 }
 
 export interface NPCEvents {
@@ -49,6 +51,7 @@ const START: NPCState = {
   turning: null,
   engaged: false,
   defeated: false,
+  hollow: false,
 };
 
 /**
@@ -140,10 +143,19 @@ export class NPCSystem {
     this.bark("defeated");
   }
 
+  /** His memory of the ronin is gone: he stops fighting because he no longer knows whom. */
+  hollowOut(): void {
+    const from = this.current.allegiance;
+    this.patch({ allegiance: "Stranger", hints: false, buff: null, turning: null, engaged: false, hollow: true });
+    this.events.emit("allegiance", { from, to: "Stranger" });
+    this.bark("hollow");
+  }
+
   /** What burning a card would do to the Mentor. Shown before the player confirms. */
   preview(domain: Domain): string[] {
     const { allegiance, hints, buff } = this.current;
     if (this.current.defeated) return ["Người ấy không còn ở đây để nhớ hay quên."];
+    if (this.current.hollow) return ["Người không còn nhớ ngươi để mà giận."];
     if (domain === "Bond") {
       if (allegiance === "Hostile") return ["Người đã rút đèn. Không còn gì để mất thêm."];
       if (allegiance === "Stranger") return ["Người lạ → Thù địch ngay lập tức."];
@@ -180,6 +192,7 @@ export class NPCSystem {
       this.combatLost = true;
       this.patch({ hints: false });
     }
+    if (this.current.hollow) return;
     if (domain === "Bond") {
       if (this.current.allegiance === "Ally") this.setAllegiance("Stranger");
       else if (this.current.allegiance === "Stranger") this.setAllegiance("Hostile");
@@ -233,7 +246,7 @@ export class NPCSystem {
   }
 
   private matches(when: LineCondition | undefined): boolean {
-    if (!when) return true;
+    if (!when) return !this.current.hollow;
     const lost = this.worldLost;
     const sides = when.allegiance === undefined ? null : ([] as Allegiance[]).concat(when.allegiance);
     return (
@@ -242,6 +255,7 @@ export class NPCSystem {
       (when.burnedCard === undefined || this.lastPurge?.card.id === when.burnedCard) &&
       (when.worldLost === undefined || (lost >= when.worldLost[0] && lost <= when.worldLost[1])) &&
       (when.combatLost === undefined || this.combatLost === when.combatLost) &&
+      (when.hollow ?? false) === this.current.hollow &&
       (when.bossDown === undefined || (this.stage === "aftermath") === when.bossDown)
     );
   }

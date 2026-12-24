@@ -60,6 +60,7 @@ export interface MemoryEvents {
   purge: PurgeEvent;
   steal: { card: MemoryCard; slot: number; replaced: MemoryCard | null };
   pin: { card: MemoryCard; pinned: boolean };
+  reclaim: { card: MemoryCard };
 }
 
 export type CardSeed = Omit<MemoryCard, "decay" | "pinned" | "origin">;
@@ -266,7 +267,7 @@ export class MemoryEngine {
     const active = this.current.active;
     let slot = active.findIndex((card) => card === null);
     if (slot < 0) slot = active.findIndex((card) => card?.decay === "Voided");
-    if (slot < 0) slot = active.findIndex((card) => card?.origin === "stolen");
+    if (slot < 0) slot = active.findIndex((card) => card?.origin === "stolen" && card.domain === "Combat");
     if (slot < 0 || this.find(seed.id)) return null;
     const replaced = active[slot];
     const card: MemoryCard = { ...seed, decay: "Intact", pinned: false, origin: "stolen" };
@@ -275,6 +276,25 @@ export class MemoryEngine {
     this.set({ active: active.map((c, i) => (i === slot ? card : c)), log });
     this.events.emit("steal", { card, slot, replaced });
     return { slot, replaced };
+  }
+
+  /** A burned Bond that still lives in someone else's head. His name comes before the oath. */
+  lostBond(): MemoryCard | null {
+    const lost = this.cards().filter((card) => card.domain === "Bond" && card.decay === "Voided");
+    return lost.find((card) => card.bond === "name") ?? lost[0] ?? null;
+  }
+
+  /** Take a burned Bond back from the one who remembers it. It returns cracked, and stolen. */
+  reclaim(id: string): MemoryCard | null {
+    const card = this.find(id);
+    if (card?.domain !== "Bond" || card.decay !== "Voided") return null;
+    const log = [...this.current.log];
+    this.map((c) => (c.id === id ? { ...c, decay: "Fractured", origin: "stolen" } : c));
+    const back = this.find(id)!;
+    this.write(log, "stolen", back, "Lấy lại từ trí nhớ của người ấy");
+    this.set({ log });
+    this.events.emit("reclaim", { card: back });
+    return back;
   }
 
   /** Spend the World-Anchor on a card, or take it back before it has been used. */

@@ -1,5 +1,5 @@
 import { Emitter } from "../engine/Emitter";
-import type { MemoryEngine } from "../engine/MemoryEngine";
+import type { MemoryCard, MemoryEngine } from "../engine/MemoryEngine";
 import type { NPCSystem } from "../narrative/NPCSystem";
 import type { SkillId, Vec2 } from "../types";
 import { EnemyAI, EXTRACT_WINDOW } from "./EnemyAI";
@@ -19,6 +19,8 @@ export interface CombatEvents {
   parry: { enemy: EnemyAI; move: MoveDef };
   extract: { enemy: EnemyAI; move: MoveDef; skill: SkillId };
   extractFailed: { enemy: EnemyAI };
+  /** A Bond was stolen back from the Mentor. */
+  reclaim: { enemy: EnemyAI; card: MemoryCard };
   spawn: { enemy: EnemyAI };
   lethal: { cause: string };
   projectile: Projectile;
@@ -40,6 +42,8 @@ export interface ExtractState {
 
 /** Walkable radius: just inside the ring of stone lanterns. */
 const LIMIT = 8.3;
+/** The Mentor guards what he remembers until half his strength is gone. */
+export const RECLAIM_BELOW = 0.5;
 const REGEN_DELAY = 6;
 const REGEN = 4;
 const ATTACK_GAP = 0.25;
@@ -157,13 +161,27 @@ export class CombatSystem {
     return true;
   }
 
+  /** The burned Bond that a parry on this enemy would open, if any. */
+  reclaimable(enemy: EnemyAI): MemoryCard | null {
+    if (enemy.def.kind !== "mentor" || enemy.hp > enemy.def.hp * RECLAIM_BELOW) return null;
+    return this.memory.lostBond();
+  }
+
   /** [E] inside the window: take the move. Returns false when there is nothing to take. */
   tryExtract(): boolean {
     const open = this.extractState;
     if (!open) return false;
     this.extractState = null;
-    const taken = open.enemy.extract();
     this.player.extract(this.yawTo(open.enemy.pos));
+    const bond = this.reclaimable(open.enemy);
+    const card = bond && this.memory.reclaim(bond.id);
+    if (card) {
+      open.enemy.leave();
+      this.npc.hollowOut();
+      this.events.emit("reclaim", { enemy: open.enemy, card });
+      return true;
+    }
+    const taken = open.enemy.extract();
     if (!taken) {
       this.events.emit("extractFailed", { enemy: open.enemy });
       return false;

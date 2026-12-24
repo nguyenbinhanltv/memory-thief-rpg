@@ -92,12 +92,46 @@ describe("Mentor", () => {
   });
 });
 
+describe("The hollow Mentor", () => {
+  it("speaks only his own lines, in light and in ink", () => {
+    const { memory, npc, last, lines } = setup();
+    memory.purge("ten-su-phu");
+    memory.reclaim("ten-su-phu");
+    npc.hollowOut();
+    expect(last()).toMatchObject({ id: "hollow", speaker: "Sư phụ ..." });
+    npc.talk();
+    expect(last().id).toBe("hollow-talk");
+    npc.choose("tell");
+    expect(last().id).toBe("hollow-told");
+    npc.closeTalk();
+    const before = lines.length;
+    memory.purge("hoang-hon");
+    memory.purge("ho-soi-trang");
+    memory.purge("nhat-thiem");
+    expect(lines).toHaveLength(before);
+    npc.talk();
+    expect(last().id).toBe("hollow-talk-dark");
+    npc.setStage("aftermath");
+    npc.bark("bossDown");
+    expect(last().id).toBe("hollow-down");
+  });
+});
+
 describe("Endings", () => {
   it("remembers the self while both Bond memories live", () => {
     const memory = new MemoryEngine();
     memory.purge("nhat-thiem");
     memory.purge("hoang-hon");
     expect(decideEnding(memory)).toBe("remembered");
+  });
+
+  it("names the thief when a Bond was stolen back", () => {
+    const memory = new MemoryEngine();
+    memory.purge("ten-su-phu");
+    memory.reclaim("ten-su-phu");
+    expect(decideEnding(memory)).toBe("thief");
+    memory.purge("ten-su-phu");
+    expect(decideEnding(memory)).toBe("fragment");
   });
 
   it("reaches No-Self only when every World and Bond memory is gone", () => {

@@ -143,7 +143,7 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 .toast {
   position: absolute;
   left: 50%;
-  top: 24%;
+  top: 112px;
   translate: -50% 0;
   padding: 0.4rem 1.1rem;
   background: var(--panel);

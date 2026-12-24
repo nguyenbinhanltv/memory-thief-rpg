@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { EXTRACT_WINDOW } from "../src/game/combat/EnemyAI";
-import { inShape } from "../src/game/combat/moves";
+import { inShape, STOLEN_CARDS } from "../src/game/combat/moves";
 import { FIXED_STEP, GameLoop } from "../src/game/engine/GameLoop";
 import { createRun, play } from "./helpers";
 
@@ -80,6 +80,53 @@ describe("Parry-Extract", () => {
     combat.player.press("parry");
     until(run, () => enemy.state === "recover");
     expect(combat.composure).toBeLessThan(100);
+  });
+});
+
+describe("Stealing yourself back", () => {
+  function hostileMentor() {
+    const run = duel("mentor");
+    run.memory.purge("ten-su-phu");
+    run.npc.update(99);
+    expect(run.npc.state.allegiance).toBe("Hostile");
+    const open = () => {
+      run.enemy.force("m_staff");
+      run.enemy.parried();
+      run.combat.extractState = { enemy: run.enemy, left: 1 };
+      return run.combat.tryExtract();
+    };
+    return { ...run, open };
+  }
+
+  it("is closed while the Mentor is strong", () => {
+    const { open, memory, npc } = hostileMentor();
+    expect(open()).toBe(false);
+    expect(memory.bondStrength("name")).toBe(0);
+    expect(npc.state.hollow).toBe(false);
+  });
+
+  it("returns the Bond cracked, ends his fight and empties him for good", () => {
+    const { open, memory, npc, combat, enemy } = hostileMentor();
+    enemy.hp = enemy.def.hp * 0.4;
+    expect(open()).toBe(true);
+    expect(memory.find("ten-su-phu")).toMatchObject({ decay: "Fractured", origin: "stolen" });
+    expect(memory.state.log.at(-1)).toMatchObject({ kind: "stolen", cardId: "ten-su-phu" });
+    expect(enemy.alive).toBe(false);
+    expect(combat.target).toBeNull();
+    expect(npc.state).toMatchObject({ allegiance: "Stranger", hollow: true, engaged: false, turning: null, buff: null });
+    // Nothing is left in him to turn hostile.
+    memory.purge("loi-the");
+    npc.update(99);
+    expect(npc.state.allegiance).toBe("Stranger");
+  });
+
+  it("never lets a stolen fragment overwrite the reclaimed Bond", () => {
+    const { open, memory, enemy } = hostileMentor();
+    enemy.hp = 1;
+    open();
+    memory.steal(STOLEN_CARDS.thich_hon!);
+    expect(memory.steal(STOLEN_CARDS.van_danh!)?.replaced?.id).toBe("manh-thich-hon");
+    expect(memory.find("ten-su-phu")).not.toBeNull();
   });
 });
 
