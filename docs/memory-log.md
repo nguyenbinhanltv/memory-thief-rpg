@@ -15,16 +15,25 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] Endings that say what you did, including that you killed your master
-- [ ] Pause menu lists the memories you carry, with a visible anchor button, and text stays readable on parchment
-- [ ] Skill keys are buffered
-- [ ] Hot edges that keep their ink: parry rim on the enemy, ember and char on the burning card
 - [ ] Figures stand on the stone, and stand still when the run ends
-- [ ] Pause, log and deck keep their state: no surprise resume, no dead W key, no re-burning cards
 - [ ] The Hostile turn gets its own beat, and objective, name and voice agree with the fight
 - [ ] The page without WebGL
 
 ## Rounds
+
+### 7 (2026-12-24): endings that tell the truth
+
+- **Dialogue.** An ending now tells this run, not runs like it: that you killed him while you still knew his
+  name, that he called you "con" at the last moment, that you kept one memory to the end and fell with it.
+  The master comments on the first three thefts, each time worse, and is no longer silent when the boss walks
+  into a white world.
+- **Feature.** The pause menu lists every memory you carry: its key, what it does, its state, and a real
+  button for the World-Anchor. Skill keys wait for their moment like the other keys, and a move you just tore
+  out can be thrown straight back. A key held through a pause still counts.
+- **Graphics and GLSL.** A parry draws a hot gold contour that lingers through the hit-stop. The lacquer
+  inside it stays black. It used to turn the whole enemy beige.
+- **Fixes.** Burned names on the endings and the empty slot are readable on parchment.
+- **Checks.** 67 unit tests, 56 WebGL checks.
 
 ### 6 (2026-12-24): the fire belongs to the body
 

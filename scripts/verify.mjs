@@ -196,9 +196,24 @@ try {
   await page.keyboard.press("KeyL");
   await page.keyboard.press("KeyL");
   check("closing the log returns to the pause menu", (await state()).phase === "paused" && (await page.locator(".pause").isVisible()));
+  await shot("pause");
+  await page.locator(".carried li", { hasText: "Tên Sư Phụ" }).getByRole("button").click();
+  const anchored = (await state()).deck.find((c) => c.id === "ten-su-phu").pinned;
+  check("the pause menu lists seven memories and anchors one", anchored && (await page.locator(".carried li").count()) === 7 && (await page.locator('.card[data-card="ten-su-phu"][data-pinned]').count()) === 1);
+  await page.locator(".carried li", { hasText: "Tên Sư Phụ" }).getByRole("button").click();
   for (let i = 0; i < 12; i++) await page.keyboard.press("Tab");
   check("Tab cannot reach the HUD behind the pause menu", await run(() => !document.activeElement.closest(".hud")));
   await page.keyboard.press("Escape");
+
+  await page.keyboard.down("KeyW");
+  await step(2);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  const from = (await state()).player.z;
+  await step(20);
+  const walked = from - (await state()).player.z;
+  await page.keyboard.up("KeyW");
+  check("a key held through a pause still walks", walked > 0.4, `${walked.toFixed(2)} m`);
 
   // ---------------------------------------------------------------- 2. Parry-Extract
   await run(() => {
