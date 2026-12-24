@@ -600,6 +600,9 @@ export class Game {
     return { x: this.rig.look3d(x, 1.2, z).x, visible: this.mentor.root.visible, at: { x, z } };
   }
 
+  /** Pin how far in front of the lens no scenery is drawn; null gives it back to the game. For checks. */
+  stageClear: number | null = null;
+
   /** Pin how many of his names have burned; null gives it back to the game. For checks. */
   scorch(names: number | null): void {
     const view = this.encounter.boss && this.enemyViews.get(this.encounter.boss);
@@ -611,8 +614,9 @@ export class Game {
     const boss = this.encounter?.boss;
     const view = boss && this.enemyViews.get(boss);
     if (!view?.names) return null;
-    const { x, y } = this.rig.look3d(...view.world("mouth_socket").toArray());
-    return { ...view.names, x, y, camera: this.rig.mode };
+    const chest = view.world("mouth_socket");
+    const { x, y } = this.rig.look3d(chest.x, chest.y, chest.z);
+    return { ...view.names, x, y, height: chest.y, camera: this.rig.mode };
   }
 
   /** The one who was given a name: where he is in the picture, and how far he has mended. For checks. */
@@ -745,6 +749,7 @@ export class Game {
     const other = this.rig.mode === "mentor" || this.rig.mode === "witness" ? subject.mentor : subject.focus;
     if (other) inkShared.uSeeB.value.set(other.x, Math.max(1.2, subject.focusHeight * 0.55), other.z);
     else inkShared.uSeeB.value.copy(this.chest);
+    inkShared.uClear.value = this.stageClear ?? this.rig.clear;
     this.pushHud(realDt);
   }
 
@@ -800,7 +805,10 @@ export class Game {
     if (!watching && this.remark && (this.remark.left -= realDt) <= 0 && this.voiceLeft <= 0) {
       const { boss } = this.encounter;
       // Dead, on his knees or in the middle of his own name, he has something else to say.
-      if (boss?.alive && boss.state !== "begging" && boss.state !== "fading" && boss.state !== "recite") this.bossSays("charred", { fires: this.remark.fires });
+      const { fires } = this.remark;
+      // "One more" only while there is exactly one that a hand can throw.
+      const left = this.memory.state.active.filter((card) => card?.skill && card.origin === "own" && card.decay !== "Voided").length;
+      if (boss?.alive && boss.state !== "begging" && boss.state !== "fading" && boss.state !== "recite" && (fires < 3 || left === 1)) this.bossSays("charred", { fires });
       this.remark = null;
     }
     if (!watching && this.voiceLeft > 0 && (this.voiceLeft -= realDt) <= 0) this.ui.set({ voice: null });
@@ -888,6 +896,7 @@ export class Game {
     const staged = this.kneeling !== null && !onMentor;
     if (staged && this.rig.mode === "follow") this.rig.mode = "plea";
     else if (!staged && this.rig.mode === "plea") this.rig.mode = "follow";
+    this.ui.set({ kneels: this.rig.mode === "plea" });
     if (onMentor && this.rig.mode === "follow") {
       this.rig.mode = "mentor";
       this.autoMentor = true;
@@ -920,6 +929,7 @@ export class Game {
     return {
       player: this.ronin.root.position,
       playerYaw: player.yaw,
+      rises: this.rig.mode === "plea" && focus?.state === "pupil" && focus.time >= STANDS_UP,
       focus: focus ? focus.pos : null,
       focusHeight: focus?.def.height ?? 0,
       threat: threat ? threat.pos : null,
@@ -1232,9 +1242,8 @@ export class Game {
       this.enemyViews.get(enemy)?.hitFlash("#ff7a2e", 1, 1.6);
       vfx.spray(at, 70, "cinnabar", 3.4, { size: 1.2 });
       this.rig.punch(0.5);
-      // The first time, and when one is left that a hand can throw.
-      const left = memory.state.active.filter((card) => card?.skill && card.origin === "own" && card.decay !== "Voided").length;
-      if (enemy.ash === 1 || (enemy.ash === 3 && left === 1)) this.remark = { left: REMARK, fires: enemy.ash };
+      // The first time, and when hardly anything is left to burn.
+      if (enemy.ash === 1 || enemy.ash === 3) this.remark = { left: REMARK, fires: enemy.ash };
     });
     c.on("recite", ({ enemy, how }) => {
       if (how === "gone" || how === "start") vfx.vortex(this.point(enemy), 4, "spirit", 0.9);

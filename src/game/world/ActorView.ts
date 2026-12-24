@@ -344,7 +344,7 @@ export class EnemyView extends Actor {
     this.knelt ||= enemy.state === "begging";
     const down = enemy.state === "begging" || (enemy.state === "pupil" && enemy.time < STANDS_UP) || (enemy.state === "dead" && this.knelt);
     if (this.robe) {
-      this.kneel += ((down ? 1 : 0) - this.kneel) * (1 - Math.exp(-simDt * 5));
+      this.kneel += ((down ? 1 : 0) - this.kneel) * (1 - Math.exp(-simDt * FOLDS));
       this.robe.ink.uFold.value = this.kneel < 0.001 ? 0 : this.kneel;
     }
     if (this.ring && this.knelt) {
@@ -388,10 +388,14 @@ export class EnemyView extends Actor {
       clip: enemy.move && !held ? MOVE_CLIPS[enemy.move.id] : null,
       phase: enemy.phase,
       held,
+      // No faster than his robe unfolds, or he hangs in the air over it.
+      ...(enemy.state === "pupil" && this.kneel > 0.01 && { snap: FOLDS }),
     };
   }
 }
 
+/** How fast the robe goes down and comes up again. */
+const FOLDS = 5;
 /** Tablets in his ring, and the seconds two of them take to burn. */
 const NAMES = 11;
 const NAME_BURNS = 1.4;

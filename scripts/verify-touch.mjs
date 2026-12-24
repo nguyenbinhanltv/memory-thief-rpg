@@ -336,7 +336,9 @@ try {
       const m = window.__MEMORY_THIEF__;
       const { player, enemies } = m.snapshot();
       const feet = Math.max(...[player, enemies[0]].map(({ x, z }) => ((1 - m.project(x, 0, z).y) / 2) * innerHeight));
-      return { feet, top: document.querySelector(".plea ul").getBoundingClientRect().top };
+      const words = document.querySelector('.toast[data-voice="boss"]')?.getBoundingClientRect();
+      const faces = [m.project(player.x, 1.68, player.z), m.project(enemies[0].x, 1.9, enemies[0].z)].map((at) => ((1 - at.y) / 2) * innerHeight);
+      return { feet, top: document.querySelector(".plea ul").getBoundingClientRect().top, words: words ? words.bottom : null, faces: Math.min(...faces) };
     };
     const under = [await run(measure)];
     check("both answers to the Name Eater fit", (await page.locator(".plea button").count()) === 2 && (await run(inspect)).length === 0, (await run(inspect)).join(" | "));
@@ -353,6 +355,7 @@ try {
     const tablet = await run(inspect);
     under.push(await run(measure));
     check("on a phone and on a tablet the answers lie under the two figures", under.every(({ feet, top }) => top > feet), JSON.stringify(under));
+    check("and what he says does not lie on the two faces", under[0].words !== null && under[0].words < under[0].faces, JSON.stringify(under[0]));
     await page.screenshot({ path: join(out, "1024x768-plea.png") });
     await tap(1, ".pad.burn");
     await step(2);

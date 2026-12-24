@@ -1939,7 +1939,7 @@ describe("The fire that wins", () => {
 
   it("does not drown the warning when it takes half his name", () => {
     const run = duel("boss");
-    const { combat, encounter, enemy, memory, npc } = run;
+    const { encounter, enemy, memory, npc } = run;
     encounter.boss = enemy;
     encounter.stage = "boss";
     const said: string[] = [];
@@ -1947,13 +1947,21 @@ describe("The fire that wins", () => {
     enemy.hp = 900;
     memory.purge("nhat-thiem", true);
     expect(enemy.enraged).toBe(true);
-    // Both in one moment, and the box holds the second.
-    expect(said).toEqual(["half-ally", "purge-willing"]);
-    combat.composure = 100;
-    for (let t = 0; t < 3.4; t += FIXED_STEP) encounter.update(FIXED_STEP);
-    expect(said).toEqual(["half-ally", "purge-willing", "half-ally"]);
-    for (let t = 0; t < 8; t += FIXED_STEP) encounter.update(FIXED_STEP);
-    expect(said.filter((id) => id === "half-ally")).toHaveLength(2);
+    // The word about the fire would have the box, and nobody would know why his memories go.
+    expect(said).toEqual(["half-ally"]);
+    const pass = (seconds: number) => {
+      for (let t = 0; t < seconds; t += FIXED_STEP) encounter.update(FIXED_STEP);
+    };
+    // The next one may speak, but then he says it once more.
+    pass(1);
+    memory.purge("nguyet-luan", true);
+    expect(said).toEqual(["half-ally", "purge-willing-2"]);
+    pass(3);
+    expect(said).toHaveLength(2);
+    pass(0.4);
+    expect(said.at(-1)).toBe("half-ally");
+    pass(8);
+    expect(said).toHaveLength(3);
   });
 
   it("is on the price tag only while it is true", () => {

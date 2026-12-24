@@ -34,6 +34,8 @@ export interface UiState {
   swallowed: readonly string[];
   canTalk: boolean;
   /** `reading`: he is reading the letters that are left, one after the other. */
+  /** The picture belongs to the man on his knees: nothing may lie on the two faces. */
+  kneels?: boolean;
   /** `charred`: how many of the erased letters have burned, and will not be read back. */
   foe: { name: string; erased: number; charred?: number; hint: string; reading?: boolean } | null;
   objective: string;

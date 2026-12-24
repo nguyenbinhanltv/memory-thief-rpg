@@ -86,7 +86,7 @@ interface PlayHudProps {
 
 function PlayHud({ game, state, touch, hidden, covered }: PlayHudProps) {
   return (
-    <div className="hud" inert={hidden || covered} data-dim={hidden || undefined} data-witness={state.witness || undefined}>
+    <div className="hud" inert={hidden || covered} data-dim={hidden || undefined} data-witness={state.witness || undefined} data-kneels={state.kneels || undefined}>
       <StatusPanel state={state} />
       <FoeName foe={state.foe} />
       <TopBar game={game} muted={state.sound.muted} />

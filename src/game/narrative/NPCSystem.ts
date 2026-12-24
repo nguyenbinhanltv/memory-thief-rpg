@@ -98,6 +98,8 @@ export class NPCSystem {
   plea: PleaAnswer | null = null;
   /** The boss is asking for a name. What burned to bring him to his knees can wait for ever. */
   pleading = false;
+  /** He has just warned that half of the boss's name is gone. What burned to do it can wait. */
+  private warning = false;
   private talking: DialogueLine | null = null;
   private drawIn: number | null = null;
   private readonly unsubscribe: () => void;
@@ -162,6 +164,7 @@ export class NPCSystem {
 
   /** Simulation time only: a paused game never turns the Mentor. */
   update(dt: number): void {
+    this.warning = false;
     // Nobody changes sides in the middle of a sentence.
     if (this.talking) return;
     const { turning } = this.current;
@@ -207,10 +210,11 @@ export class NPCSystem {
       }
       return false;
     }
-    if (this.pleading && trigger === "purge") return false;
+    if ((this.pleading || this.warning) && trigger === "purge") return false;
     const line = this.pick(trigger);
     if (!line) return false;
     this.talking = null;
+    this.warning = trigger === "bossHalf";
     this.speak(line, "bark");
     return true;
   }
@@ -305,7 +309,7 @@ export class NPCSystem {
     this.held = null;
     this.heldPurge = null;
     this.plea = null;
-    this.pleading = false;
+    this.pleading = this.warning = false;
     this.drawIn = null;
     this.talking = null;
     this.events.emit("change", this.current);

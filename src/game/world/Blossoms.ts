@@ -44,7 +44,7 @@ varying float vFar;
 ${NOISE_GLSL}
 ${CUTAWAY_GLSL}
 void main() {
-  if (max(ink_blocks(vInkWorld, uSeeA), ink_blocks(vInkWorld, uSeeB)) > 0.5) discard;
+  if (ink_front_of_stage(vInkWorld) || max(ink_blocks(vInkWorld, uSeeA), ink_blocks(vInkWorld, uSeeB)) > 0.5) discard;
   // Seven flowers in a loose clump, the later ones in front: five round petals each, seen from any side.
   vec3 color = vec3(0.0);
   float solid = 0.0;
@@ -121,7 +121,7 @@ export class Blossoms {
     const material = registry.track(
       new ShaderMaterial({
         name: "ink-blossoms",
-        uniforms: { ...uniforms, uBare: this.bare, uSeeA: inkShared.uSeeA, uSeeB: inkShared.uSeeB },
+        uniforms: { ...uniforms, uBare: this.bare, uSeeA: inkShared.uSeeA, uSeeB: inkShared.uSeeB, uClear: inkShared.uClear },
         vertexShader: vertex,
         fragmentShader: fragment,
       }),

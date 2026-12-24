@@ -135,6 +135,10 @@ export function createDebugApi(game: Game) {
     },
     /** Pin how many names in the boss's ring have burned (0-11); null gives it back to the game. */
     scorch: (names: number | null) => game.scorch(names),
+    /** Pin how many metres in front of the lens are kept free of scenery; null gives it back to the game. */
+    clear(metres: number | null) {
+      game.stageClear = metres;
+    },
     /** Lay down one of each stroke in front of the ronin, to look at the erosion. */
     specimen() {
       const { pos, yaw } = game.combat.player;

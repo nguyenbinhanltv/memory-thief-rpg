@@ -191,6 +191,28 @@ const SCENES = {
     }
     m.step(60);
   },
+  "water-remembers"(m) {
+    m.step(30);
+    m.forcePurge("World", "hoang-hon");
+    m.setCamera("overview");
+    m.step(400);
+  },
+  "water-pools"(m) {
+    m.step(30);
+    m.forcePurge("World", "hoang-hon");
+    m.forcePurge("World", "den-long");
+    m.setCamera("overview");
+    m.step(400);
+  },
+  "way-down"(m) {
+    m.step(30);
+    m.boss();
+    m.step(150);
+    m.place(2, 1, 0);
+    m.hurt(5000);
+    for (let i = 0; i < 900 && !m.snapshot().way; i++) m.advance(1);
+    for (let i = 0; i < 420; i++) m.place(-6.5, -2, Math.PI), m.step(1);
+  },
   "letters-burnt"(m) {
     m.step(30);
     m.boss();

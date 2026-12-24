@@ -170,6 +170,10 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 /* As long as he is deaf to a mashed key. */
 .plea ul { display: grid; grid-auto-flow: column; gap: 0.5rem; padding: 0; list-style: none; transition: opacity 0.35s; }
 .plea[data-deaf] ul { opacity: 0.3; }
+@media (max-width: 560px) {
+  .plea ul { grid-auto-flow: row; }
+  .hud:has(.plea):not(:has(.prices)) .lower { bottom: 190px; }
+}
 .plea button { padding: 0.35rem 0.9rem; font-weight: 600; white-space: nowrap; background: var(--panel); }
 .plea kbd { position: static; margin-right: 0.35rem; font-size: 14px; border: 1px solid var(--line); }
 
@@ -549,6 +553,11 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 .ending[data-ending="no-self"] button:not(.primary) { color: var(--paper); }
 .ending[data-ending="no-self"] .primary { background: var(--ink-2); border-color: var(--ink-2); color: var(--paper); }
 .ending .subtitle { font-size: 18px; margin-top: -0.9rem; }
+/* A phone on its side: his words stand where the hint stood, above both faces. The panel says the same as the hint. */
+@media (max-width: 1000px) and (max-height: 420px) {
+  .hud[data-kneels]:has(.toast[data-voice="boss"]) .foe-hint { display: none; }
+  .hud[data-kneels] .toast[data-voice="boss"] { top: min(60px, 16dvh); }
+}
 /* A laptop: the last button keeps its distance to the edge. */
 @media (max-height: 740px) and (min-width: 761px) { .ending { gap: 0.8rem; } .ending h1 { font-size: clamp(44px, 8vw, 72px); } }
 .remains { max-width: min(660px, 56vw); display: flex; flex-wrap: wrap; gap: 0.6rem 1.3rem; list-style: none; padding: 0; }

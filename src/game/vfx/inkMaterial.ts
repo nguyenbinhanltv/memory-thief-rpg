@@ -12,11 +12,14 @@ export const inkShared = {
   /** The two points the camera must always see: the ronin and the current opponent. */
   uSeeA: erosionShared.uSeeA,
   uSeeB: { value: new Vector3() },
+  /** Metres in front of the lens in which no scenery is drawn: the staged pictures stand where the lanterns do. */
+  uClear: { value: 0 },
 };
 
 /** Scenery that stands between the camera and those points is brushed away. */
 export const CUTAWAY_GLSL = /* glsl */ `
 uniform vec3 uSeeA, uSeeB;
+uniform float uClear;
 float ink_blocks(vec3 at, vec3 goal) {
   vec3 ray = goal - cameraPosition;
   float reach = length(ray);
@@ -26,8 +29,11 @@ float ink_blocks(vec3 at, vec3 goal) {
   float off = length(q - ray * along);
   return step(along, reach - 1.1) * step(off, 0.95 + 0.7 * ink_noise(at.xy * 3.1 + at.z * 2.3));
 }
+bool ink_front_of_stage(vec3 at) {
+  return uClear > 0.0 && at.y > 0.06 && dot(cameraPosition - at, vec3(viewMatrix[0].z, viewMatrix[1].z, viewMatrix[2].z)) < uClear;
+}
 `;
-const CUTAWAY_TEST = "if (vInkWorld.y > 0.12 && (max(ink_blocks(vInkWorld, uSeeA), ink_blocks(vInkWorld, uSeeB)) > 0.5 || distance(vInkWorld, cameraPosition) < 1.6 + 0.6 * ink_noise(vInkWorld.xy * 3.1))) discard;";
+const CUTAWAY_TEST = "if (ink_front_of_stage(vInkWorld)) discard;\nif (vInkWorld.y > 0.12 && (max(ink_blocks(vInkWorld, uSeeA), ink_blocks(vInkWorld, uSeeB)) > 0.5 || distance(vInkWorld, cameraPosition) < 1.6 + 0.6 * ink_noise(vInkWorld.xy * 3.1))) discard;";
 
 /** How far the halved boss is burned away while he still stands, and where the seams run once he is whole again. */
 export const SCAR = 0.12;
@@ -278,7 +284,7 @@ export class InkMaterials {
     if (scenery) {
       material.customProgramCacheKey = () => "ink-glow-scenery";
       material.onBeforeCompile = (shader) => {
-        Object.assign(shader.uniforms, { uSeeA: inkShared.uSeeA, uSeeB: inkShared.uSeeB });
+        Object.assign(shader.uniforms, { uSeeA: inkShared.uSeeA, uSeeB: inkShared.uSeeB, uClear: inkShared.uClear });
         shader.vertexShader = shader.vertexShader
           .replace("#include <common>", "#include <common>\nvarying vec3 vInkWorld;")
           .replace("#include <project_vertex>", "#include <project_vertex>\nvInkWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;");

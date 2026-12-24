@@ -162,4 +162,39 @@ describe("Beside the man on his knees", () => {
     }
     expect(behind).toBeGreaterThan(80);
   });
+
+  it("gives him room when he stands up, does not turn with the keys, and leaves nothing for the next run", () => {
+    const rig = new CameraRig();
+    rig.resize(16 / 9);
+    const scene = subject({ player: { x: 0, z: -2 }, focus: { x: 0.4, z: 1.2 }, focusHeight: 3.1 });
+    for (let t = 0; t < 60; t++) rig.update(1 / 60, 1 / 60, scene);
+    rig.mode = "plea";
+    for (let t = 0; t < 60; t++) rig.update(1 / 60, 1 / 60, scene);
+    expect(rig.clear).toBeGreaterThan(3);
+    const { heading } = rig;
+    rig.turn(1);
+    expect(rig.heading).toBe(heading);
+    for (let t = 0; t < 120; t++) rig.update(1 / 60, 1 / 60, { ...scene, rises: true });
+    // From the hem to the antlers.
+    for (const y of [0, 3.3]) expect(Math.abs(rig.look3d(0.4, y, 1.2).y)).toBeLessThan(0.95);
+    // Restarted from the menu, in the middle of it.
+    rig.reset();
+    rig.update(1 / 60, 1 / 60, subject({ player: { x: 0, z: 4.2 } }), true);
+    expect(rig.yaw).toBe(Math.PI);
+    expect(rig.clear).toBe(0);
+  });
+
+  it("comes back behind the ronin when they have passed each other", () => {
+    const rig = new CameraRig();
+    rig.resize(16 / 9);
+    const before = subject({ player: { x: 0, z: 2 }, focus: { x: 0, z: -1 }, focusHeight: 3.1 });
+    for (let t = 0; t < 200; t++) rig.update(1 / 60, 1 / 60, before);
+    rig.mode = "plea";
+    const after = subject({ player: { x: 0, z: -4 }, focus: { x: 0, z: -1 }, focusHeight: 3.1 });
+    for (let t = 0; t < 30; t++) rig.update(1 / 60, 1 / 60, after);
+    rig.mode = "follow";
+    rig.update(1 / 60, 1 / 60, subject({ player: { x: 0, z: -4 } }));
+    // He looks south now, and the other one stands beyond him.
+    expect(Math.cos(rig.yaw)).toBeGreaterThan(0.8);
+  });
 });

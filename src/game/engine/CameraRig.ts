@@ -13,6 +13,8 @@ export const CAMERA_MODES: Exclude<CameraMode, StagedCamera>[] = ["follow", "due
 export interface CameraSubject {
   player: Vec2;
   playerYaw: number;
+  /** Whoever was on his knees is getting up. */
+  rises?: boolean;
   /** Soft-locked enemy, or the Mentor during a conversation. */
   focus: Vec2 | null;
   focusHeight: number;
@@ -63,6 +65,8 @@ export class CameraRig {
   private beside = 0;
   /** From the ronin to the one on his knees, as long as that picture lasts. */
   private line = 0;
+  /** Metres in front of the lens in which no scenery may stand. */
+  clear = 0;
 
   /** 1 while a panel covers the lower part of the screen: the picture moves up to stay beside it. */
   lift = 0;
@@ -87,6 +91,8 @@ export class CameraRig {
   }
 
   turn(radians: number): void {
+    // The staged picture does not turn, so the keys must not either.
+    if (this.mode === "plea") return;
     this.orbit = MathUtils.clamp(this.orbit + radians, -Math.PI, Math.PI);
   }
 
@@ -107,7 +113,7 @@ export class CameraRig {
     this.raise();
     this.orbit = 0;
     this.zoom = 1;
-    this.trauma = this.kick = this.clock = this.crowd = 0;
+    this.trauma = this.kick = this.clock = this.crowd = this.beside = this.clear = 0;
     this.yaw = Math.PI;
     this.mode = "follow";
   }
@@ -192,6 +198,7 @@ export class CameraRig {
   }
 
   private frame(dt: number, s: CameraSubject, cut: boolean): void {
+    this.clear = 0;
     const { player, focus, mentor } = s;
     if (this.mode === "overview") {
       this.wantAt.set(13.5, 9.5, 16.5);
@@ -241,9 +248,11 @@ export class CameraRig {
       this.beside ||= depth(line + PLEA_SIDE) > depth(line - PLEA_SIDE) ? 1 : -1;
       const a = line + PLEA_SIDE * this.beside;
       this.line = line;
-      const d = Math.max(5.4, this.fit(middle, [player, focus], a).needed);
+      // He is taller than the ronin when he stands up again.
+      const d = Math.max(s.rises ? 7.2 : 5.4, this.fit(middle, [player, focus], a).needed);
+      this.clear = d - 1.1 - 0.11 * Math.hypot(focus.x - player.x, focus.z - player.z);
       this.wantAt.set(middle.x - Math.sin(a) * d, 1.3, middle.z - Math.cos(a) * d);
-      this.wantLook.set(middle.x, 0.8, middle.z);
+      this.wantLook.set(middle.x, s.rises ? 1.75 : 0.8, middle.z);
       return;
     }
     if (this.mode === "mentor") {

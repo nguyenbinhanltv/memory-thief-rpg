@@ -73,9 +73,9 @@ export class Encounter {
   private led = false;
   /** Seconds until the master looks at the water: the evening has burned, and it is still down there. */
   private look: number | null = null;
-  /** When half of the boss's name went. A fire can do that, and then the word about the fire is louder than the warning. */
-  private halvedAt = -1;
-  private unwarned = false;
+  /** When he warned that the halved boss swallows memories, and whether something else took the place of it before it was read. */
+  private warned = -99;
+  private unread = false;
   /** Seconds the boss has been asking for a name. */
   private asked = 0;
   /** Seconds until the master greets the pupil who has come back. */
@@ -102,16 +102,15 @@ export class Encounter {
     combat.events.on("frayed", ({ on }) => on && npc.bark("frayed"));
     npc.events.on("line", ({ id }) => {
       this.sinceLine = 0;
-      if (id.startsWith("half-")) this.unwarned = false;
-      else if (this.halvedAt === this.time) this.unwarned = true;
+      if (id.startsWith("half-")) {
+        this.warned = this.time;
+        this.unread = false;
+      } else if (this.time - this.warned < HEARD) this.unread = true;
     });
     memory.events.on("purge", ({ card }) => {
       if (card.layer === "twilight") this.look = LOOKS;
     });
-    combat.events.on("halved", () => {
-      this.halvedAt = this.time;
-      npc.bark("bossHalf");
-    });
+    combat.events.on("halved", () => npc.bark("bossHalf"));
     combat.events.on("recite", ({ enemy, how }) => {
       if (how === "start" && enemy.readings === 1) npc.bark("recite");
     });
@@ -173,7 +172,7 @@ export class Encounter {
         break;
       }
       case "boss":
-        if (this.unwarned && this.sinceLine >= HEARD && this.boss?.alive && this.boss.state !== "begging") this.npc.bark("bossHalf");
+        if (this.unread && this.sinceLine >= HEARD && this.boss?.alive && this.boss.state !== "begging") this.npc.bark("bossHalf");
         if (this.boss?.state === "begging") {
           const before = this.asked;
           this.asked += dt;
@@ -308,8 +307,8 @@ export class Encounter {
     this.way = this.free = this.led = false;
     this.stood = 0;
     this.look = null;
-    this.unwarned = false;
-    this.halvedAt = -1;
+    this.unread = false;
+    this.warned = -99;
     this.sinceLine = 99;
     this.straggler = null;
     this.lessonLost = false;

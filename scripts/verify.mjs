@@ -1496,6 +1496,16 @@ try {
   check("the outermost fall first, and a new run begins in flower", stay[1] < stay[0] * 0.8 && bareAgain === 0, `${(stay[0] * 100).toFixed(0)}% left in the middle, ${(stay[1] * 100).toFixed(0)}% at the rim, bare ${bareAgain}`);
 
   // ---------------------------------------------------------------- he asks for a name
+  const freshRun = async () => {
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.setCamera("follow");
+      m.restart();
+      m.step(60);
+    });
+    return (await state()).render.calls;
+  };
+  const callsBefore = await freshRun();
   const beg = async () => {
     await run(() => {
       const m = window.__MEMORY_THIEF__;
@@ -1530,12 +1540,13 @@ try {
   await step(4);
   const deaf = await state();
   // A cut that begins while both answers are dim would land when they are not.
-  await until((s) => s.plea > 1.15, 200);
+  await until((s) => s.plea > 1.3, 200);
+  const early = (await state()).plea;
   await page.keyboard.press("KeyJ");
   await page.keyboard.press("Digit2");
   await until((s) => s.plea === null || s.plea > 2.5, 400);
   const patient = await state();
-  check("a key pressed while the answers are dim does not land later as one of them", patient.plea !== null && patient.enemies[0].state === "begging", `${patient.enemies[0].state}, ${patient.plea}`);
+  check("a key pressed while the answers are dim does not land later as one of them", early < 1.4 && patient.plea !== null && patient.enemies[0].state === "begging", `${patient.enemies[0].state}, ${patient.plea}`);
   await until((s) => s.plea > 3, 400);
   await step(2);
   await shot("plea");
@@ -1547,11 +1558,11 @@ try {
     const m = window.__MEMORY_THIEF__;
     const down = (x, z) => ((1 - m.project(x, 0, z).y) / 2) * innerHeight;
     const hat = m.project(player.view.x, 1.95, player.view.z);
-    return { top: document.querySelector(".plea ul").getBoundingClientRect().top, feet: Math.max(down(boss.x, boss.z), down(player.x, player.z)), hat: hat.y, between: Math.abs(hat.x - m.project(boss.x, 1.4, boss.z).x), deck: getComputedStyle(document.querySelector(".deck")).visibility };
+    return { top: document.querySelector(".plea ul").getBoundingClientRect().top, feet: Math.max(down(boss.x, boss.z), down(player.x, player.z)), hat: hat.y, between: Math.abs(hat.x - m.project(boss.x, 1.4, boss.z).x), deck: getComputedStyle(document.querySelector(".deck")).visibility, room: innerHeight - document.querySelector(".plea ul").getBoundingClientRect().bottom };
   }, { boss: kneels.enemies[0], player: kneels.player });
   check(
     "he goes on his knees, and the picture is his",
-    kneels.boss.camera === "plea" && kneels.boss.fold > 0.98 && kneels.boss.ring < 0.1 && kneels.boss.y < layout.hat && layout.between > 0.15 && layout.top > layout.feet + 10 && layout.deck === "hidden",
+    kneels.boss.camera === "plea" && kneels.boss.fold > 0.98 && kneels.boss.ring < 0.1 && kneels.boss.y < layout.hat - 0.4 && layout.room >= 0 && layout.between > 0.15 && layout.top > layout.feet + 10 && layout.deck === "hidden",
     JSON.stringify({ ...kneels.boss, ...layout }),
   );
   /** Round the one who kneels, as it is on the screen: how dark the stone behind his back is, and where the names before his knees are. */
@@ -1651,12 +1662,22 @@ try {
   );
   await step(130);
   const burntAway = await namesMissing((await around()).strip, 0);
-  await step(58);
+  await step(24);
+  const rising = (await state()).boss;
+  await step(34);
   await page.waitForTimeout(1000);
   const greeted = await state();
   const bar = await page.locator(".foe").getAttribute("aria-label");
   await shot("given");
   const gilt = await goldOnHim();
+  // Half way up, his robe is half unfolded: he does not hang in the air over it.
+  await step(60);
+  const whole = (await state()).boss;
+  const share = (rising.height - kneels.boss.height) / (whole.height - kneels.boss.height);
+  check("he gets up no faster than his robe", rising.fold > 0.15 && rising.fold < 0.85 && Math.abs(share - (1 - rising.fold)) < 0.12, `${(share * 100).toFixed(0)}% up, ${((1 - rising.fold) * 100).toFixed(0)}% unfolded`);
+  // He stands, and his face is still in the picture.
+  const upright = await run(({ x, z }) => window.__MEMORY_THIEF__.project(x, 2.75, z), greeted.enemies[0]);
+  check("he stands up into the picture and not out of it", greeted.boss.camera === "plea" && Math.abs(upright.y) < 0.9 && Math.abs(upright.x) < 0.9, JSON.stringify(upright));
   check("the master greets him, the bar writes his name, and the burns close with gold", greeted.npc.line === "given-ally" && bar.startsWith("Tuyết Hành, đã xóa 0") && greeted.pupil?.mended > 0.95 && gilt > 0.02, `${greeted.npc.line}, ${bar}, ${(gilt * 100).toFixed(1)}% gold`);
   check(
     "his robe lies on the stone, and the names of the others burn away from it",
@@ -1716,6 +1737,7 @@ try {
       ...(await run(() => {
         const rect = (name) => document.querySelector(name)?.getBoundingClientRect();
         const answers = rect(".plea");
+        if (answers.bottom > innerHeight || answers.left < 0 || answers.right > innerWidth) return [`${innerWidth}x${innerHeight} off the screen`];
         return [".dialogue", ".foe-hint", '.toast[data-voice="boss"]', ".status"].filter((name) => {
           const b = rect(name);
           return b && Math.min(answers.right, b.right) - Math.max(answers.left, b.left) > 1 && Math.min(answers.bottom, b.bottom) - Math.max(answers.top, b.top) > 1;
@@ -1729,8 +1751,10 @@ try {
     crowded.push(
       ...(await run(() => {
         const answers = document.querySelector(".plea ul");
-        if (getComputedStyle(answers).visibility !== "visible") return [];
         const p = answers.getBoundingClientRect();
+        if (!document.querySelector(".prices")) return [`${innerWidth}x${innerHeight} no prices`];
+        // A wide window has room for both.
+        if (getComputedStyle(answers).visibility !== "visible") return innerWidth > 1000 ? [`${innerWidth}x${innerHeight} no question`] : [];
         return [".prices", ".deck ol"].filter((name) => [...document.querySelectorAll(name)].some((n) => {
           const q = n.getBoundingClientRect();
           return getComputedStyle(n).visibility === "visible" && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1;
@@ -1743,6 +1767,38 @@ try {
   await page.setViewportSize({ width: 1440, height: 810 });
   await page.waitForTimeout(250);
   check("his question, the master's words and the two answers have room in narrow windows", crowded.length === 0, crowded.join("; "));
+
+  // At the rim the lens stands where the lanterns are. Nothing of them hangs in the picture.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(30);
+    m.boss();
+    m.step(150);
+    for (let i = 0; i < 420; i++) {
+      m.rest();
+      m.place(7, -3);
+      m.advance(1);
+    }
+    m.rest();
+    m.hurt(m.snapshot().enemies[0].hp - 20);
+    for (let i = 0; i < 400 && m.snapshot().plea === null; i++) m.attack(), m.advance(1);
+    // Until the sparks have settled.
+    m.advance(200);
+    m.step(1);
+  });
+  const stageView = async (metres) => {
+    await run((metres) => (window.__MEMORY_THIEF__.clear(metres), window.__MEMORY_THIEF__.step(1)), metres);
+    return (await page.screenshot({ clip: { x: 0, y: 180, width: 1440, height: 340 } })).toString("base64");
+  };
+  const asPlayed = await stageView(null);
+  const inTheWay = await difference(asPlayed, await stageView(0));
+  const byItself = await difference(await stageView(null), await stageView(null));
+  check("no lantern stands between the lens and the two of them", (await state()).boss.camera === "plea" && inTheWay > 0.03 && byItself < 0.02, `${(inTheWay * 100).toFixed(1)}% of the picture without it, ${(byItself * 100).toFixed(1)}% by itself`);
+  await run(() => window.__MEMORY_THIEF__.clear(null));
+
+  const callsAfter = await freshRun();
+  check("his ring does not stay behind in the next run", callsAfter === callsBefore, `${callsBefore} draw calls, then ${callsAfter}`);
 
   // Cut down while he asks, he goes without one.
   await beg();
@@ -1813,6 +1869,133 @@ try {
     `${frozen0.burn?.toFixed(2)} -> ${frozen1.burn?.toFixed(2)} -> ${thawed.burn?.toFixed(2) ?? "burned"}`,
   );
 
+  // ---------------------------------------------------------------- the evening in the water
+  /** Mean saturation of the open water left of the gate, and of the sky over it. */
+  const evening = async () => {
+    const png = (await page.screenshot({ clip: { x: 150, y: 210, width: 130, height: 170 } })).toString("base64");
+    return run(async (data) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+      const c = canvas.getContext("2d");
+      c.drawImage(image, 0, 0);
+      const mean = (y, height) => {
+        const { data: px } = c.getImageData(0, y, canvas.width, height);
+        let sum = 0;
+        for (let i = 0; i < px.length; i += 4) {
+          const [hi, lo] = [Math.max(px[i], px[i + 1], px[i + 2]), Math.min(px[i], px[i + 1], px[i + 2])];
+          sum += hi ? (hi - lo) / hi : 0;
+        }
+        return sum / (px.length / 4);
+      };
+      return { sky: mean(0, 60), water: mean(108, 40) };
+    }, png);
+  };
+  const dusk = async (...ids) => {
+    await run((ids) => {
+      const m = window.__MEMORY_THIEF__;
+      m.setCamera("follow");
+      m.restart();
+      m.step(70);
+      for (const id of ids) m.forcePurge("World", id);
+      m.step(420);
+    }, ids);
+    await page.waitForTimeout(80);
+    return { ...(await evening()), calls: (await state()).render.calls, line: (await state()).npc.line };
+  };
+  const [stillDusk, burnedSky, drained] = [await dusk(), await dusk("hoang-hon"), await dusk("hoang-hon", "ho-soi-trang")];
+  await dusk("hoang-hon");
+  await shot("water-remembers");
+  check(
+    "the sky has burned, and the pond still shows that evening",
+    stillDusk.sky > 0.2 && burnedSky.sky < 0.12 && burnedSky.water > 0.25 && burnedSky.calls === stillDusk.calls && burnedSky.line === "water-keeps",
+    `sky ${stillDusk.sky.toFixed(2)} -> ${burnedSky.sky.toFixed(2)}, water ${stillDusk.water.toFixed(2)} -> ${burnedSky.water.toFixed(2)}, ${stillDusk.calls} and ${burnedSky.calls} draw calls`,
+  );
+  check("until the pond burns too", drained.water < 0.1, drained.water.toFixed(2));
+
+  // ---------------------------------------------------------------- the way down
+  const lane = async (...ids) => {
+    await run((ids) => {
+      const m = window.__MEMORY_THIEF__;
+      m.setCamera("follow");
+      m.restart();
+      m.step(30);
+      for (const id of ids) m.forcePurge("World", id);
+      m.boss();
+      m.step(150);
+      m.place(3, 1, 0);
+      m.rest();
+      m.hurt(5000);
+      for (let i = 0; i < 900 && !m.snapshot().way; i++) m.advance(1);
+    }, ids);
+    const opened = await state();
+    const rows = async () => {
+      const spots = await run(() => {
+        const m = window.__MEMORY_THIEF__;
+        const at = [];
+        for (let pair = 0; pair < 9; pair++) for (const side of [-1, 1]) {
+          const p = m.project(side * (1.35 + 0.1 * pair), -0.27, -15.2 - pair * 1.15);
+          at.push([((p.x + 1) / 2) * innerWidth, ((1 - p.y) / 2) * innerHeight]);
+        }
+        return at;
+      });
+      const cover = await page.addStyleTag({ content: ".hud,.toast{visibility:hidden!important}" });
+      const png = (await page.screenshot()).toString("base64");
+      await cover.evaluate((n) => n.remove());
+      return run(async ([data, spots]) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+        const c = canvas.getContext("2d");
+        c.drawImage(image, 0, 0);
+        return spots.filter(([x, y]) => {
+          const { data: px } = c.getImageData(Math.round(x - 6), Math.round(y - 12), 12, 18);
+          let n = 0;
+          for (let i = 0; i < px.length; i += 4) if (px[i] > 235 && px[i] - px[i + 2] > 50) n += 1;
+          return n > 8;
+        }).length;
+      }, [png, spots]);
+    };
+    // From the side, where nobody stands in the way.
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.place(-6.5, -2, Math.PI);
+      m.step(2);
+    });
+    const before = await rows();
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      for (let i = 0; i < 400; i++) {
+        m.place(-6.5, -2, Math.PI);
+        m.advance(1);
+      }
+      m.step(1);
+    });
+    await page.waitForTimeout(80);
+    return { opened, before, after: await rows(), now: await state(), objective: await page.locator(".status .objective").innerText() };
+  };
+  const lined = await lane();
+  await shot("way-down");
+  const facing = lined.now.master;
+  check(
+    "when it is over the master goes ahead to the gate with his lamp",
+    lined.objective.replace(/\s+/g, " ") === "Theo đèn ra cổng" && Math.hypot(facing.at.x - 1.3, facing.at.z + 6.9) < 0.2 && facing.visible && facing.x > -0.6 && facing.x < 0.8 && lined.now.stage === "aftermath",
+    `${lined.objective}, ${JSON.stringify(facing)}`,
+  );
+  check("and lanterns line the way down", lined.before <= 3 && lined.after >= 8 && lined.now.way.lined === 1 && lined.now.render.programs === compiled, `${lined.before} of 18 before, ${lined.after} after`);
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.place(0, -5, Math.PI);
+    m.walk(0, -1, 45);
+  });
+  const lastWord = await state();
+  const patience = await until((s) => s.phase === "ended", 300);
+  check("whoever walks out through the gate has reached the end, after one more word", lastWord.npc.line === "way-ally" && patience > 60 && patience < 200 && (await state()).summary.survived, `${lastWord.npc.line}, ${patience} ticks later`);
+  const dark = await lane("den-long");
+  check("whoever burned the festival goes down in the dark", dark.after === 0 && dark.now.way.lined === 1, `${dark.after} lights`);
+
   // ---------------------------------------------------------------- the festival on the water
   const lights = async () => {
     // Open water on the left: the burning card covers the other side.
@@ -1853,9 +2036,9 @@ try {
   await step(60);
   festival.push(await lights());
   // Few lights left, and those as bright as ever. Lamps that only dim together never look like that.
-  const [whole, ...going] = festival;
-  const few = going.filter(({ lit, top }) => lit > 0 && lit < whole.lit * 0.35 && top > whole.top * 0.95).length;
-  check("the lanterns on the water go out one by one", whole.lit > 100 && going.at(-1).lit < 8 && few >= 2, festival.map(({ lit, top }) => `${lit}/${top}`).join(" "));
+  const [upAgain, ...going] = festival;
+  const few = going.filter(({ lit, top }) => lit > 0 && lit < upAgain.lit * 0.35 && top > upAgain.top * 0.95).length;
+  check("the lanterns on the water go out one by one", upAgain.lit > 100 && going.at(-1).lit < 8 && few >= 2, festival.map(({ lit, top }) => `${lit}/${top}`).join(" "));
 
   // ---------------------------------------------------------------- between two ticks
   await run(() => {
@@ -1928,8 +2111,15 @@ try {
     m.hurt(5000);
     m.step(300);
   });
+  await until((s) => s.way !== null, 1200);
   await page.keyboard.down("KeyA");
-  await leave();
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    for (let i = 0; i < 600 && m.snapshot().phase !== "ended"; i++) {
+      m.place(0, -8.1);
+      m.advance(1);
+    }
+  });
   await step(1);
   // The fight faced south and the last picture faces north: it has to be there at once.
   const cut = (await state()).player.frame;
