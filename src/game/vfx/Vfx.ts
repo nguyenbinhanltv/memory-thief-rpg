@@ -20,10 +20,12 @@ import type { Projectile } from "../combat/CombatSystem";
 import { angleDelta } from "../combat/moves";
 import type { MoveDef } from "../combat/moves";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
+import type { Assets } from "../world/Assets";
 import type { MemoryCard } from "../engine/MemoryEngine";
 import { DOMAIN_LABEL } from "../types";
 import { createErosionMaterial, erosionShared } from "./inkErosionShader";
 import { inkShared } from "./inkMaterial";
+import { MemoryWindow } from "./MemoryWindow";
 import type { ErosionKind, ErosionMaterial } from "./inkErosionShader";
 
 export const TONES = {
@@ -155,7 +157,10 @@ export class Vfx {
   private alpha = 1;
   private seed = 0;
 
-  constructor(scene: Scene, camera: PerspectiveCamera, registry: DisposalRegistry) {
+  /** The memory in the burning card, when it has one to show. */
+  readonly window: MemoryWindow;
+
+  constructor(scene: Scene, camera: PerspectiveCamera, assets: Assets, registry: DisposalRegistry) {
     this.camera = camera;
     const flat = (g: PlaneGeometry | CircleGeometry) => g.rotateX(Math.PI / 2);
     this.shapes = {
@@ -193,6 +198,7 @@ export class Vfx {
     this.cardCanvas.height = 720;
     this.cardTexture = registry.track(new CanvasTexture(this.cardCanvas));
     this.cardTexture.colorSpace = SRGBColorSpace;
+    this.window = new MemoryWindow(assets, this.cardTexture, registry);
     const card = new Mesh(
       this.shapes.card,
       registry.track(createErosionMaterial("card", { map: this.cardTexture, aspect: new Vector2(1, 1.5), onTop: true, edge: new Color("#ff5a22") })),
@@ -370,8 +376,17 @@ export class Vfx {
     return this.cardEffect.busy ? this.cardEffect.age / this.cardEffect.life : null;
   }
 
-  burnCard(card: MemoryCard, life = 1.5): void {
-    this.paintCard(card);
+  /** Is there a scene behind the paper right now? */
+  get remembering(): boolean {
+    return this.cardEffect.busy && this.cardEffect.mesh.material.uniforms.uMap.value === this.window.texture;
+  }
+
+  /** `hold` is the share of its life in which the card is only looked at. */
+  burnCard(card: MemoryCard, life = 1.5, hold = 0.16): void {
+    const scene = MemoryWindow.has(card.id);
+    this.paintCard(card, !scene || MemoryWindow.moon(card.id));
+    if (scene) this.window.show(card.id);
+    this.cardEffect.mesh.material.uniforms.uMap.value = scene ? this.window.texture : this.cardTexture;
     const e = this.cardEffect;
     e.age = 0;
     e.life = life;
@@ -379,8 +394,8 @@ export class Vfx {
     e.mesh.visible = true;
     e.mesh.material.uniforms.uSeed.value = this.next() * 40;
     e.tick = (effect, t) => {
-      effect.mesh.material.uniforms.uProgress.value = Math.max(0, (t - 0.16) / 0.84);
-      const settle = Math.min(1, t / 0.12);
+      effect.mesh.material.uniforms.uProgress.value = Math.max(0, (t - hold) / (1 - hold));
+      const settle = Math.min(1, (t * life) / 0.18);
       effect.mesh.scale.setScalar(0.86 + 0.14 * settle);
       effect.mesh.material.uniforms.uOpacity.value = settle;
       effect.mesh.rotation.set(0, Math.sin(t * 5) * 0.05, -0.03 + t * 0.05);
@@ -504,7 +519,7 @@ export class Vfx {
     return points;
   }
 
-  private paintCard(card: MemoryCard): void {
+  private paintCard(card: MemoryCard, mark: boolean): void {
     const c = this.cardCanvas.getContext("2d")!;
     const { width: w, height: h } = this.cardCanvas;
     c.fillStyle = "#F0EADF";
@@ -514,7 +529,7 @@ export class Vfx {
     c.strokeRect(24, 24, w - 48, h - 48);
     // A brush circle that never closes, the mark of every memory.
     c.lineCap = "round";
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; mark && i < 90; i++) {
       const t = i / 89;
       const a = -1.2 + t * 5.6;
       c.lineWidth = 4 + 30 * Math.sin(Math.PI * Math.min(1, t * 1.2 + 0.1)) ** 2;
