@@ -1670,14 +1670,14 @@ try {
   const bar = await page.locator(".foe").getAttribute("aria-label");
   await shot("given");
   const gilt = await goldOnHim();
+  // He stands, and his face is still in the picture.
+  const upright = await run(({ x, z }) => window.__MEMORY_THIEF__.project(x, 2.75, z), greeted.enemies[0]);
+  check("he stands up into the picture and not out of it", greeted.boss.camera === "plea" && Math.abs(upright.y) < 0.9 && Math.abs(upright.x) < 0.9, JSON.stringify(upright));
   // Half way up, his robe is half unfolded: he does not hang in the air over it.
   await step(60);
   const whole = (await state()).boss;
   const share = (rising.height - kneels.boss.height) / (whole.height - kneels.boss.height);
   check("he gets up no faster than his robe", rising.fold > 0.15 && rising.fold < 0.85 && Math.abs(share - (1 - rising.fold)) < 0.12, `${(share * 100).toFixed(0)}% up, ${((1 - rising.fold) * 100).toFixed(0)}% unfolded`);
-  // He stands, and his face is still in the picture.
-  const upright = await run(({ x, z }) => window.__MEMORY_THIEF__.project(x, 2.75, z), greeted.enemies[0]);
-  check("he stands up into the picture and not out of it", greeted.boss.camera === "plea" && Math.abs(upright.y) < 0.9 && Math.abs(upright.x) < 0.9, JSON.stringify(upright));
   check("the master greets him, the bar writes his name, and the burns close with gold", greeted.npc.line === "given-ally" && bar.startsWith("Tuyết Hành, đã xóa 0") && greeted.pupil?.mended > 0.95 && gilt > 0.02, `${greeted.npc.line}, ${bar}, ${(gilt * 100).toFixed(1)}% gold`);
   check(
     "his robe lies on the stone, and the names of the others burn away from it",

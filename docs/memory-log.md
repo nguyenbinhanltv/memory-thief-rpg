@@ -15,13 +15,31 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] Follow the lantern to the gate (Theo đèn ra cổng) (feature, medium)
 - [ ] The one you robbed puts down his sword (Người rỗng) (feature, medium)
-- [ ] The water remembers: burn the dusk and the pond still shows it (glsl, medium)
 - [ ] Near is wet, far is water: depth in the ink world (glsl, small)
 - [ ] Do not answer (Đừng thưa) (feature, medium)
 
 ## Rounds
+
+### 22 (2026-12-24): the lantern goes ahead, and the water remembers
+
+- **Feature.** The last page used to come on a hidden clock, nine seconds after the fight, wherever the ronin stood. Now
+  the run ends where he walks out of it. When the silence is over the master goes ahead to the gate with his lamp, paper
+  lanterns line the way down in pairs, and the story closes when the ronin follows between the two stone lanterns. A
+  talk no longer ends it. Whoever goes nowhere is left alone for 25 seconds. Whoever burned the festival goes down in
+  the dark, and a pupil with a name of his own comes along.
+- **GLSL.** The pond keeps the evening. As long as its own memory lasts, its mirror shows the world as it was before the
+  dusk burned: a white world with one violet evening left in it, upside down. Faded, nearly all of it. Cracked, only
+  pools along the stone. The water and the final grade share one edge. No draw call and no shader program more, and
+  not one pixel changes while nothing has burned.
+- **Dialogue.** Four lines at the gate, for four ways to have got there. Six seconds after the sky has burned the master
+  looks down and finds it in the water, and he has a word for whoever drains that too.
+- **Review of round 21.** Two readers, two sceptics, 13 findings, all confirmed, all fixed. The worst: a fire that took
+  half his name swallowed the one warning that he now eats memories. The boss got up faster than his robe and hung in
+  the air, with his face outside the picture, and at the rim cut-up lanterns stood in front of the lens.
+- **Checks.** 228 unit tests, 178 WebGL checks, 43 on a touch screen. Ten things broken on purpose in a copy, all
+  noticed. One check looked at the wrong moment and was moved. Intact, combat and bond-purged are pixel-identical to
+  round 21.
 
 ### 21 (2026-12-24): on his knees, and the fire that wins
 

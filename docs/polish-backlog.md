@@ -4,65 +4,6 @@ Designs for the open items in [memory-log.md](memory-log.md): the ideas of two d
 round 19, one as a player and one as a painter, checked against the code, repaired and ranked by a third. The pictures
 and prototypes they mention lie on the machine of the polish loop and may be gone.
 
-## Follow the lantern to the gate (Theo đèn ra cổng)
-
-*feature, medium* · `src/game/engine/Encounter.ts`, `src/game/Game.ts`, `src/game/world/Arena.ts`, `src/game/narrative/objective.ts`, `src/game/narrative/dialogue.ts`, `src/game/narrative/NPCSystem.ts`, `src/i18n/en.ts`, `src/ui/styles.css`, `tests/helpers.ts`, `tests/combat.test.ts`, `tests/npc.test.ts`, `scripts/shots.mjs`, `scripts/verify.mjs`
-
-**Why.** Confirmed in Encounter.ts: after the boss's death come 3.6 s of silence and then a hidden clock of 9 s. My bot runs wait 14.2 s from the plea to the last page. The objective is 'Listen to what is left', and then the story cuts to the ending while the player stands around.
-
-The ending text says the ronin still knows 'who walks ahead with the lantern'. Nobody ever does.
-
-**How.**
-
-The designers' corridor to z -12.6 would lead over water, because the gate stands in the pond at z -13.5. It is not needed. The ronin can already walk to radius 8.3, right up to the opening between the two northern stone lanterns.
-
-RULE. The way opens in the aftermath when all of this holds:
-- the silence is over and his word for the dead has been heard (sinceLine > 3.2);
-- nobody is left alive, nobody is `turning`, no hostile master is undefeated;
-- `welcome` has run out.
-Whoever then stands for 0.5 s at z < -7.6 and |x| < 2.6 ends the run with finish(true), unless a memory is burning or a talk is open. Somebody who was already standing there when the way opened has to leave the spot once. FAREWELL goes from 9 to 25 s and is only the last resort for a player who does nothing. A talk no longer closes the story: remove the line `rest = max(rest, FAREWELL - 1.5)`.
-
-THE MASTER GOES AHEAD. When the way opens, an Ally walks to (1.3, -6.9) with his lamp instead of staying beside the player. This is a new goal in Game.visual in place of besidePlayer(). He turns round and waits. He can still be talked to there. A hollow master stays where he is, a fallen one lies where he fell.
-
-OBJECTIVE. With an Ally: VI 'Theo đèn ra cổng' EN 'Follow the lantern to the gate'. Otherwise: VI 'Qua cổng, xuống núi' EN 'Through the gate, down the mountain'.
-
-ONE LINE when the player comes within 3.5 m of him at the gate, trigger `way`, once a run:
-- Ally, worldLost 0-1: VI 'Bậc thứ ba hay trơn. Hồi bé con ngã ở đó hoài.' EN 'Mind the third step. You always fell there when you were small.'
-- Ally, worldLost 2-3: VI 'Bậc thứ ba. Trơn đấy.' EN 'The third step. It is slippery.'
-- known: VI 'Ta từng nhặt được một đứa bé. Đường còn dài, con muốn nghe không?' EN 'I once found a child. It is a long way down. Would you like to hear about it?'
-- given: VI 'Ba người. Lâu lắm ta mới lại đếm tới ba.' EN 'Three of us. It has been a long time since I last counted to three.'
-
-THE LANE. Behind the gate 36 of the 170 paper lanterns drift into two rows. In lampVertex, with a new uniform uLane that runs 0 to 1 in 6 s:
-float id = float(gl_VertexID);
-if (id < 36.0) {
-  float s = smoothstep(aSeed.w * 0.4, aSeed.w * 0.4 + 0.6, uLane);
-  vec3 lane = vec3((mod(id, 2.0) * 2.0 - 1.0) * (1.3 + 0.03 * id), p.y, -15.0 - floor(id * 0.5) * 1.1);
-  p = mix(p, lane, s);
-  vFar = mix(vFar, 1.0, s);
-}
-The gate posts stand at x +-2.3, so the lane passes between them. Each lamp keeps its own vLit: with the festival burned the lane is dark, and no extra rule is needed. restart() sets uLane to 0.
-
-SMALL REPAIR in the same screens: at 1280x720 the button 'Play again' touches the lower edge (review10-out/player/runs/en-good/zz-end.png). For max-height 740px reduce the h1 of .ending to 72px and the gap to 0.8rem.
-
-NOT IN THIS ROUND: picking up the fallen master's lantern.
-
-TRAPS
-- The last picture clamps the ronin to z >= -6.5 and looks north, as the follow camera does then. The cut is about 1.5 m, so leave it.
-- shots.mjs and verify.mjs wait for `ended`. They need api.walk(0,-1,...) to the gate, or 25 s more of steps.
-- The bots in tests/helpers.ts need the habit 'walk to the gate', and one of them must stay without it.
-
-**Done when.** Unit tests:
-- all six endings are reached by walking;
-- none during the silence, with a living enemy, with a master who is still turning, or in a talk;
-- a player who does nothing still gets his ending after 25 s;
-- somebody who won while standing at the gate is not thrown out at once.
-
-Measured: from the end of the silence to the last page under 9 s for a bot that walks at once.
-
-WebGL check: with uLane 1 at least 20 bright points lie inside |x| < 2.4 behind the gate, and none when the festival has burned.
-
-New shots `way-down` and `way-down-ink`. 'Play again' has at least 16 px below it at 1280x720.
-
 ## The one you robbed puts down his sword (Người rỗng)
 
 *feature, medium* · `src/game/combat/EnemyAI.ts`, `src/game/combat/CombatSystem.ts`, `src/game/engine/MemoryEngine.ts`, `src/game/narrative/lastWords.ts`, `src/game/narrative/dialogue.ts`, `src/game/narrative/endings.ts`, `src/game/world/ActorView.ts`, `src/game/world/dissolve.ts`, `src/game/Game.ts`, `src/ui/Hud.tsx`, `src/ui/TouchControls.tsx`, `src/ui/MemoryLog.tsx`, `src/i18n/en.ts`, `tests/combat.test.ts`, `scripts/shots.mjs`
@@ -116,56 +57,6 @@ Unit tests:
 Browser: opened twice in the same profile, the first soldier says another sentence. Draw calls in the boss fight with two robbed soldiers are measured and written down.
 
 Shots `soldier-empty` (at the lantern, with the boss in front) and `soldier-home`.
-
-## The water remembers: burn the dusk and the pond still shows it
-
-*glsl, medium* · `src/game/world/Arena.ts`, `src/game/vfx/inkFront.ts`, `src/game/vfx/worldMemoryPass.ts`, `src/game/narrative/dialogue.ts`, `src/game/narrative/NPCSystem.ts`, `src/game/narrative/consequences.ts`, `src/i18n/en.ts`, `scripts/shots.mjs`, `scripts/verify.mjs`, `tests/npc.test.ts`
-
-**Why.** Confirmed in artifacts/shots/world-purged.png: the dusk has burned, the pond is only Faded (0.66), and it is a grey strip. The memory called Moonlit Pond has no picture of its own while it lives.
-
-The prototype in D:/claude-tmp/claude/s/698522844838/scratchpad/review10-out/painter/proto-1-pond-before-after.png (right column) is the strongest picture of the whole review: a white world with one violet evening left, upside down. It costs no draw call. If burning by hand becomes worth it (the fire idea), players will also see it more often.
-
-**How.**
-
-RULE. As long as the pond memory holds, its mirror shows the world as it was before any World memory burned. How much water keeps it is layerStrength("reflection"): Faded nearly all of it, Fractured only pools at the stone, burned none.
-
-MIRROR PASS. Arena.mirrorRender already swaps uPixelHeight. If uInk > 0, also set inkShared.uInk = 0, inkSky = 0 and uFog and fog.color = #4a3f5e before `draw`, and restore all four after it.
-
-SHARED GLSL in inkFront.ts, used by the pond and by the composite so that both have one edge. uPond.x = height of the water, uPond.y = pass.current.reflection:
-float pond_keeps(vec3 w) {
-  if (uPond.y <= 0.0) return 0.0;
-  float off = max(length(w.xz) - 11.6, 0.0);
-  float pools = ink_fbm(w.xz * 0.17 + 5.0) * 0.75 + ink_noise(w.xz * 1.1) * 0.08;
-  float need = 0.04 + pools * 0.70 + 0.62 * smoothstep(2.0, 40.0, off);
-  float soft = 0.03 + 0.12 * smoothstep(10.0, 34.0, off);
-  return smoothstep(need - soft, need + soft, uPond.y * 1.06) * (1.0 - smoothstep(28.0, 40.0, off));
-}
-
-POND SHADER. keeps = uInk > 0.0 ? pond_keeps(vWorld) : 0.0; ink = min(ink, 1.0 - keeps); c = mix(dry, lit, max(uMirror, keeps)); the fog colour is mix(uFog, dusk, keeps).
-
-COMPOSITE. If uInk > 0.0 && abs(at.y - uPond.x) < 0.06 && length(at.xz) > 11.3: compute keeps, ink = min(ink, 1.0 - keeps), and add keeps to the max() that protects saturation, or the water is drained to grey.
-
-TRAPS
-- Without the fade from 28 to 40 m the far edge is a hard black line. Also multiply `wet` by 1.0 - smoothstep(0.02, 0.2, keeps) * smoothstep(16.0, 26.0, length(at - uEye)).
-- With uInk 0 nothing may change by a single pixel.
-- In the pond view the mirrored bamboo becomes green snakes at the stone: multiply ripple by smoothstep(0.0, 2.5, off).
-- Two existing checks measure how much colour the dusk takes. 'colour drains from the picture' allows 45 % of the intact saturation; the prototype measured 36 %. The purge dialog check wants a drop of 0.12 in the upper half (0.267 to 0.074 today). If the violet strip spoils that one, crop it to the sky and do not weaken the limit.
-- The painter's patch.py also holds other experiments behind flags. Take only the parts named here.
-
-TEXTS
-- Ally, trigger purge, burnedCard hoang-hon, pond true, worldLost 0-1, priority 7: VI 'Trời mất màu rồi. Nhưng cúi xuống đi con: dưới nước vẫn còn buổi chiều ấy.' EN 'The sky has lost its colour. But look down, child: that evening is still in the water.'
-- Ally, ho-soi-trang burned after hoang-hon, priority 8 (needs a new condition `duskLost`): VI 'Buổi chiều cuối cùng nằm dưới đó. Con vừa tát cạn nó.' EN 'The last evening lay down there. You have just drained it.'
-- Price in the purge dialog for ho-soi-trang while the dusk is burned: VI 'Màu trời cuối cùng còn trong nước cũng mất.' EN 'The last of the sky's colour, still in the water, goes too.'
-
-**Done when.** New shots `water-remembers` (dusk burned, overview) and `water-pools` (dusk and lanterns burned, pond camera).
-
-verify checks:
-- dusk burned: mean saturation of the visible water above 0.3, of the sky above it below 0.1;
-- pond burned as well: water below 0.1;
-- nothing burned: identical pixels with uPond.y forced to 0 and to 1;
-- the number of draw calls stays the same (103 in the prototype, before and after).
-
-Unit tests for the two lines and the price line.
 
 ## Near is wet, far is water: depth in the ink world
 

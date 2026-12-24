@@ -15,6 +15,8 @@ a blade, the colour of the sky, the reflection on the pond) and changes how your
 | ![Choice](docs/screenshots/choice.jpg) | ![Given](docs/screenshots/given.jpg) |
 | **He asks for a name** | **Two memories burned by hand, four letters gone for good** |
 | ![Plea](docs/screenshots/plea.jpg) | ![Letters burnt](docs/screenshots/letters-burnt.jpg) |
+| **When it is over: follow the lantern to the gate** | **The dusk has burned, and the water still has some of it** |
+| ![Way down](docs/screenshots/way-down.jpg) | ![Water](docs/screenshots/water-pools.jpg) |
 
 ## Run it
 
@@ -121,6 +123,9 @@ boss holds a memory of yours.
 | World | The sky's colour, the lanterns or the pond's reflection goes; ink on parchment spreads from where you burned the first of them. Without the pond wounds stop closing; without the lanterns the mark of a blow shows late | Speaks less, and darker |
 | Bond | His name leaves the dialogue box, or the sect cloak burns | Ally → Stranger at once, Hostile 9 s later or on the second Bond; joins the boss fight, or waits until it is over |
 
+**The way down.** Nothing ends on a clock. When it is over the master goes ahead to the gate with his lamp, and the run
+ends when you follow him out. Stay as long as you like to talk, but not for ever.
+
 **Endings.** *Remembered Self* with both Bond memories kept, *No-Self (Vô Ngã)* with every World and
 Bond memory burned, *Memory Thief* when you took a burned Bond back from the master, *The Name Given Away
 (Nhường Tên)* when you handed it to the boss, *Someone Remembers* when you lowered the sword, and *Fragmented
@@ -134,6 +139,9 @@ While he holds one of your moves he fights with it. Parry that stroke and exactl
 
 **His old name.** He was the master's pupil once. Call the master beside him and he stops to listen, one time
 only. From then on he hungers for that name, so anchor it if you mean to keep it.
+
+**The water remembers.** Burn the mountain's dusk and the sky turns to paper. The pond has its own memory of that evening
+and shows it as long as that lasts.
 
 **The fire that wins.** The boss burned every memory he had to win one fight, and so can you. A memory of your own,
 burned by hand while he stands there, takes two of his nine letters, and he cannot read them back. Three of them make
