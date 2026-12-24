@@ -306,6 +306,18 @@ export class MemoryEngine {
     return back;
   }
 
+  /** Lay down every stolen move that is still alive. Returns the cards that went. */
+  letGo(): MemoryCard[] {
+    const gone = this.current.active.filter(
+      (card) => card !== null && card.origin === "stolen" && card.domain === "Combat" && card.decay !== "Voided",
+    ) as MemoryCard[];
+    if (!gone.length) return [];
+    const log = [...this.current.log];
+    for (const card of gone) this.write(log, "released", card, "Buông xuống cùng thanh kiếm");
+    this.set({ active: this.current.active.map((card) => (card && gone.includes(card) ? null : card)), log });
+    return gone;
+  }
+
   /** Spend the World-Anchor on a card, or take it back before it has been used. */
   togglePin(id: string): boolean {
     const card = this.find(id);

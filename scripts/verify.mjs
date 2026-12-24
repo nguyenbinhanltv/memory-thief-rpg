@@ -423,7 +423,7 @@ try {
     m.boss();
     m.place(-4.2, 1.6);
     m.setCamera("duel");
-    m.step(70);
+    m.step(150);
   });
   const hostile = await state();
   await shot("bond-purged");
@@ -481,6 +481,47 @@ try {
   await step(240);
   await shot("ending-thief");
   check("reclaim: the run ends as the Memory Thief", (await state()).summary?.ending === "thief");
+
+  // ---------------------------------------------------------------- the third way
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(30);
+    m.forcePurge("Bond", "ten-su-phu");
+    for (let i = 0; i < 700 && m.snapshot().npc.allegiance !== "Hostile"; i++) m.advance(1);
+    m.boss();
+    for (let i = 0; i < 600 && m.snapshot().enemies.some((e) => e.kind !== "mentor"); i++) {
+      m.rest();
+      if (m.snapshot().enemies.some((e) => e.kind === "boss" && e.hp > 0)) m.hurt(5000);
+      m.advance(1);
+    }
+    for (let n = 0; n < 3; n++) {
+      m.rest();
+      m.step(80);
+      const { x, z } = m.snapshot().enemies[0];
+      const d = Math.hypot(x, z) || 1;
+      m.place(x - (x / d) * 1.9, z - (z / d) * 1.9);
+      m.rest();
+      m.step(2);
+      m.force("m_staff");
+      for (let i = 0; i < 60 && (m.snapshot().enemies[0].strikeIn ?? 1) > 0.13; i++) m.advance(1);
+      m.parry();
+      for (let i = 0; i < 20 && !m.snapshot().extract; i++) m.advance(1);
+      if (n < 2) m.step(80);
+    }
+    m.step(4);
+  });
+  await page.waitForTimeout(80);
+  check("mercy: the third parry offers to lower the sword", (await page.locator(".extract p").textContent()) === "Buông kiếm xuống");
+  await page.keyboard.press("KeyE");
+  await step(80);
+  const mercy = await state();
+  await shot("bond-known");
+  check("mercy: he knows you, and nobody fights", mercy.npc.known && mercy.npc.allegiance === "Ally" && mercy.npc.line === "known" && mercy.enemies.length === 0, mercy.npc.line);
+  await until((s) => s.phase === "ended", 900);
+  await step(240);
+  await shot("ending-known");
+  check("mercy: the run ends with somebody who remembers", (await state()).summary?.ending === "known");
 
   // ---------------------------------------------------------------- the boss's second half
   await run(() => {
@@ -556,7 +597,7 @@ try {
 
   await page.reload();
   await page.locator(".seen").waitFor();
-  check("the title remembers the endings already seen", (await page.locator(".seen li[data-seen]").count()) === 3, await page.locator(".seen h2").innerText());
+  check("the title remembers the endings already seen", (await page.locator(".seen li[data-seen]").count()) === 4, await page.locator(".seen h2").innerText());
 
   // ---------------------------------------------------------------- the GPU goes away
   await page.getByRole("button", { name: "Bước vào sân" }).click();

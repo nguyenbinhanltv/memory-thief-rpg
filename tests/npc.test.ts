@@ -263,6 +263,18 @@ describe("Mentor", () => {
     expect(last().id).toBe("purge-world-pond");
   });
 
+  it("does not change sides in the middle of a sentence", () => {
+    const { memory, npc } = setup();
+    memory.purge("ten-su-phu");
+    npc.talk();
+    npc.update(30);
+    expect(npc.state.allegiance).toBe("Stranger");
+    expect(npc.inConversation).toBe(true);
+    npc.closeTalk();
+    npc.update(HOSTILE_DELAY + 0.1);
+    expect(npc.state.allegiance).toBe("Hostile");
+  });
+
   it("previews the consequence before the player confirms", () => {
     const { memory, npc } = setup();
     expect(npc.preview({ domain: "Bond", origin: "own" }).join(" ")).toContain("Người lạ");
@@ -336,7 +348,12 @@ describe("Endings", () => {
       return endingText(memory, { ending: decideEnding(memory), survived: true, mentorDefeated: false, mentorKnew: false, ...outcome });
     };
     const world = ["hoang-hon", "ho-soi-trang", "den-long"];
-    expect(tell([])).toBe(ENDINGS.remembered.text);
+    expect(tell([])).toContain("không đốt gì cả");
+    expect(tell(["nhat-thiem"])).toMatch(/^Ngươi quên vài đường kiếm\. /);
+    expect(tell(["hoang-hon"])).toMatch(/^Ngươi quên một buổi chiều\. /);
+    expect(tell(["nhat-thiem", "nguyet-luan", "ho-soi-trang"])).toMatch(/^Ngươi quên vài đường kiếm, quên một mặt hồ\. /);
+    expect(tell(["den-long"])).toContain("quên một đêm hội");
+    expect(tell([...["hoang-hon", "ho-soi-trang", "den-long"], "ten-su-phu", "loi-the"], { survived: false })).toContain("thêm một Kẻ Vô Danh");
     expect(tell(world)).toContain("nắm tay áo");
     const killed = { mentorDefeated: true };
     const oathOnly = tell(["loi-the"], killed);
@@ -349,6 +366,20 @@ describe("Endings", () => {
     const memory = new MemoryEngine();
     memory.togglePin("ten-su-phu");
     expect(endingText(memory, { ending: "fragment", survived: false, mentorDefeated: false, mentorKnew: false })).toContain("“Tên Sư Phụ” đến cùng");
+  });
+
+  it("has a mirror for the thief: he remembers, you do not", () => {
+    const memory = new MemoryEngine();
+    memory.purge("ten-su-phu");
+    expect(decideEnding(memory, true)).toBe("known");
+    const outcome = { ending: "known", survived: true, mentorDefeated: false, mentorKnew: true } as const;
+    expect(endingText(memory, outcome)).toContain("Người nhớ ngươi");
+    const oath = new MemoryEngine();
+    oath.purge("loi-the");
+    expect(endingText(oath, outcome)).toContain("đủ cho hai người");
+    // Robbing him wins over everything he remembers.
+    memory.reclaim("ten-su-phu");
+    expect(decideEnding(memory, true)).toBe("thief");
   });
 
   it("names the thief when a Bond was stolen back", () => {

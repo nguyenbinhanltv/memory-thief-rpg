@@ -23,6 +23,8 @@ export interface CombatEvents {
   extractFailed: { enemy: EnemyAI };
   /** The ronin is one hard blow from breaking, or has caught his breath again. */
   frayed: { on: boolean };
+  /** The master knew him, and he lowered the sword. */
+  lowered: { enemy: EnemyAI };
   /** A skill key was pressed and nothing can come of it. */
   denied: { index: number; reason: DenyReason; card: MemoryCard | null };
   /** A stolen move was burned and went back to its living owner. */
@@ -280,6 +282,25 @@ export class CombatSystem {
     return this.memory.lostBond();
   }
 
+  /** Three parries, and nobody cut him down: he knows whose guard it is, and the sword can be lowered. */
+  yields(enemy: EnemyAI): boolean {
+    return enemy.def.kind === "mentor" && this.npc.recognised && !this.reclaimable(enemy);
+  }
+
+  /** The sword goes down, and with it every move taken from somebody else. */
+  private lower(enemy: EnemyAI): void {
+    for (const card of this.memory.letGo()) {
+      this.forgetSwallowed(card.id);
+      const owner = this.ownerOf(card);
+      const move = card.skill && owner?.recall(card.skill);
+      if (owner && move) this.events.emit("recalled", { enemy: owner, move });
+    }
+    this.player.blade = BLADES.katana;
+    enemy.leave();
+    this.npc.recognise();
+    this.events.emit("lowered", { enemy });
+  }
+
   /** [E] inside the window: take the move. Returns false when there is nothing to take. */
   tryExtract(): boolean {
     const open = this.extractState;
@@ -292,6 +313,10 @@ export class CombatSystem {
       open.enemy.leave();
       this.npc.hollowOut();
       this.events.emit("reclaim", { enemy: open.enemy, card });
+      return true;
+    }
+    if (this.yields(open.enemy)) {
+      this.lower(open.enemy);
       return true;
     }
     if (open.enemy.def.kind === "boss" && this.swallowed.length) {

@@ -34,6 +34,8 @@ export interface NPCState {
   readonly defeated: boolean;
   /** The ronin stole the Mentor's memory of him: no anger left, and no recognition. */
   readonly hollow: boolean;
+  /** He recognised the ronin and the sword was lowered. He remembers for both of them. */
+  readonly known: boolean;
 }
 
 export interface NPCEvents {
@@ -54,6 +56,7 @@ const START: NPCState = {
   engaged: false,
   defeated: false,
   hollow: false,
+  known: false,
 };
 
 /**
@@ -120,6 +123,8 @@ export class NPCSystem {
 
   /** Simulation time only: a paused game never turns the Mentor. */
   update(dt: number): void {
+    // Nobody changes sides in the middle of a sentence.
+    if (this.talking) return;
     const { turning } = this.current;
     if (turning !== null) {
       if (turning - dt > 0) this.current = { ...this.current, turning: turning - dt };
@@ -179,11 +184,21 @@ export class NPCSystem {
     this.bark("hollow");
   }
 
+  /** The sword is down and he knows who held it. Nothing the ronin forgets can turn him again. */
+  recognise(): void {
+    const from = this.current.allegiance;
+    this.drawIn = null;
+    this.patch({ allegiance: "Ally", hints: false, buff: null, turning: null, engaged: false, known: true });
+    this.events.emit("allegiance", { from, to: "Ally" });
+    this.bark("known");
+  }
+
   /** What burning a card would do to the Mentor. Shown before the player confirms. */
   preview({ domain, origin }: Pick<MemoryCard, "domain" | "origin">): string[] {
     const { allegiance, hints, buff } = this.current;
     if (this.current.defeated) return ["Người ấy không còn ở đây để nhớ hay quên."];
     if (this.current.hollow) return ["Người không còn nhớ ngươi để mà giận."];
+    if (this.current.known && domain === "Bond") return ["Người nhớ thay ngươi rồi."];
     if (domain === "Bond") {
       if (allegiance === "Hostile") return ["Người ấy đã chĩa đèn vào ngươi. Không còn gì để mất thêm."];
       if (allegiance === "Stranger") return ["Người lạ → Thù địch ngay lập tức."];
@@ -230,7 +245,7 @@ export class NPCSystem {
       this.patch({ hints: false });
     }
     if (this.current.hollow) return;
-    if (domain === "Bond") {
+    if (domain === "Bond" && !this.current.known) {
       if (this.current.allegiance === "Ally") this.setAllegiance("Stranger");
       else if (this.current.allegiance === "Stranger") this.setAllegiance("Hostile");
       else this.bark("purge");
@@ -302,6 +317,7 @@ export class NPCSystem {
       (when.worldLost === undefined || (lost >= when.worldLost[0] && lost <= when.worldLost[1])) &&
       (when.combatLost === undefined || this.combatLost === when.combatLost) &&
       (when.hollow ?? false) === this.current.hollow &&
+      (when.known === undefined || when.known === this.current.known) &&
       (when.bossDown === undefined || (this.stage === "aftermath") === when.bossDown)
     );
   }

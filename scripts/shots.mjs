@@ -118,7 +118,7 @@ const SCENES = {
     m.boss();
     m.place(-4.2, 1.6);
     m.setCamera("duel");
-    m.step(70);
+    m.step(150);
   },
 };
 

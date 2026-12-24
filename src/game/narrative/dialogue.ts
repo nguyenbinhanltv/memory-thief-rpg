@@ -13,6 +13,7 @@ export type Trigger =
   | "engage"
   | "hollow"
   | "called"
+  | "known"
   | "echo"
   | "bossHalf"
   | "frayed"
@@ -42,6 +43,8 @@ export interface LineCondition {
   thefts?: [number, number];
   /** Does the pond memory still hold anything? Wounds close by themselves only while it does. */
   pond?: boolean;
+  /** The Mentor recognised the ronin and the sword was lowered. */
+  known?: boolean;
   /** The memory was burned by choice, and it was this many times: [min, max]. */
   willing?: [number, number];
 }
@@ -95,7 +98,7 @@ export const DIALOGUE: DialogueLine[] = [
   {
     id: "ally-parry",
     trigger: null,
-    text: "Đợi lưỡi đao lóe sáng rồi hãy đỡ [K]. Khi nó khựng lại, đoạt lấy đòn của nó bằng [E]. Đòn đã mất thì nó không còn nữa.",
+    text: "Đợi lưỡi đao lóe sáng rồi hãy đỡ [K]. Khi nó khựng lại, đoạt lấy đòn của nó bằng [E]. Đòn con lấy rồi, nó không dùng được nữa.",
     choices: [{ id: "enemy", label: "Kẻ Nuốt Tên là ai?", goto: "ally-enemy" }, LEAVE],
   },
   {
@@ -144,13 +147,13 @@ export const DIALOGUE: DialogueLine[] = [
     priority: 10,
     text: "Nó từng đứng đúng chỗ con đang đứng, hỏi ta đúng câu con sắp hỏi.",
     choices: [
-      { id: "name", label: "Người còn nhớ tên nó không?", goto: "after-name" },
+      { id: "name", label: "Tên ấy là người đặt cho nó à?", goto: "after-name" },
       { id: "fear", label: "Con có thành như nó không?", goto: "after-fear" },
       LEAVE,
     ],
   },
-  { id: "after-name", trigger: null, text: "Tuyết Hành. Ta đặt tên ấy vào một sáng tuyết. Từ giờ con giữ giúp ta.", choices: [LEAVE] },
-  { id: "after-fear", trigger: null, text: "Mỗi lần con đốt, ta đều đếm. Hôm nay ta chưa phải đếm lần nào.", choices: [LEAVE] },
+  { id: "after-name", trigger: null, text: "Tuyết Hành. Ta đặt vào một sáng tuyết. Từ giờ con giữ giúp ta.", choices: [LEAVE] },
+  { id: "after-fear", trigger: null, text: "Mỗi lần con đốt thứ của chính mình, ta đều đếm. Hôm nay ta chưa phải đếm lần nào.", choices: [LEAVE] },
   {
     id: "after-combat",
     trigger: "talk",
@@ -164,7 +167,7 @@ export const DIALOGUE: DialogueLine[] = [
     trigger: "talk",
     when: { allegiance: "Ally", bossDown: true, worldLost: [1, 2] },
     priority: 10,
-    text: "Nắm lấy tay áo ta. Đường xuống núi không còn giống con nhớ đâu.",
+    text: "Nắm lấy tay áo ta. Đường xuống núi không còn như con nhớ đâu.",
     choices: [LEAVE],
   },
   { id: "after-white", trigger: "talk", when: { allegiance: "Ally", bossDown: true, worldLost: [3, 9] }, priority: 10, text: "Đi thôi, con.", choices: [LEAVE] },
@@ -331,6 +334,21 @@ export const DIALOGUE: DialogueLine[] = [
   { id: "hollow-sorry", trigger: null, text: "Vì chuyện gì? Ngươi đã làm gì ta đâu.", choices: [LEAVE] },
   { id: "hollow-talk-dark", trigger: "talk", when: { hollow: true, worldLost: [2, 9] }, priority: 6, text: "Ấm không?", choices: [LEAVE] },
   { id: "hollow-down", trigger: "bossDown", when: { hollow: true }, priority: 4, text: "Nhiều tên bay quá. Không cái nào của ta." },
+
+  // The sword is down: he remembers for both of them
+  { id: "known", trigger: "known", when: { known: true, worldLost: [0, 1] }, priority: 2, text: "Là con. Ta nhận ra rồi. Con quên ta cũng được, ta nhớ cho cả hai." },
+  { id: "known-dark", trigger: "known", when: { known: true, worldLost: [2, 9] }, priority: 3, text: "Là con. Đứng gần đèn." },
+  {
+    id: "known-talk",
+    trigger: "talk",
+    when: { known: true, worldLost: [0, 1] },
+    priority: 12,
+    text: "Con nhìn ta như nhìn người qua đường. Không sao. Hồi ta mới nhặt con về, con cũng nhìn thế.",
+    choices: [{ id: "name", label: "Con tên là gì?", goto: "known-name" }, LEAVE],
+  },
+  { id: "known-name", trigger: null, text: "Xuống tới chân núi ta nói. Phải có gì cho con đi theo chứ.", choices: [LEAVE] },
+  { id: "known-talk-dark", trigger: "talk", when: { known: true, worldLost: [2, 9] }, priority: 12, text: "Đi theo đèn.", choices: [LEAVE] },
+  { id: "known-purge", trigger: "purge", when: { known: true, burned: "Bond" }, priority: 12, text: "Quên nốt câu ấy rồi à. Để ta nhớ giùm." },
 
   // Gọi Tên Người: the ronin shouts his name in the middle of a fight
   { id: "called-ally", trigger: "called", when: { allegiance: "Ally", worldLost: [0, 0] }, priority: 2, text: "Ta đây, con." },

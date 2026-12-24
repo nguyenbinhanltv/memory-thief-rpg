@@ -3,7 +3,7 @@ import { formatTime } from "../engine/MemoryEngine";
 import { ALLEGIANCE_LABEL } from "../types";
 import type { Allegiance } from "../types";
 
-export type EndingId = "remembered" | "no-self" | "thief" | "fragment";
+export type EndingId = "remembered" | "known" | "no-self" | "thief" | "fragment";
 
 export interface Ending {
   id: EndingId;
@@ -18,6 +18,12 @@ export const ENDINGS: Record<EndingId, Ending> = {
     title: "Còn Nhớ Mình",
     subtitle: "Remembered Self",
     text: "Ngươi quên vài đường kiếm, quên vài buổi chiều. Nhưng ngươi còn biết ai cầm đèn đi trước mình, và ngươi thưa khi người ấy gọi tên.",
+  },
+  known: {
+    id: "known",
+    title: "Còn Người Nhớ",
+    subtitle: "Someone Remembers",
+    text: "Người nhớ ngươi. Ngươi không còn nhớ người. Suốt đường xuống núi, ông lão cầm đèn kể về một đứa trẻ nhặt được ở bãi tha ma, và ngươi hỏi: rồi đứa bé ấy sau ra sao?",
   },
   "no-self": {
     id: "no-self",
@@ -41,11 +47,13 @@ export const ENDINGS: Record<EndingId, Ending> = {
 
 /**
  * Both Bond memories kept: Remembered Self. Every World and Bond memory burned: No-Self.
- * A Bond taken back out of the Mentor's own head: Memory Thief. Anything between is a partial
+ * A Bond taken back out of the Mentor's own head: Memory Thief. Its mirror, when he knew the ronin and
+ * the sword was lowered (`known`): Someone Remembers. Anything between is a partial
  * ending, because the rules allow burning only some of them.
  */
-export function decideEnding(memory: MemoryEngine): EndingId {
+export function decideEnding(memory: MemoryEngine, known = false): EndingId {
   if (memory.cards().some((c) => c.domain === "Bond" && c.origin === "stolen" && c.decay !== "Voided")) return "thief";
+  if (known) return "known";
   if (memory.bondStrength("name") > 0 && memory.bondStrength("oath") > 0) return "remembered";
   if (memory.allVoided("World") && memory.allVoided("Bond")) return "no-self";
   return "fragment";
@@ -62,8 +70,15 @@ interface Outcome {
 
 /** The ending's own words, told about this run and not about runs like it. First match wins. */
 export function endingText(memory: MemoryEngine, { ending, survived, mentorDefeated, mentorKnew }: Outcome): string {
+  const burned = memory.state.log.filter((entry) => entry.kind === "purged");
   const kept = memory.cards().find((card) => card.pinned);
   if (!survived && kept) return `Ngươi giữ “${kept.name}” đến cùng. Nó ở lại. Ngươi thì không.`;
+  if (!survived && ending === "no-self") {
+    return "Không còn gì để đốt. Sáng mai dưới cổng núi có thêm một Kẻ Vô Danh, tay cầm thanh kiếm không nhớ là của ai.";
+  }
+  if (ending === "known" && memory.bondStrength("name") > 0) {
+    return "Ngươi quên mình đã thề gì. Người thì nhớ, cả giọng run hôm ấy. Người bảo thế là đủ cho hai người.";
+  }
   if (ending === "fragment" && mentorDefeated) {
     if (mentorKnew) return "Phút cuối, người gọi ngươi là con. Ngươi không hiểu vì sao một tiếng ấy lại nặng hơn cả thanh kiếm.";
     if (memory.bondStrength("name") > 0) {
@@ -73,6 +88,17 @@ export function endingText(memory: MemoryEngine, { ending, survived, mentorDefea
   }
   if (ending === "remembered" && memory.allVoided("World")) {
     return "Trời trắng, nước trắng. Ngươi không còn biết đây là đâu. Nhưng có người nắm tay áo ngươi, và ngươi biết tên người ấy.";
+  }
+  if (ending === "remembered") {
+    // The log, not the deck: a burned card may have lost its slot to a stolen one.
+    if (!burned.length) return "Ngươi không đốt gì cả. Vết nào ngươi cũng nhớ, vết nào cũng đau, và vết nào cũng là của ngươi.";
+    const lost = [
+      burned.some((e) => e.domain === "Combat") && "quên vài đường kiếm",
+      burned.some((e) => e.cardId === "hoang-hon") && "quên một buổi chiều",
+      burned.some((e) => e.cardId === "ho-soi-trang") && "quên một mặt hồ",
+      burned.some((e) => e.cardId === "den-long") && "quên một đêm hội",
+    ].filter(Boolean);
+    return `Ngươi ${lost.join(", ")}. Nhưng ngươi còn biết ai cầm đèn đi trước mình, và ngươi thưa khi người ấy gọi tên.`;
   }
   return ENDINGS[ending].text;
 }

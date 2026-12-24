@@ -401,7 +401,7 @@ describe("Last pictures", () => {
       const rig = new CameraRig();
       rig.resize(16 / 9);
       rig.mode = "ending";
-      rig.update(0, 0, { player: { x, z }, playerYaw: 0, focus: null, focusHeight: 0, mentor: { x: 0, z: 0 }, reveal: 0 }, true);
+      rig.update(0, 0, { player: { x, z }, playerYaw: 0, focus: null, focusHeight: 0, threat: null, mentor: { x: 0, z: 0 }, reveal: 0 }, true);
       const seen = rig.look3d(x, 0.95, z);
       expect(seen.x).toBeGreaterThan(0.38);
       expect(seen.x).toBeLessThan(0.56);
@@ -539,6 +539,53 @@ describe("Poise", () => {
       if (answered) windups += 1;
     }
     expect(windups).toBe(20);
+  });
+});
+
+describe("Lowering the sword", () => {
+  function duelToRecognition() {
+    const run = duel("mentor");
+    run.memory.steal(STOLEN_CARDS.thich_hon!);
+    run.memory.purge("ten-su-phu");
+    run.npc.update(99);
+    run.combat.cycleBlade();
+    const parry = () => {
+      run.enemy.force("m_staff");
+      run.enemy.parried();
+      run.npc.echo();
+      run.combat.extractState = { enemy: run.enemy, left: 1 };
+    };
+    return { ...run, parry };
+  }
+
+  it("is offered at the third parry, costs every stolen move, and holds for good", () => {
+    const { combat, enemy, memory, npc, parry } = duelToRecognition();
+    expect(combat.player.blade.id).toBe("cleaver");
+    parry();
+    parry();
+    expect(combat.yields(enemy)).toBe(false);
+    parry();
+    expect(combat.yields(enemy)).toBe(true);
+    expect(combat.tryExtract()).toBe(true);
+    expect(npc.state).toMatchObject({ allegiance: "Ally", known: true, engaged: false, buff: null });
+    expect(memory.cards().some((c) => c.origin === "stolen")).toBe(false);
+    expect(memory.state.active[4]).toBeNull();
+    expect(combat.player.blade.id).toBe("katana");
+    expect(enemy.alive).toBe(false);
+    memory.purge("loi-the");
+    npc.update(99);
+    expect(npc.state.allegiance).toBe("Ally");
+  });
+
+  it("is still a theft once he has been cut below half", () => {
+    const { combat, enemy, npc, parry } = duelToRecognition();
+    parry();
+    parry();
+    parry();
+    enemy.hp = enemy.def.hp * 0.4;
+    expect(combat.yields(enemy)).toBe(false);
+    expect(combat.tryExtract()).toBe(true);
+    expect(npc.state).toMatchObject({ hollow: true, known: false });
   });
 });
 

@@ -16,7 +16,7 @@ export interface UiState {
   speaker: string;
   line: SpokenLine | null;
   purge: { cause: string; options: BurnPreview[] } | null;
-  extract: { key: number; move: string; available: boolean } | null;
+  extract: { key: number; label: string; available: boolean } | null;
   /** `lesson` marks the first call ever, which also explains itself. */
   parryCue: { key: number; lesson: boolean } | null;
   /** `F` is held: the price of burning each active card, before it is paid. */

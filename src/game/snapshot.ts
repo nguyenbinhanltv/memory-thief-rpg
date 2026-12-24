@@ -107,7 +107,7 @@ export function createDebugApi(game: Game) {
 
     setCamera(mode: CameraMode) {
       game.rig.mode = mode;
-      game.rig.update(0, 0, { ...subjectOf(game) }, true);
+      game.rig.update(0, 0, game.cameraSubject(), true);
     },
 
     begin: () => game.encounter.begin(),
@@ -150,18 +150,6 @@ export function createDebugApi(game: Game) {
     },
   };
   return api;
-}
-
-function subjectOf(game: Game) {
-  const { player, target } = game.combat;
-  return {
-    player: player.pos,
-    playerYaw: player.yaw,
-    focus: target ? target.pos : null,
-    focusHeight: target?.def.height ?? 0,
-    reveal: 0,
-    mentor: game.encounter.mentorAt,
-  };
 }
 
 export type DebugApi = ReturnType<typeof createDebugApi>;

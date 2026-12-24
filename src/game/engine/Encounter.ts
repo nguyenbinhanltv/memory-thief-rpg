@@ -109,7 +109,7 @@ export class Encounter {
     if (this.stage === "ended") return;
     this.enter("ended");
     const outcome = {
-      ending: decideEnding(this.memory),
+      ending: decideEnding(this.memory, this.npc.state.known && survived),
       survived,
       mentorDefeated: this.npc.state.defeated,
       mentorKnew: this.npc.recognised,

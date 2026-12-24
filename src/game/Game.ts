@@ -467,7 +467,12 @@ export class Game {
   }
 
   private subject() {
-    const { player, target } = this.combat;
+    this.followStory();
+    return this.cameraSubject();
+  }
+
+  /** Conversations and story beats borrow the camera and give it back. */
+  private followStory(): void {
     const onMentor = this.npc.inConversation || this.beatLeft > 0;
     if (onMentor && this.rig.mode === "follow") {
       this.rig.mode = "mentor";
@@ -476,14 +481,23 @@ export class Game {
       this.autoMentor = false;
       if (this.rig.mode === "mentor") this.rig.mode = "follow";
     }
+  }
+
+  /** Everything the rig needs to frame this moment. */
+  cameraSubject() {
+    const { player, target, enemies } = this.combat;
     // The boss cannot be targeted while it is being written, but that is exactly what to look at.
     const arriving = this.combat.enemies.find((e) => e.def.kind === "boss" && e.state === "spawn");
     const focus = arriving ?? target;
+    const others = enemies.filter((e) => e.alive && e !== focus && e.state !== "spawn");
+    const away = (e: EnemyAI) => Math.hypot(e.pos.x - player.pos.x, e.pos.z - player.pos.z) - (e.attacking ? 6 : 0);
+    const threat = arriving ? undefined : others.sort((a, b) => away(a) - away(b))[0];
     return {
       player: this.ronin.root.position,
       playerYaw: player.yaw,
       focus: focus ? focus.pos : null,
       focusHeight: focus?.def.height ?? 0,
+      threat: threat ? threat.pos : null,
       mentor: this.encounter.mentorAt,
       reveal: arriving ? Math.min(1, arriving.time / 0.3) : 0,
     };
@@ -622,7 +636,7 @@ export class Game {
       this.rig.shake(0.5);
       this.rig.punch(0.5);
       const at = this.point(enemy, 1.25).lerp(this.chest, 0.55);
-      vfx.splat(at, 1.25, "lamp", 0.32);
+      vfx.splat(at, 1.9, "lamp", 0.36);
       vfx.spray(at, 34, "lamp", 6, { size: 0.7 });
       vfx.ring(this.chest, 3.2, "lamp", 0.55);
       this.enemyViews.get(enemy)?.hitFlash("#ffd48a", 1, 3.2);
@@ -630,8 +644,14 @@ export class Game {
       const next = fragments.find((m) => m.id === move.id) ?? fragments[0];
       const bond = combat.reclaimable(enemy);
       const mine = bond ?? (enemy.def.kind === "boss" ? combat.inBelly : null);
-      const label = mine ? `lại “${mine.name}”` : (next?.name ?? move.name);
-      ui.set({ extract: { key: ++this.key, move: label, available: mine !== null || next !== undefined } });
+      const mercy = combat.yields(enemy);
+      const stolen = memory.state.active.some((card) => card?.origin === "stolen" && card.domain === "Combat" && card.decay !== "Voided");
+      const label = mine
+        ? `Đoạt lại “${mine.name}”`
+        : mercy
+          ? stolen ? "Buông kiếm, và mọi đòn đã đoạt" : "Buông kiếm xuống"
+          : `Đoạt ${next?.name ?? move.name}`;
+      ui.set({ extract: { key: ++this.key, label, available: mine !== null || mercy || next !== undefined } });
     });
     c.on("extract", ({ enemy, move, skill, kept }) => {
       this.loop.hitStop(60);
@@ -655,15 +675,18 @@ export class Game {
       vfx.spray(at, 90, "lamp", 3.2, { homing: true });
       // Hold on his face while he forgets.
       this.beatLeft = 3.4;
-      // The fighter becomes the old man again, on the same spot.
-      this.enemyViews.get(enemy)?.dispose();
-      this.enemyViews.delete(enemy);
-      combat.enemies.splice(combat.enemies.indexOf(enemy), 1);
-      Object.assign(encounter.mentorAt, enemy.pos);
-      this.mentor.root.visible = true;
-      this.mentor.snap(encounter.mentorAt, combat.player.pos);
+      this.unmask(enemy);
       ui.set({ extract: null });
       this.toast(`Đã đoạt lại: ${card.name}`);
+    });
+    c.on("lowered", ({ enemy }) => {
+      const at = this.point(enemy, 1.4);
+      vfx.ring(at, 5, "lamp", 1.6);
+      vfx.spray(at, 60, "lamp", 2.2, { size: 1.2 });
+      this.beatLeft = 3.8;
+      this.unmask(enemy);
+      ui.set({ extract: null, blade: this.bladeView(), swallowed: [...combat.swallowed] });
+      this.toast("Ngươi hạ kiếm");
     });
     c.on("recalled", ({ enemy, move }) => {
       const at = this.point(enemy, enemy.def.height * 0.6);
@@ -739,6 +762,17 @@ export class Game {
     const { active } = this.memory.state;
     const options = active.filter((card) => card !== null && card.skill !== undefined && card.decay !== "Voided");
     this.ui.set({ arming: options.map((card) => previewBurn(card!, this.memory, this.npc, this.fate(card!))) });
+  }
+
+  /** The fighter becomes the old man again, on the same spot. */
+  private unmask(enemy: EnemyAI): void {
+    const { combat, encounter } = this;
+    this.enemyViews.get(enemy)?.dispose();
+    this.enemyViews.delete(enemy);
+    combat.enemies.splice(combat.enemies.indexOf(enemy), 1);
+    Object.assign(encounter.mentorAt, enemy.pos);
+    this.mentor.root.visible = true;
+    this.mentor.snap(encounter.mentorAt, combat.player.pos);
   }
 
   private endLesson(): void {
@@ -883,7 +917,7 @@ export class Game {
     const view = this.enemyViews.get(enemy);
     if (!view) return;
     const at = enemy.def.kind === "mentor" ? view.world("lantern_socket") : view.world("telegraph_pivot");
-    this.vfx.splat(at.clone(), enemy.def.kind === "boss" ? 0.8 : 0.5, "lamp", 0.24);
+    this.vfx.splat(at.clone(), enemy.def.kind === "boss" ? 1.1 : 0.7, "lamp", 0.24);
     if (!this.npc.state.hints) return;
     // The very first call is a lesson: the world slows down and says what to do.
     const lesson = !this.taught && !this.loop.manual;

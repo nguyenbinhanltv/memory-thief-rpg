@@ -16,6 +16,8 @@ export function StatusPanel({ state }: { state: UiState }) {
       <p className="support">
         {npc.defeated
           ? "Đã ngã xuống"
+          : npc.known
+            ? "Người nhớ ngươi. Không còn trợ lực."
           : npc.hollow
             ? "Không còn nhớ ngươi là ai"
           : npc.buff
@@ -102,7 +104,7 @@ export function ExtractPrompt({ game, extract }: { game: Game; extract: NonNulla
         <circle cx="32" cy="32" r="28" className="time" pathLength="1" />
       </svg>
       <kbd>E</kbd>
-      <p>{extract.available ? `Đoạt ${extract.move}` : "Không còn đòn để đoạt"}</p>
+      <p>{extract.available ? extract.label : "Không còn đòn để đoạt"}</p>
     </div>
   );
 }
