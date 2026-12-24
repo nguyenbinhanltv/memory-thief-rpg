@@ -1,6 +1,6 @@
 import { Color, DataTexture, DoubleSide, LinearFilter, MeshBasicMaterial, MeshDepthMaterial, MeshToonMaterial, RedFormat, Vector3 } from "three";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
-import { NOISE_GLSL } from "./inkErosionShader";
+import { erosionShared, NOISE_GLSL } from "./inkErosionShader";
 
 /** Uniforms every ink surface reads. Owned by WorldMemoryPass and the clock. */
 export const inkShared = {
@@ -10,7 +10,7 @@ export const inkShared = {
   /** Height in pixels of the target being drawn: point sizes depend on it, and the pond has its own. */
   uPixelHeight: { value: 800 },
   /** The two points the camera must always see: the ronin and the current opponent. */
-  uSeeA: { value: new Vector3() },
+  uSeeA: erosionShared.uSeeA,
   uSeeB: { value: new Vector3() },
 };
 

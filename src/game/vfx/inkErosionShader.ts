@@ -1,4 +1,4 @@
-import { AlwaysDepth, Color, DoubleSide, LessEqualDepth, NormalBlending, ShaderMaterial, Vector2 } from "three";
+import { AlwaysDepth, Color, DoubleSide, LessEqualDepth, NormalBlending, ShaderMaterial, Vector2, Vector3 } from "three";
 import type { Texture } from "three";
 
 /**
@@ -39,8 +39,10 @@ export type ErosionKind = keyof typeof EROSION_KIND;
 
 const vertexShader = /* glsl */ `
 varying vec2 vUv;
+varying vec3 vWorld;
 void main() {
   vUv = uv;
+  vWorld = (modelMatrix * vec4(position, 1.0)).xyz;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 }
 `;
@@ -58,7 +60,9 @@ uniform vec2 uAspect;
 uniform vec3 uColor;
 uniform vec3 uEdge;
 uniform sampler2D uMap;
+uniform vec3 uSeeA;       // shared: the ronin's chest
 varying vec2 vUv;
+varying vec3 vWorld;
 ${NOISE_GLSL}
 const float PI = 3.14159265;
 const vec3 INK = vec3(0.0194, 0.0232, 0.0222);  // #262A29, linear
@@ -108,16 +112,37 @@ void main() {
   rim = body * smoothstep(width * 0.18, 0.0, d);
   body *= step(r, 1.0);
 #elif KIND == 2
-  // Splat: ink thrown outward in fingers.
-  float fingers = ink_fbm(dir * 3.4 + uSeed * 3.0) * 0.62 + ink_noise(dir * 11.0 + uSeed) * 0.22;
-  float reach = (0.26 + fingers) * (1.0 - pow(1.0 - min(1.0, p * 2.4), 3.0));
-  float mass = smoothstep(reach, reach - 0.14, r);
+  // Splat: one wet mass, fingers that end in a bead, and beads that broke off.
+  float grow = 1.0 - pow(1.0 - min(1.0, p * 2.4), 3.0);
+  float d = r - (0.17 + 0.20 * ink_fbm(dir * 2.2 + uSeed * 3.0)) * grow;
+  for (int i = 0; i < 9; i++) {
+    vec2 id = vec2(float(i) * 3.7, uSeed);
+    float h = ink_hash(id), k = ink_hash(id + 5.3), b = ink_hash(id + 9.1);
+    float turn = (float(i) + 0.9 * h) * 0.6981;
+    vec2 axis = vec2(cos(turn), sin(turn));
+    float len = mix(0.30, 0.78, k * k) * grow;
+    float t = clamp(dot(c, axis) / max(len, 0.01), 0.0, 1.0);
+    float finger = length(c - axis * len * t) - mix(0.060, 0.014, t) - 0.045 * b * smoothstep(0.80, 1.0, t);
+    // Smooth union: surface tension rounds the joints
+    float join = max(0.07 - abs(d - finger), 0.0) / 0.07;
+    d = min(d, finger) - join * join * 0.0175;
+    d = min(d, length(c - axis * (len + 0.07 + 0.13 * h) * grow) - 0.034 * b * step(0.45, h));
+  }
+  d += (ink_noise(c * 15.0 + uSeed) - 0.5) * 0.022;
+  float mass = smoothstep(0.012, -0.012, d);
+  // The wet edge dries darker
+  paint *= mix(1.0, 0.55, smoothstep(-0.055, -0.012, d));
   float grit = ink_fbm(c * 5.0 + uSeed);
   float need = smoothstep(0.25, 1.0, p) * 1.1;
   // Thin in the middle so the body that was hit still reads, pooled along the fingers.
-  float pool = mix(0.30, 1.0, smoothstep(0.10, 0.62, r / max(reach, 0.05))) * mix(0.45, 1.0, smoothstep(0.28, 0.58, grit));
+  float pool = mix(0.30, 1.0, smoothstep(0.05, 0.36, r)) * mix(0.45, 1.0, smoothstep(0.28, 0.58, grit));
   body = mass * smoothstep(need, need + 0.12, grit + 0.32) * step(r, 0.98) * pool;
   rim = body * smoothstep(0.24, 0.0, grit + 0.32 - need);
+  // The instant of contact: a hot heart with a few rays, gone before the ink has finished flying.
+  float rays = 0.10 + 0.34 * pow(ink_noise(dir * 5.0 + uSeed * 2.0), 2.0);
+  float heart = smoothstep(rays, rays * 0.25, r) * smoothstep(0.55, 0.10, p);
+  body = max(body, heart);
+  rim = max(rim, heart);
 #elif KIND == 3
   // Memory card: burns from the lower corner, ember line first, then nothing.
   vec4 face = texture2D(uMap, vUv);
@@ -169,6 +194,20 @@ void main() {
   rim = body * smoothstep(0.55, 0.05, r);
 #endif
 
+#if KIND == 0 || KIND == 2
+  // Paint between the lens and the ronin thins out around him. Strokes behind him keep their weight.
+  vec3 ray = uSeeA - cameraPosition;
+  float len = length(ray);
+  ray /= len;
+  vec3 q3 = vWorld - cameraPosition;
+  float along3 = dot(q3, ray);
+  vec3 off3 = q3 - ray * along3;
+  off3.y *= 0.45;  // a standing figure, not a ball
+  float veil = smoothstep(0.42, 0.92, length(off3));
+  // The paint is brighter than white, so even a trace of it still reads as the stroke.
+  body *= mix(mix(0.07, 1.0, veil), 1.0, step(len - 0.15, along3));
+#endif
+
   body *= uOpacity;
   if (body < 0.004) discard;
 #if KIND == 3
@@ -191,6 +230,7 @@ void main() {
 export const erosionShared = {
   uScrub: { value: -1 },
   uInk: { value: 0 },
+  uSeeA: { value: new Vector3() },
 };
 
 export interface ErosionOptions {
@@ -225,6 +265,7 @@ export function createErosionMaterial(kind: ErosionKind, options: ErosionOptions
       uProgress: { value: 0 },
       uScrub: erosionShared.uScrub,
       uInk: erosionShared.uInk,
+      uSeeA: erosionShared.uSeeA,
       uSeed: { value: 0 },
       uOpacity: { value: 1 },
       uFill: { value: 0 },
