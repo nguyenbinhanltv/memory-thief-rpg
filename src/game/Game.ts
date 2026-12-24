@@ -796,7 +796,8 @@ export class Game {
     if (!watching && this.purgeIn > 0 && (this.purgeIn -= realDt) <= 0) this.openPurge();
     if (this.slowLeft > 0 && (this.slowLeft -= realDt) <= 0) this.loop.timeScale = 1;
     this.beatLeft = Math.max(0, this.beatLeft - realDt);
-    if (!watching && this.remark && (this.remark.left -= realDt) <= 0) {
+    // Nor does he talk over himself.
+    if (!watching && this.remark && (this.remark.left -= realDt) <= 0 && this.voiceLeft <= 0) {
       const { boss } = this.encounter;
       // Dead, on his knees or in the middle of his own name, he has something else to say.
       if (boss?.alive && boss.state !== "begging" && boss.state !== "fading" && boss.state !== "recite") this.bossSays("charred", { fires: this.remark.fires });
@@ -1231,8 +1232,9 @@ export class Game {
       this.enemyViews.get(enemy)?.hitFlash("#ff7a2e", 1, 1.6);
       vfx.spray(at, 70, "cinnabar", 3.4, { size: 1.2 });
       this.rig.punch(0.5);
-      // The first time, and when hardly anything is left to burn.
-      if (enemy.ash === 1 || enemy.ash === 3) this.remark = { left: REMARK, fires: enemy.ash };
+      // The first time, and when one is left that a hand can throw.
+      const left = memory.state.active.filter((card) => card?.skill && card.origin === "own" && card.decay !== "Voided").length;
+      if (enemy.ash === 1 || (enemy.ash === 3 && left === 1)) this.remark = { left: REMARK, fires: enemy.ash };
     });
     c.on("recite", ({ enemy, how }) => {
       if (how === "gone" || how === "start") vfx.vortex(this.point(enemy), 4, "spirit", 0.9);

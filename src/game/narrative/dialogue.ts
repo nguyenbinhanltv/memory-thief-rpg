@@ -23,6 +23,7 @@ export type Trigger =
   | "given"
   | "sign"
   | "way"
+  | "water"
   | "known"
   | "echo"
   | "bossHalf"
@@ -55,6 +56,8 @@ export interface LineCondition {
   thefts?: [number, number];
   /** Does the pond memory still hold anything? Wounds close by themselves only while it does. */
   pond?: boolean;
+  /** Has the evening burned? The pond may still show it. */
+  duskLost?: boolean;
   /** The Mentor recognised the ronin and the sword was lowered. */
   known?: boolean;
   /** Domain of the memory the ronin has just anchored, or the card itself. */
@@ -404,6 +407,8 @@ export const DIALOGUE: DialogueLine[] = [
     priority: 6,
     text: "Mờ quá. Con còn ở đó không?",
   },
+  { id: "purge-pond-last", trigger: "purge", when: { allegiance: "Ally", burnedCard: "ho-soi-trang", duskLost: true, worldLost: [2, 2] }, priority: 8, text: "Buổi chiều cuối cùng nằm dưới đó. Con vừa tát cạn nó." },
+  { id: "water-keeps", trigger: "water", when: { allegiance: "Ally", pond: true, duskLost: true }, text: "Trời mất màu rồi. Nhưng cúi xuống đi con: dưới nước vẫn còn buổi chiều ấy." },
   { id: "purge-world-3", trigger: "purge", when: { allegiance: "Ally", burned: "World", worldLost: [3, 9] }, priority: 7, text: "..." },
   {
     id: "purge-stranger",
@@ -421,6 +426,7 @@ export const DIALOGUE: DialogueLine[] = [
   { id: "weighed-stranger", trigger: "purge", when: { allegiance: "Stranger", weighed: "name" }, priority: 10, text: "Ngươi nhìn tờ giấy ấy rồi nhìn ta. Trên đó viết tên ai?" },
   { id: "purge-willing", trigger: "purge", when: { allegiance: "Ally", origin: "own", willing: [1, 1] }, priority: 9, text: "Tuyết Hành cũng bắt đầu như thế." },
   { id: "purge-willing-2", trigger: "purge", when: { allegiance: "Ally", origin: "own", willing: [2, 2] }, priority: 9, text: "Giờ con không cần ngã mới đốt nữa." },
+  { id: "purge-willing-world", trigger: "purge", when: { allegiance: "Ally", burned: "World", origin: "own", willing: [3, 9], worldLost: [0, 1] }, priority: 9, text: "Màu trời... con vừa ném đi cả một ngọn núi, mà chẳng ai ép con." },
   { id: "purge-willing-hostile", trigger: "purge", when: { allegiance: "Hostile", willing: [0, 9] }, priority: 9, text: "Thấy chưa. Chẳng ai ép ngươi cả." },
   { id: "purge-stranger-world", trigger: "purge", when: { allegiance: "Stranger", burned: "World", worldLost: [0, 1] }, priority: 5, text: "Trời vừa nhạt đi. Ngươi làm, phải không?" },
   { id: "purge-stranger-world-dark", trigger: "purge", when: { allegiance: "Stranger", burned: "World", worldLost: [2, 9] }, priority: 5, text: "Lại nhạt nữa." },

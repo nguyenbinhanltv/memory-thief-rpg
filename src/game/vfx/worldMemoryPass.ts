@@ -18,7 +18,7 @@ import {
 import type { PerspectiveCamera, Texture, WebGLRenderer } from "three";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
 import { erosionShared, NOISE_GLSL } from "./inkErosionShader";
-import { INK_FRONT_GLSL, inkDream, inkOrigin, inkSky, SKY_REACH } from "./inkFront";
+import { INK_FRONT_GLSL, inkDream, inkOrigin, inkPond, inkSky, POND_KEEPS_GLSL, SKY_REACH } from "./inkFront";
 import { inkShared } from "./inkMaterial";
 import { FULL_WORLD } from "./worldLayers";
 import type { WorldLayers } from "./worldLayers";
@@ -89,6 +89,7 @@ uniform vec3 uEye;
 varying vec2 vUv;
 ${NOISE_GLSL}
 ${INK_FRONT_GLSL}
+${POND_KEEPS_GLSL}
 const vec3 PAPER = vec3(0.871, 0.823, 0.737);   // #F0EADF, linear
 const vec3 INK = vec3(0.0194, 0.0232, 0.0222);  // #262A29, linear
 
@@ -122,7 +123,11 @@ void main() {
   // it back: warm bloom keeps its own colour, and goes with the lanterns when that card burns.
   vec3 at = worldAt(vUv);
   float ink = uInk > 0.0 ? ink_front(at, uInk) : 0.0;
+  // The water has its own memory of the evening, and keeps its colours as long as that lasts.
+  float keeps = uInk > 0.0 && abs(at.y - uInkPond.x) < 0.06 && length(at.xz) > 11.3 ? pond_keeps(at) : 0.0;
+  ink = min(ink, 1.0 - keeps);
   float wet = 4.0 * ink * (1.0 - ink) * (1.0 - ink_far(at));
+  wet *= 1.0 - smoothstep(0.02, 0.2, keeps) * smoothstep(16.0, 26.0, length(at - uEye));
   float warm = smoothstep(0.02, 0.26, glow.r - glow.b) * step(0.001, uInk);
   // So does gold, which is too thin to bloom. Embers have far less green in them, and stay seal red.
   float gold = smoothstep(0.70, 1.00, hdr.r - hdr.b) * smoothstep(0.28, 0.36, (hdr.g - hdr.b) / max(hdr.r - hdr.b, 1e-3)) * step(0.001, uInk);
@@ -153,7 +158,7 @@ void main() {
 
   // Drain the colour. Cinnabar holds on a little longer: it is the seal red that marks danger.
   float cinnabar = smoothstep(mix(0.22, 0.16, ink), mix(0.55, 0.40, ink), color.r - max(color.g, color.b));
-  vec3 drained = mix(vec3(luma), color, max(max(uSaturation, warm), cinnabar * 0.72));
+  vec3 drained = mix(vec3(luma), color, max(max(uSaturation, max(warm, keeps)), cinnabar * 0.72));
 
   // Ink on parchment: tones pulled apart, with the wash edge broken by paper fibre.
   float fibre = ink_fbm(vUv / uTexel * 0.012 / uPixel) - 0.5;
@@ -262,6 +267,7 @@ export class WorldMemoryPass {
           uInkOrigin: inkOrigin,
           uInkSky: inkSky,
           uInkDream: inkDream,
+          uInkPond: inkPond,
         },
         vertexShader: vertex,
         fragmentShader: compositeFragment,

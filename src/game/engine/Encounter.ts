@@ -34,6 +34,8 @@ export const EULOGY = 3.6;
 /** The master waits this long after the last soldier, and the boss a while longer. */
 const BREATH = 1.8;
 const BOSS_COMES = 5.2;
+/** The first word about a burned evening is about the ronin. This much later he looks down. */
+const LOOKS = 6;
 /** Long enough to read and hear a line of his before the next one may follow. */
 const HEARD = 3.2;
 /** How much later the second soldier of a pair arrives, when he does. */
@@ -69,6 +71,11 @@ export class Encounter {
   private stood = 0;
   /** The master has had his word at the gate. */
   private led = false;
+  /** Seconds until the master looks at the water: the evening has burned, and it is still down there. */
+  private look: number | null = null;
+  /** When half of the boss's name went. A fire can do that, and then the word about the fire is louder than the warning. */
+  private halvedAt = -1;
+  private unwarned = false;
   /** Seconds the boss has been asking for a name. */
   private asked = 0;
   /** Seconds until the master greets the pupil who has come back. */
@@ -93,8 +100,18 @@ export class Encounter {
     });
     combat.events.on("begging", () => (npc.pleading = true));
     combat.events.on("frayed", ({ on }) => on && npc.bark("frayed"));
-    npc.events.on("line", () => (this.sinceLine = 0));
-    combat.events.on("halved", () => npc.bark("bossHalf"));
+    npc.events.on("line", ({ id }) => {
+      this.sinceLine = 0;
+      if (id.startsWith("half-")) this.unwarned = false;
+      else if (this.halvedAt === this.time) this.unwarned = true;
+    });
+    memory.events.on("purge", ({ card }) => {
+      if (card.layer === "twilight") this.look = LOOKS;
+    });
+    combat.events.on("halved", () => {
+      this.halvedAt = this.time;
+      npc.bark("bossHalf");
+    });
     combat.events.on("recite", ({ enemy, how }) => {
       if (how === "start" && enemy.readings === 1) npc.bark("recite");
     });
@@ -123,6 +140,7 @@ export class Encounter {
     this.sinceLine += dt;
     // Nobody changes sides or draws a staff over a dying man.
     if (this.eulogy <= 0) this.npc.update(dt);
+    this.lookDown(dt);
     const { player, enemies } = this.combat;
     const quiet = enemies.every((e) => !e.alive);
     // Nothing arrives and nothing ends while somebody is talking.
@@ -155,6 +173,7 @@ export class Encounter {
         break;
       }
       case "boss":
+        if (this.unwarned && this.sinceLine >= HEARD && this.boss?.alive && this.boss.state !== "begging") this.npc.bark("bossHalf");
         if (this.boss?.state === "begging") {
           const before = this.asked;
           this.asked += dt;
@@ -198,6 +217,13 @@ export class Encounter {
         break;
     }
     if (this.stage === "boss") this.mentorDown();
+  }
+
+  private lookDown(dt: number): void {
+    if (this.look === null || this.npc.inConversation || this.npc.hushed || this.npc.pleading || this.welcome > 0) return;
+    if ((this.look = Math.max(0, this.look - dt)) > 0 || this.sinceLine < HEARD) return;
+    this.look = null;
+    this.npc.bark("water");
   }
 
   /** Nobody is thrown out of the story. It ends where the ronin walks out of it. */
@@ -281,6 +307,9 @@ export class Encounter {
     this.asked = this.welcome = 0;
     this.way = this.free = this.led = false;
     this.stood = 0;
+    this.look = null;
+    this.unwarned = false;
+    this.halvedAt = -1;
     this.sinceLine = 99;
     this.straggler = null;
     this.lessonLost = false;

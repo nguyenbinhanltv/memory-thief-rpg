@@ -10,6 +10,7 @@ import { rememberEnding, seenEndings } from "../src/game/narrative/seenEndings";
 import { objectiveFor } from "../src/game/narrative/objective";
 import type { SpokenLine } from "../src/game/narrative/NPCSystem";
 import type { SkillId } from "../src/game/types";
+import { createRun } from "./helpers";
 
 function setup() {
   const memory = new MemoryEngine();
@@ -476,6 +477,42 @@ describe("The question", () => {
     }
   });
 
+  it("finds the burned evening in the water, and misses it there when that burns too", () => {
+    const run = createRun();
+    const said: string[] = [];
+    run.npc.events.on("line", (line) => said.push(line.id));
+    const wait = (seconds: number) => {
+      for (let t = 0; t < seconds; t += 1 / 60) run.encounter.update(1 / 60);
+    };
+    const price = () => previewBurn(run.memory.find("ho-soi-trang")!, run.memory, run.npc).body.join(" ");
+    expect(price()).not.toContain("còn trong nước");
+    run.memory.purge("hoang-hon");
+    expect(price()).toContain("Màu trời cuối cùng còn trong nước cũng mất.");
+    // First what it means that he did it, and only then the water.
+    wait(5.5);
+    expect(said).not.toContain("water-keeps");
+    wait(1);
+    expect(said.at(-1)).toBe("water-keeps");
+    run.memory.purge("ho-soi-trang");
+    expect(said.at(-1)).toBe("purge-pond-last");
+    wait(20);
+    expect(said.filter((id) => id === "water-keeps")).toHaveLength(1);
+
+    // No pond, no evening in it.
+    const dry = createRun();
+    const words: string[] = [];
+    dry.npc.events.on("line", (line) => words.push(line.id));
+    dry.memory.purge("ho-soi-trang");
+    dry.memory.purge("hoang-hon");
+    for (let t = 0; t < 12; t += 1 / 60) dry.encounter.update(1 / 60);
+    expect(words).not.toContain("water-keeps");
+    expect(words).not.toContain("purge-pond-last");
+    // With the third there is nothing left to say.
+    const { memory, last } = setup();
+    for (const id of ["hoang-hon", "den-long", "ho-soi-trang"]) memory.purge(id);
+    expect(last().id).toBe("purge-world-3");
+  });
+
   it("reads the board over the gate as it is now", () => {
     const sign = (...burned: string[]) => {
       const { memory, npc, last } = setup();
@@ -607,7 +644,9 @@ describe("Endings", () => {
     expect(tell(world)).toContain("nắm tay áo");
     expect(tell(world, { fires: 3 })).toContain("không kể lại được");
     expect(tell(["ten-su-phu"], { fires: 3, mentorDefeated: true })).toContain("thắng vì ai");
-    expect(tell([...world, "ten-su-phu", "loi-the"], { fires: 4 })).toContain("thắng vì ai");
+    // Nobody is left to stand there, or he knows very well for whom.
+    expect(tell([...world, "ten-su-phu", "loi-the"], { fires: 4 })).toBe(ENDINGS["no-self"].text);
+    expect(tell(["loi-the"], { fires: 3, mentorDefeated: true })).toContain("vẫn nhớ tên người");
     expect(tell([...world, "ten-su-phu", "loi-the"], { fires: 4, survived: false })).toContain("Kẻ Vô Danh");
     expect(tell(["nhat-thiem"], { fires: 2 })).toMatch(/^Ngươi quên/);
     // What the boss could not say on his knees he cannot say on the last page either.

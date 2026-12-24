@@ -1937,6 +1937,25 @@ describe("The fire that wins", () => {
     expect(last.combat.answer).toBeNull();
   });
 
+  it("does not drown the warning when it takes half his name", () => {
+    const run = duel("boss");
+    const { combat, encounter, enemy, memory, npc } = run;
+    encounter.boss = enemy;
+    encounter.stage = "boss";
+    const said: string[] = [];
+    npc.events.on("line", (line) => said.push(line.id));
+    enemy.hp = 900;
+    memory.purge("nhat-thiem", true);
+    expect(enemy.enraged).toBe(true);
+    // Both in one moment, and the box holds the second.
+    expect(said).toEqual(["half-ally", "purge-willing"]);
+    combat.composure = 100;
+    for (let t = 0; t < 3.4; t += FIXED_STEP) encounter.update(FIXED_STEP);
+    expect(said).toEqual(["half-ally", "purge-willing", "half-ally"]);
+    for (let t = 0; t < 8; t += FIXED_STEP) encounter.update(FIXED_STEP);
+    expect(said.filter((id) => id === "half-ally")).toHaveLength(2);
+  });
+
   it("is on the price tag only while it is true", () => {
     const { combat, enemy, memory, npc } = duel("boss");
     const card = memory.find("hoang-hon")!;

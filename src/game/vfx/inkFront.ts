@@ -6,6 +6,9 @@ export const inkOrigin = { value: new Vector2(0, 0) };
 /** How far the sky has turned. The ground has its own value: see WorldLayers. */
 export const inkSky = { value: 0 };
 
+/** The pond: the height of its water, and how much of its memory is left. */
+export const inkPond = { value: new Vector2(0, 0) };
+
 /** 0..1: the loss on screen is only being thought about, and how far that thought has breathed. */
 export const inkDream = { value: new Vector2(0, 0) };
 
@@ -40,6 +43,24 @@ float ink_front(vec3 w, float ink) {
   float reach = clamp(mix(ground, sky, far), 0.0, 1.0);
   float soft = mix(0.06, 0.20, far);
   return smoothstep(reach - soft, reach + soft, ink * (1.04 + 2.0 * soft) - soft - 0.02);
+}
+`;
+
+/**
+ * How much of the water still shows the evening that has burned: 1 is all of it. The pond remembers for itself. As it
+ * forgets, only pools are left along the stone, and then nothing. The pond and the final grade share it, so that both
+ * have one edge. Needs NOISE_GLSL first.
+ */
+export const POND_KEEPS_GLSL = /* glsl */ `
+uniform vec2 uInkPond;
+float pond_keeps(vec3 w) {
+  if (uInkPond.y <= 0.0) return 0.0;
+  float off = max(length(w.xz) - 11.6, 0.0);
+  float pools = ink_fbm(w.xz * 0.17 + 5.0) * 0.75 + ink_noise(w.xz * 1.1) * 0.08;
+  float need = 0.04 + pools * 0.70 + 0.62 * smoothstep(2.0, 40.0, off);
+  float soft = 0.03 + 0.12 * smoothstep(10.0, 34.0, off);
+  // The mist over the far water has no memory, or its edge would be a line across the picture.
+  return smoothstep(need - soft, need + soft, uInkPond.y * 1.06) * (1.0 - smoothstep(28.0, 40.0, off));
 }
 `;
 

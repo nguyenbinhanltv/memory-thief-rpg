@@ -406,6 +406,7 @@ export class NPCSystem {
       (when.echoes === undefined || (this.echoes >= when.echoes[0] && this.echoes <= when.echoes[1])) &&
       (when.thefts === undefined || (this.thefts >= when.thefts[0] && this.thefts <= when.thefts[1])) &&
       (when.pond === undefined || this.memory.layerStrength("reflection") > 0 === when.pond) &&
+      (when.duskLost === undefined || (this.memory.layerStrength("twilight") === 0) === when.duskLost) &&
       (when.willing === undefined ||
         (this.lastPurge?.willing === true && this.willing >= when.willing[0] && this.willing <= when.willing[1])) &&
       (when.weighed === undefined || when.weighed === this.weighed) &&

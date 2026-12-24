@@ -121,6 +121,7 @@ async function playToEnding(prefer) {
             const d = Math.hypot(foe.x - s.player.x, foe.z - s.player.z);
             m.place(s.player.x + ((foe.x - s.player.x) / d) * 0.07, s.player.z + ((foe.z - s.player.z) / d) * 0.07);
           } else if (foe) m.attack();
+          else if (s.way) m.place(0, -8, Math.PI);
           if (t % 80 === 0) for (let k = 0; k < 5; k++) m.skill(k);
         }
         m.advance(1);
@@ -137,6 +138,19 @@ async function playToEnding(prefer) {
     } else if (phase !== "playing") throw new Error(`Unexpected phase ${phase}`);
   }
   throw new Error("The run never ended");
+}
+
+/** Out through the gate, on foot from the middle of the courtyard. */
+async function leave() {
+  await until((s) => s.way !== null, 1200);
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    // The other pupil makes room first, if there is one.
+    if (m.snapshot().pupil) m.advance(240);
+    m.place(0, -4.5, Math.PI);
+    m.walk(0, -1, 50);
+  });
+  return until((s) => s.phase === "ended", 400);
 }
 
 try {
@@ -717,7 +731,7 @@ try {
   check("reclaim: the card comes back unburned, in his words", hollow.charred === 0 && hollow.words.startsWith("Ta nhặt nó ở bãi tha ma"), hollow.words);
   check("reclaim: the Bond is back, cracked and stolen", hollow.deck.some((c) => c.id === "ten-su-phu" && c.decay === "Fractured" && c.origin === "stolen"));
   check("reclaim: the Mentor stops fighting and knows nobody", hollow.npc.hollow && !hollow.npc.engaged && hollow.enemies.every((e) => e.kind !== "mentor"), hollow.npc.line);
-  await until((s) => s.phase === "ended", 700);
+  await leave();
   // The camera glides to the last picture and the master walks into it.
   await step(240);
   await shot("ending-thief");
@@ -759,7 +773,7 @@ try {
   const mercy = await state();
   await shot("bond-known");
   check("mercy: he knows you, and nobody fights", mercy.npc.known && mercy.npc.allegiance === "Ally" && mercy.npc.line === "known" && mercy.enemies.length === 0, mercy.npc.line);
-  await until((s) => s.phase === "ended", 900);
+  await leave();
   await step(240);
   await shot("ending-known");
   check("mercy: the run ends with somebody who remembers", (await state()).summary?.ending === "known");
@@ -1650,7 +1664,7 @@ try {
     `robe ${(onStone.dark * 100).toFixed(0)}%, names missing ${(untouched * 100).toFixed(1)}% -> ${(burntAway * 100).toFixed(1)}%, ${JSON.stringify(greeted.boss)}`,
   );
   const besideHim = [Math.hypot(greeted.master.at.x - greeted.enemies[0].x, greeted.master.at.z - greeted.enemies[0].z)];
-  await until((s) => s.phase === "ended", 900);
+  await leave();
   await step(240);
   const three = await state();
   await shot("ending-given");
@@ -1816,7 +1830,8 @@ try {
       let lit = 0;
       let top = 0;
       for (let i = 0; i < px.length; i += 4) {
-        if (px[i] <= 190 || px[i] - px[i + 2] <= 45) continue;
+        // Brighter than the evening in the water, which stays.
+        if (px[i] <= 225 || px[i] - px[i + 2] <= 45) continue;
         lit += 1;
         top = Math.max(top, px[i]);
       }
@@ -1914,7 +1929,7 @@ try {
     m.step(300);
   });
   await page.keyboard.down("KeyA");
-  await until((s) => s.phase === "ended", 1200);
+  await leave();
   await step(1);
   // The fight faced south and the last picture faces north: it has to be there at once.
   const cut = (await state()).player.frame;

@@ -99,7 +99,8 @@ function ownWords(memory: MemoryEngine, { ending, survived, mentorDefeated, ment
   if (!survived && ending === "no-self") {
     return "Không còn gì để đốt. Sáng mai dưới cổng núi có thêm một Kẻ Vô Danh, tay cầm thanh kiếm không nhớ là của ai.";
   }
-  if (fires >= 3 && survived && (ending === "fragment" || ending === "no-self")) {
+  // Only while somebody is still standing there, and only when the name is gone.
+  if (fires >= 3 && survived && ending === "fragment" && memory.bondStrength("name") === 0) {
     return "Ngươi thắng nhanh lắm. Ngươi đứng giữa sân, cố nhớ mình đã thắng vì ai.";
   }
   if (ending === "given" && memory.cards().some((card) => card.given && !card.whole)) {
