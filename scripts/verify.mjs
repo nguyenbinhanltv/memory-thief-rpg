@@ -1005,9 +1005,61 @@ try {
   await shot("ending-no-self");
   check("burning every World and Bond memory ends in No-Self", empty.summary.ending === "no-self", `mentor ${empty.summary.mentor}, defeated ${empty.summary.mentorDefeated}`);
 
+  // ---------------------------------------------------------------- the last page tells the truth
+  /** Ends a run in which the named cards burned. The master joins and falls when a Bond went. */
+  const endWith = async (burned, survive = true) => {
+    await run(
+      ([cards, wins]) => {
+        const m = window.__MEMORY_THIEF__;
+        m.setCamera("follow");
+        m.restart();
+        m.step(20);
+        m.boss();
+        m.step(120);
+        for (const [domain, id] of cards) m.forcePurge(domain, id);
+        m.step(200);
+        if (wins) m.hurt(5000);
+        for (let i = 0; i < 4000 && m.snapshot().phase !== "ended"; i++) {
+          const master = m.snapshot().enemies.find((e) => e.kind === "mentor" && e.hp > 0);
+          if (wins && master) m.hurt(5000);
+          if (wins) m.rest();
+          else if (m.snapshot().phase === "playing" && i % 60 === 0) m.lethal();
+          m.advance(1);
+        }
+      },
+      [burned, survive],
+    );
+    await step(60);
+    return state();
+  };
+  const EVERYTHING = [["World", "hoang-hon"], ["World", "ho-soi-trang"], ["World", "den-long"], ["Bond", "ten-su-phu"], ["Bond", "loi-the"], ["Combat", "nhat-thiem"], ["Combat", "nguyet-luan"]];
+  const nobody0 = await endWith(EVERYTHING);
+  await step(440);
+  const nobody1 = await state();
+  await shot("ending-sword");
+  check(
+    "in No-Self only a sword is left",
+    nobody0.summary.ending === "no-self" && nobody0.last.ronin && nobody0.last.sword === null && !nobody1.last.ronin && nobody1.last.sword === "katana" && nobody1.last.lamp === null,
+    `${JSON.stringify(nobody0.last)} -> ${JSON.stringify(nobody1.last)}`,
+  );
+  const fell = await endWith(EVERYTHING, false);
+  await step(440);
+  check("whoever fell still stands there with a sword he does not know", fell.summary.ending === "no-self" && !fell.summary.survived && (await state()).last.ronin && (await state()).last.sword === null, JSON.stringify((await state()).last));
+  const widow = await endWith([["Bond", "loi-the"]]);
+  await step(120);
+  await shot("ending-lamp");
+  const lamp = (await state()).last.lamp;
+  check("a lamp still burns where the master fell", widow.summary.mentorDefeated && lamp !== null && Math.abs(lamp.x) < 0.95 && Math.abs(lamp.y) < 0.95, JSON.stringify(lamp));
+  await run(() => window.__MEMORY_THIEF__.restart());
+  await step(5);
+  const fresh = (await state()).last;
+  check("and a new run knows nothing of it", fresh.ronin && fresh.sword === null && fresh.lamp === null);
+  // The title of the next check belongs to somebody who burned everything.
+  await endWith(EVERYTHING);
+
   await page.reload();
   await page.locator(".seen").waitFor();
-  check("the title remembers the endings already seen", (await page.locator(".seen li[data-seen]").count()) === 4, await page.locator(".seen h2").innerText());
+  check("the title remembers the endings already seen", (await page.locator(".seen li[data-seen]").count()) === 5, await page.locator(".seen h2").innerText());
 
   const blank = await shot("title-blank", { x: 0.55, y: 0, width: 0.4, height: 0.35 });
   check("after No-Self the title is a blank page", blank.saturation < 0.12, `saturation ${blank.saturation.toFixed(2)}`);

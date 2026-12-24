@@ -14,6 +14,7 @@ import type { Allegiance, BladeId, Vec2 } from "../types";
 import { createDress, dress } from "./Assets";
 import type { AssetName, Assets, Dress } from "./Assets";
 import { deathTime, dissolve } from "./dissolve";
+import { holds } from "./LastPicture";
 
 const SPECIES: Record<EnemyKind | "ronin", { asset: AssetName; base: BaseId; glow: [string, number]; blade: BladeId | null }> = {
   ronin: { asset: "ronin", base: "ronin", glow: ["#ffffff", 1], blade: null },
@@ -142,6 +143,8 @@ export class RoninView extends Actor {
   private cloakGone = 0;
   private cloakTarget = 0;
   private readonly blades = new Map<BladeId, Object3D>();
+  private readonly scarf: InkMaterial;
+  private gone = 0;
 
   constructor(scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry) {
     super("ronin", assets, materials, registry);
@@ -154,6 +157,7 @@ export class RoninView extends Actor {
       this.blades.set(id, blade);
     }
     const scarf = materials.surface("cloth");
+    this.scarf = scarf;
     const socket = this.socket("scarf_socket");
     for (const side of [-1, 1]) {
       this.cloths.push(
@@ -179,7 +183,18 @@ export class RoninView extends Actor {
     if (immediate) this.cloakGone = this.cloakTarget;
   }
 
+  /** The last page of Vô Ngã: nobody is left to stand there. 0 = whole, 1 = nothing. */
+  leave(gone: number): void {
+    if (gone === this.gone) return;
+    this.gone = gone;
+    this.setErode(gone);
+    this.scarf.ink.uErode.value = gone;
+    this.root.visible = gone < 1;
+    for (const cloth of this.cloths) cloth.mesh.visible = gone < 1;
+  }
+
   snap(player: Player): void {
+    this.leave(0);
     this.hitFlash("#ffffff", 0);
     this.place(player.pos, player.pos, player.yaw, player.yaw, 1);
     this.puppet.settle(this.pose(player));
@@ -190,7 +205,7 @@ export class RoninView extends Actor {
   update(player: Player, simDt: number, realDt: number, alpha: number, held: number): void {
     this.place(player.prev, player.pos, player.prevYaw, player.yaw, alpha);
     this.puppet.update(simDt, this.pose(player));
-    for (const [id, blade] of this.blades) blade.visible = id === player.blade.id;
+    for (const [id, blade] of this.blades) blade.visible = id === player.blade.id && holds(this.gone);
     this.root.updateMatrixWorld(true);
     for (const cloth of this.cloths) {
       // A cloak that is not there needs no solver, and must not come back mid-swing.
@@ -200,7 +215,7 @@ export class RoninView extends Actor {
     this.tear(held ? 0.055 + 0.035 * held : 0, realDt);
     this.cloakGone += (this.cloakTarget - this.cloakGone) * (1 - Math.exp(-realDt * 1.8));
     this.cloakMaterial.ink.uErode.value = this.cloakGone;
-    this.cloak.mesh.visible = this.cloakGone < 0.99;
+    this.cloak.mesh.visible = this.cloakGone < 0.99 && this.gone < 1;
     this.fade(realDt);
   }
 
@@ -312,8 +327,13 @@ export class MentorView extends Actor {
   }
 
   /** The lamp follows whoever holds the staff now; `null` when he has fallen. `boost` announces a flare. */
-  carry(holder: Actor | null, realDt: number, boost = 0): void {
-    if (holder) holder.world("lantern_socket", this.lamp.position);
+  carry(holder: Actor | Vector3 | null, realDt: number, boost = 0): void {
+    if (holder instanceof Vector3) {
+      // The staff lies on the stone, and nobody has put the light out.
+      this.lamp.position.copy(holder);
+      this.lamp.color.set(LAMP.Ally.color);
+      this.reach = 2.4;
+    } else if (holder) holder.world("lantern_socket", this.lamp.position);
     this.flicker += realDt;
     const want = holder ? this.reach * (0.92 + 0.08 * Math.sin(this.flicker * 8.3)) * (1 + boost) : 0;
     this.lamp.intensity += (want - this.lamp.intensity) * (1 - Math.exp(-realDt * 6));

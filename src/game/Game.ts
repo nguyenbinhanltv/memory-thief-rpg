@@ -37,6 +37,7 @@ import type { Tone } from "./vfx/Vfx";
 import { BLANK_WORLD, worldLayers } from "./vfx/worldLayers";
 import { WorldMemoryPass } from "./vfx/worldMemoryPass";
 import { EnemyView, MentorView, RoninView } from "./world/ActorView";
+import { LastPicture } from "./world/LastPicture";
 import { Arena } from "./world/Arena";
 import { Assets } from "./world/Assets";
 import { deathTime } from "./world/dissolve";
@@ -83,6 +84,7 @@ export class Game {
   private assets!: Assets;
   private ronin!: RoninView;
   private mentor!: MentorView;
+  private last!: LastPicture;
   private readonly enemyViews = new Map<EnemyAI, EnemyView>();
   private readonly spawnMentor: Vec2 = { x: 0, z: 0 };
   private readonly watchPoint: Vec2 = { x: 0, z: 0 };
@@ -256,6 +258,7 @@ export class Game {
     this.vfx = new Vfx(this.scene, this.rig.camera, this.assets, this.registry);
     this.ronin = new RoninView(this.scene, this.assets, this.materials, this.registry);
     this.mentor = new MentorView(this.scene, this.assets, this.materials, this.registry);
+    this.last = new LastPicture(this.scene, this.assets, this.materials, this.registry);
     this.combat = new CombatSystem(this.memory, this.npc, () => this.random());
     this.encounter = new Encounter(this.combat, this.npc, this.memory, {
       player: this.spawnPlayer,
@@ -306,6 +309,7 @@ export class Game {
     // Whoever burned everything last time finds the title still blank. Colour comes back when he walks in.
     this.pass.setTarget(phase === "title" && this.npc.last === "no-self" ? BLANK_WORLD : worldLayers(this.memory), true);
     this.arena.reset(this.pass);
+    this.last.reset();
     this.pass.setOrigin(0, 0);
     this.pass.wound = 0;
     this.pass.focus = 0;
@@ -441,6 +445,13 @@ export class Game {
     return this.sound.state;
   }
 
+  /** What the last page shows, for checks. */
+  get lastPage() {
+    const lamp = this.last?.lamp;
+    const at = lamp && this.rig.look3d(lamp.x, lamp.y, lamp.z);
+    return { ronin: this.ronin?.root.visible ?? true, sword: this.last?.standing ?? null, lamp: at ? { x: at.x, y: at.y } : null };
+  }
+
   /** Pictures drawn so far. */
   get drawn(): number {
     return this.frames;
@@ -495,6 +506,7 @@ export class Game {
       const { mentorAt } = this.encounter;
       player.yaw += angleDelta(player.yaw, Math.atan2(mentorAt.x - player.pos.x, mentorAt.z - player.pos.z)) * (1 - Math.exp(-realDt * 6));
     }
+    this.ronin.leave(this.last.update(realDt));
     this.ronin.update(player, simDt, realDt, alpha, this.combat.swallowed.length);
     const paper = this.pass.current.ink > 0.3;
     if (this.ronin.footfall) {
@@ -519,7 +531,7 @@ export class Game {
     const fighter = foe && this.enemyViews.get(foe);
     const flare = foe?.move?.id === "m_flare" && foe.state === "windup" ? foe.phase * 1.8 : 0;
     // On the last page a master who was still fighting is out of the picture, and so is his red light.
-    const bearer = this.lastPlace && foe?.alive ? null : (fighter ?? (this.npc.state.defeated ? null : this.mentor));
+    const bearer = this.last.lamp ?? (this.lastPlace && foe?.alive ? null : (fighter ?? (this.npc.state.defeated ? null : this.mentor)));
     this.mentor.carry(bearer, realDt, flare);
     this.chest.set(this.ronin.root.position.x, 1.2, this.ronin.root.position.z);
     this.vfx.update(simDt, alpha, this.chest, this.npc.state.hints ? PARRY_LEAD.called : PARRY_LEAD.alone, (enemy) => this.glint(enemy));
@@ -550,7 +562,7 @@ export class Game {
       name: memory.bondStrength("name"),
       // Whoever won is still standing there on the last page. The drums are not.
       fight: phase === "title" || phase === "ended" || !foes.length ? 0 : foes.some((e) => e.def.kind !== "grunt") ? 2 : 1,
-      hush: this.encounter.hushed,
+      hush: this.encounter.hushed || this.last.empty,
       frayed: combat.frayed && phase === "playing",
       pace: phase === "purge" ? 0.1 : this.loop.timeScale,
       halted: this.halted,
@@ -686,6 +698,7 @@ export class Game {
       combat.settle();
       this.ronin.snap(player);
       for (const view of this.enemyViews.values()) view.root.visible = false;
+      this.last.begin(summary, player.blade.id, player.pos, this.rig.calm);
       const firstTime = rememberEnding(summary.ending);
       this.autoMentor = false;
       this.rig.mode = "ending";
