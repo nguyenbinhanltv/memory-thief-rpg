@@ -3,71 +3,6 @@
 Details for the open items in [memory-log.md](memory-log.md), from the review of the state after round 7.
 Every bug here was checked by a second reader. File names and lines refer to the code at that time.
 
-## Lines that are false in the run they describe, and a talk that ends itself
-
-*bug* · `src/game/narrative/NPCSystem.ts`, `src/game/narrative/endings.ts`, `src/game/narrative/dialogue.ts`, `tests/npc.test.ts`
-
-**Why.** Verified.
-(5) Encounter.update() calls npc.update() every tick, so a Stranger you are talking to turns Hostile mid-sentence: bark() clears `talking` and the answers vanish.
-(1) endingText() returns the fixed 'Ngươi quên vài đường kiếm, quên vài buổi chiều' for nearly every remembered run. verify/ending-remembered.png shows it above three World cards marked 'Nguyên vẹn', and a run with zero burns gets the same text.
-(2) After burning a stolen move, after-fear still claims he has counted nothing, because combatLost is only set for his own lessons.
-(3) after-greet asks whether he remembers a name he already said aloud at bossIntro.
-(4) Falling with nothing left to burn prints the survivor's No-Self text.
-
-**How.**
-
-Order: (5), (1), (2), then (3) and (4).
-
-(5) NPCSystem.update(): first line `if (this.talking) return;`. Both `turning` and `drawIn` then wait for the end of the sentence.
-
-(1) endingText, ending 'remembered': keep the all-World-burned variant first. Otherwise read memory.state.log entries of kind 'purged'. The log is needed because a Voided card can be overwritten by a theft.
-- No entries: 'Ngươi không đốt gì cả. Vết nào ngươi cũng nhớ, vết nào cũng đau, và vết nào cũng là của ngươi.'
-- Otherwise build parts without duplicates: any Combat entry -> 'quên vài đường kiếm'; cardId hoang-hon -> 'quên một buổi chiều'; ho-soi-trang -> 'quên một mặt hồ'; den-long -> 'quên một đêm hội'. Text: `Ngươi ${parts.join(', ')}. Nhưng ngươi còn biết ai cầm đèn đi trước mình, và ngươi thưa khi người ấy gọi tên.`
-
-(2) after-fear: 'Mỗi lần con đốt thứ của chính mình, ta đều đếm. Hôm nay ta chưa phải đếm lần nào.'
-
-(3) The choice label 'Người còn nhớ tên nó không?' becomes 'Tên ấy là người đặt cho nó à?'. after-name becomes 'Tuyết Hành. Ta đặt vào một sáng tuyết. Từ giờ con giữ giúp ta.'
-
-(4) endingText, ending 'no-self' and !survived (after the existing kept-card case): 'Không còn gì để đốt. Sáng mai dưới cổng núi có thêm một Kẻ Vô Danh, tay cầm thanh kiếm không nhớ là của ai.'
-
-Wording, same commit:
-- ally-parry, last sentence -> 'Đòn con lấy rồi, nó không dùng được nữa.'
-- after-world -> 'Nắm lấy tay áo ta. Đường xuống núi không còn như con nhớ đâu.'
-Leave hollow-talk as it is.
-
-Tests: change the expectation at tests/npc.test.ts line 255 (zero burns). Add a table for endingText: no burns, only Combat, each single World card, both domains, all World, fallen. Add: purge a Bond, npc.talk(), update(30) -> still Stranger and inConversation; closeTalk(), update(9.1) -> Hostile.
-
-**Done when.** In the table test every ending text names exactly the losses that happened. verify/ending-remembered.png (Combat burned, World whole) no longer mentions afternoons. A Stranger never turns on you while the answer list is open.
-
-## The third way: he recognises you, you lower the sword (new ending 'Còn Người Nhớ')
-
-*dialogue* · `src/game/combat/CombatSystem.ts`, `src/game/engine/MemoryEngine.ts`, `src/game/engine/Encounter.ts`, `src/game/narrative/NPCSystem.ts`, `src/game/narrative/dialogue.ts`, `src/game/narrative/endings.ts`, `src/game/Game.ts`, `src/ui/Hud.tsx`, `scripts/verify.mjs`, `tests/npc.test.ts`, `tests/combat.test.ts`, `README.md`
-
-**Why.** After the third parry the hostile master says 'Đừng đỡ nữa. Ta sắp nhớ ra rồi.', but the player cannot act on it: above half strength E gives extractFailed and the prompt reads 'Không còn đòn để đoạt'. He can only be killed or robbed. The Memory Thief ending ('Ngươi nhớ người. Người không còn nhớ ngươi') has no mirror image.
-
-**How.**
-
-RULE. CombatSystem.yields(enemy) = enemy.def.kind === 'mentor' && npc.recognised && !reclaimable(enemy). Three parries without cutting him below half and E means mercy; below half E still means theft. Encounter's 'parry' listener runs before Game's, so `recognised` is already true when the third prompt is drawn.
-
-PRICE, printed on the prompt: 'Buông kiếm, và mọi đòn đã đoạt' ('Buông kiếm xuống' if nothing was stolen). ExtractPrompt takes a finished label instead of always writing 'Đoạt'. MemoryEngine.letGo() sets every living stolen Combat card in `active` to null and logs kind 'released', note 'Buông xuống cùng thanh kiếm'. CombatSystem forgets swallowed ones, sends each to its living owner through recall()/'recalled', and resets the blade to katana.
-
-CODE. tryExtract, right after the reclaim branch: if yields -> letGo(), enemy.leave(), npc.recognise(), emit 'lowered', return true. NPCSystem.recognise(): drawIn = null; patch { allegiance: 'Ally', buff: null, hints: false, turning: null, engaged: false, known: true }; emit 'allegiance'; bark('known'). onPurge: a Bond burned while `known` only barks and never turns him again. Game: move the body swap out of the 'reclaim' handler into unmask(enemy) and reuse it; beatLeft = 3.4; the lamp goes amber through the allegiance event. reset() clears known.
-
-LINES (LineCondition.known; the talk lines need priority 12 to beat the after-* lines).
-- known: 'Là con. Ta nhận ra rồi. Con quên ta cũng được, ta nhớ cho cả hai.' / worldLost 2+: 'Là con. Đứng gần đèn.'
-- talk: 'Con nhìn ta như nhìn người qua đường. Không sao. Hồi ta mới nhặt con về, con cũng nhìn thế.' Choice 'Con tên là gì?' -> 'Xuống tới chân núi ta nói. Phải có gì cho con đi theo chứ.' / dark: 'Đi theo đèn.'
-- purge Bond: 'Quên nốt câu ấy rồi à. Để ta nhớ giùm.'
-- preview(): 'Người nhớ thay ngươi rồi.'
-- status panel: 'Người nhớ ngươi. Không còn trợ lực.'
-
-ENDING 'known' (decideEnding gets known && survived; right after 'thief', before 'no-self'). Title 'Còn Người Nhớ', subtitle 'Someone Remembers'.
-- Name burned: 'Người nhớ ngươi. Ngươi không còn nhớ người. Suốt đường xuống núi, ông lão cầm đèn kể về một đứa trẻ nhặt được ở bãi tha ma, và ngươi hỏi: rồi đứa bé ấy sau ra sao?'
-- Only the oath burned: 'Ngươi quên mình đã thề gì. Người thì nhớ, cả giọng run hôm ấy. Người bảo thế là đủ cho hai người.'
-
-This is at the upper size limit. If it does not fit, ship rule, body swap, 'known' lines and ending first, and the talk, purge and preview lines next round.
-
-**Done when.** Unit: three echoes at full strength -> tryExtract() is true, no stolen cards are left, the blade is katana, the state is known and Ally, purging the other Bond never turns him, and the ending is 'known'. With hp at 40 % the same input still gives 'thief'. A new verify picture shows the amber lamp back and the 'Đồng minh' badge under the name 'Người cầm đèn'.
-
 ## The boss fights with the memory he swallowed
 
 *feature* · `src/game/combat/moves.ts`, `src/game/combat/EnemyAI.ts`, `src/game/combat/CombatSystem.ts`, `src/game/anim/clips.ts`, `src/game/Game.ts`, `scripts/shots.mjs`, `tests/combat.test.ts`
@@ -91,30 +26,6 @@ Foe hint while he holds a card with a move: 'Nó đang chém bằng Nhất Thi�
 Add a shot 'boss-borrowed'.
 
 **Done when.** Unit: after a swallow of nhat-thiem, availableMoves contains s_thiem; parrying it returns nhat-thiem even with a second card in the belly; after the return the move is gone; fragments() never lists a borrowed move. The bot runs still finish (record burns before and after in the memory log). boss-borrowed.png shows the pale streak coming from the boss.
-
-## Three framings that lose their subject: two foes, the master's lamp, the boss entrance
-
-*graphics* · `src/game/engine/CameraRig.ts`, `src/game/Game.ts`, `src/game/snapshot.ts`, `tests/camera.test.ts`
-
-**Why.** (a) bond-purged.png, a README picture, has the ronin half cut at the left edge, the hostile master from behind, the boss at the right edge and nothing in the middle. The rig knows one focus, so with two foes only 75 % of random layouts show both, and the view swings each time `target` flips. (b) MentorView says his lantern shows whose side he is on, yet it is cropped or out of frame in bond-ally, bond-reclaimed and bond-stranger. (c) In boss-arrival.png the camera should look up at the boss, but the ronin in front is taller on screen and covers his arm.
-
-**How.**
-
-All in CameraRig.frame(), plus a new field `threat: Vec2 | null` in CameraSubject. Game.subject() and snapshot's subjectOf() fill it with the other living, non-spawning enemy: one that is attacking first, else the nearest.
-
-(a) Follow, with focus and threat: `off = angleDelta(focusYaw, threatYaw)`.
-- `want = focusYaw + off * 0.5 + 0.3 * (1 - Math.min(1, Math.abs(off) / 0.6))`.
-- If `Math.abs(angleDelta(this.yaw, want)) > Math.PI / 2`, add Math.PI: the other side of the bisector shows both as well.
-- `spread = Math.abs(Math.sin(off / 2)) * Math.max(gap, threatGap)`; `distance += Math.min(3, 0.55 * spread)`; `height += 0.1 * spread`.
-- wantLook uses the midpoint of the two foes times `share`.
-The bisector is the same whichever foe is the target, so the see-saw stops. Ease the threat weight in and out over about 0.4 s, so a death does not snap the view.
-Duel: centre on the centroid of the three, `d = Math.max(4.6 + s.focusHeight * 0.8, 1.6 + 0.8 * extent)`, and flip the sign of the 1.12 side angle when the threat would stand between camera and pair. Without a threat, follow and duel stay exactly as today, so combat.png does not move.
-
-(b) Mentor mode: back 1.5 -> 2.1, side -1.35 -> -1.7, height 1.78 -> 1.6, look height 1.02 -> 1.45. His waist stays above the choice box.
-
-(c) Reveal: a staged low shot instead of the pull-in, blended by s.reveal: `side = player.x >= focus.x ? -1.8 : 1.8`, at = (focus.x + side, 0.6, focus.z + 5.4), look = (focus.x, 2.0, focus.z). He cannot be fought for those 1.4 s, so the ronin may leave the frame.
-
-**Done when.** tests/camera.test.ts builds the rig without a renderer, runs 3 s of update for 200 seeded layouts and finds both foes at |ndc.x| < 0.92. The whole lamp is visible in bond-ally, bond-stranger and bond-reclaimed. In boss-arrival the boss is at least 1.5 times as tall as any other figure. bond-purged.png shows all three.
 
 ## The boss speaks with what he eats, and dies under his real name
 
@@ -145,45 +56,6 @@ Say it in the 'enemyHit' handler when killed and kind is boss. In 'regurgitate' 
 TRUE NAME. In syncUi, while encounter.boss?.state === 'dead' and boss.time < 3.4 (EnemyView.deathTime), set foe = { name: 'Tuyết Hành', erased: 0, hint: 'Nó nhớ ra rồi' }, ahead of the mentorFoe branch. FoeName keys its spans by index, so letters without a predecessor would mount at full strength: key the word list by foe.name and give new letters a 0.9 s opacity and blur keyframe, off under prefers-reduced-motion. Keep whatever the in-flight round did for the master's name in this function.
 
 **Done when.** Unit: bossSays returns a line for every SkillId that has a card and for every death case. verify: after the kill .foe has an aria-label starting with 'Tuyết Hành', then disappears. boss-half.png shows the violet quote instead of the narrator toast. The program count is unchanged.
-
-## Strokes stop burying the fighters: a real ink splat, and a sweep that parts around the ronin
-
-*glsl* · `src/game/vfx/inkErosionShader.ts`, `src/game/vfx/inkMaterial.ts`
-
-**Why.** In boss-half.png the boss's sweep lies over the ronin as an opaque sheet at the moment he is hit: his blue robe averages (124,110,153), the colour of the stroke. The splats there and in extract.png are even spiky stars, closer to a comic-book burst than to thrown ink, because `reach` in KIND 2 is a constant plus two smooth noises.
-
-**How.**
-
-All in inkErosionShader.ts. No new program or texture.
-
-1) KIND 2: few long fingers, detached drops, a darker wet edge. Replace `fingers`, `reach` and `mass`:
-```
-float grow = 1.0 - pow(1.0 - min(1.0, p * 2.4), 3.0);
-float sector = ink_fbm(dir * 3.4 + uSeed * 3.0);
-float spike = pow(ink_noise(dir * 9.0 + uSeed), 3.0);
-float reach = min(0.16 + 0.34 * sector + 0.62 * spike, 0.95) * grow;
-float mass = smoothstep(reach, reach - 0.06, r);
-vec2 cell = c * 7.0, id = floor(cell);
-vec2 jit = vec2(ink_hash(id + uSeed), ink_hash(id + uSeed + 7.3));
-float size = 0.06 + 0.18 * ink_hash(id + uSeed + 3.1);
-float drops = smoothstep(size, size * 0.6, length(fract(cell) - 0.25 - 0.5 * jit)) * step(0.62, ink_hash(id * 1.7 + uSeed));
-drops *= smoothstep(0.30, 0.45, r) * smoothstep(grow, grow * 0.85, r);
-paint *= mix(1.0, 0.5, smoothstep(0.55, 0.95, r / max(reach, 0.05)));
-mass = max(mass, drops);
-```
-grit, need, pool and rim stay.
-
-2) Veil for KIND 0 and 2. The vertex shader passes `vWorld = (modelMatrix * vec4(position, 1.0)).xyz`. Put `uSeeA` in erosionShared and let inkShared.uSeeA reference that same object (inkMaterial already imports this file). Before `body *= uOpacity`:
-```
-vec3 ray = uSeeA - cameraPosition; float len = length(ray); ray /= len;
-vec3 q = vWorld - cameraPosition; float along = dot(q, ray);
-vec3 off = q - ray * along; off.y *= 0.45;                 // a standing figure, not a ball
-float veil = smoothstep(0.30, 0.80, length(off));
-body *= mix(mix(0.22, 1.0, veil), 1.0, step(len - 0.15, along));
-```
-Only paint between the camera and the ronin thins; strokes behind him keep full strength. The parry glint is also a KIND 2 splat (0.5 m, 0.24 s): check that it still reads as a flash on the blade.
-
-**Done when.** In boss-half.png the ronin's robe reads dark blue through the sweep (mean of x 490-550, y 400-470 below 80, about 129 today) while the rest of the arc looks as before. The splats in extract.png and erosion-scrub.png differ from each other and have loose drops. The check 'erosion paints a stroke and then eats it' stays green and the program count is unchanged.
 
 ## Call the master's name and the boss hears it too: he was a pupil first
 

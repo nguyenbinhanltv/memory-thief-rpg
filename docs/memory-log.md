@@ -15,12 +15,8 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] Lines that are false in the run they describe, and a talk that ends itself
-- [ ] The third way: he recognises you, you lower the sword (new ending 'Còn Người Nhớ')
 - [ ] The boss fights with the memory he swallowed
-- [ ] Three framings that lose their subject: two foes, the master's lamp, the boss entrance
 - [ ] The boss speaks with what he eats, and dies under his real name
-- [ ] Strokes stop burying the fighters: a real ink splat, and a sweep that parts around the ronin
 - [ ] Call the master's name and the boss hears it too: he was a pupil first
 - [ ] A stolen move comes back weaker each time, and the purge row shows what every card is going through
 - [ ] Smooth the brush outlines: an edge pass after the grade
@@ -34,6 +30,21 @@ In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item
 - [ ] Move the strokes out of Game.ts
 
 ## Rounds
+
+### 11 (2026-12-24): the third way
+
+- **Feature.** The hostile master can be neither killed nor robbed. Parry him three times without cutting him
+  below half and he recognises your guard. `E` lowers the sword: every stolen move is laid down with it, and
+  he is an ally again that no fire can turn. Fifth ending: *Còn Người Nhớ*.
+- **Dialogue.** Six lines for the man who remembers for both of you. The endings now name exactly what was
+  burned, and falling with nothing left has its own text. He no longer turns on you in the middle of a talk.
+- **Graphics.** With two enemies the camera looks along the bisector and steps back until the ronin and both
+  of them fit, and it no longer swings when the target changes. The boss arrives in a staged shot from the
+  ground. The whole lamp is visible in a talk.
+- **GLSL.** Splats are thrown ink: a wet mass, nine fingers that end in beads, beads that broke off, joined by
+  a smooth union. The instant of contact has a hot heart with rays. A stroke between the lens and the ronin
+  thins out around him, so he can be seen while he is hit.
+- **Checks.** 94 unit tests (four new ones measure the framing on 200 random layouts), 70 WebGL checks.
 
 ### 10 (2026-12-24): burn it yourself
 

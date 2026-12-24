@@ -83,6 +83,10 @@ Parry him and extract to take it back, or burn that memory while he holds it and
 **Stealing yourself back.** A hostile master below half strength can be parried and robbed of what he
 remembers of you. The Bond returns, cracked. He puts the staff down and does not know you any more.
 
+**Or lower the sword.** Parry him three times without cutting him below half his strength and he knows whose
+guard it is. `E` then puts the sword down, and with it every move you stole. He is on your side again for good,
+whatever you burn afterwards: *Someone Remembers (Còn Người Nhớ)*.
+
 ## How it is built
 
 ```
