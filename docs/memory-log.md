@@ -15,17 +15,30 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] A stolen move comes back weaker each time, and the purge row shows what every card is going through
-- [ ] Draw everything between ticks: cloak hem, scarf, facing and the thrown crescent
-- [ ] Frame loop: no black frame on resize, paused means paused, and the resolution can come back
 - [ ] 200 % zoom and low windows: titles, skill keys, the boss's name and the parry cue stay visible
-- [ ] The courtyard remembers your last run
-- [ ] A different order of waves
-- [ ] The three nameless soldiers have last words
 - [ ] The Anchor means something to the master
 - [ ] Move the strokes out of Game.ts
 
 ## Rounds
+
+### 13 (2026-12-24): what you take leaves a hole
+
+- **Feature.** A stolen move that was burned comes back faded, then cracked, then never: one parry no longer
+  buys endless lives. The soldiers arrive from either side, and the second of a pair may come late. The
+  courtyard remembers how the last run ended: five opening lines, and after No-Self a title on blank paper
+  that takes its colour back with the first step.
+- **GLSL.** Whoever was robbed has a smouldering hole right through the chest: soldiers, the boss, the master
+  who was emptied, and the ronin himself while the boss holds a memory of his.
+- **Dialogue.** The nameless soldiers have six last words. A robbed one has only "...".
+- **Graphics.** Cloth, facing, telegraphs and the thrown crescent are drawn between two ticks. A turn during a
+  burn used to jump five times a second and is now drawn in every frame.
+- **Frame loop.** Resizing never shows an empty frame (the old way showed one every time). Paused means
+  paused, down to the burning card, at ten pictures a second. Resolution comes back when the machine has room,
+  and a 30 Hz screen no longer costs sharpness.
+- **Review.** The second reader confirmed all 16 open findings of round 12 and corrected two fixes: the offer
+  to lower the sword is now kept once it is made, and `F` held out of the pause menu shows its price. A new
+  review of round 12 is running; its findings belong to round 14.
+- **Checks.** 119 unit tests, 85 WebGL checks.
 
 ### 12 (2026-12-24): what he ate
 

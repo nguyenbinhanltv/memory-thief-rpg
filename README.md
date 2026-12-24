@@ -66,6 +66,9 @@ his lessons are whole, he calls the parry early enough to react to.
 **Parry-Extract.** A timed parry opens a 1.2 s window. `E` takes a move from the enemy: it goes into
 your deck, and that enemy cannot use it again. Fragments fill the empty slot first, then burned Combat and
 World cards, then the oldest stolen move. A burned Bond goes last: somebody may still remember it.
+Burn a stolen move and its living owner has it back. Take it again and it comes back faded, then cracked, and
+after the third fire not at all. Whoever was robbed carries a hole through the chest, and so do you while the
+boss holds a memory of yours.
 
 | Burned | In the scene | The master |
 | --- | --- | --- |
