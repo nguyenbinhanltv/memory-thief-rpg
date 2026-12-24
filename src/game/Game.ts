@@ -1,7 +1,8 @@
 import { NoToneMapping, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
 import { CombatSystem, RECLAIM_BELOW } from "./combat/CombatSystem";
+import type { DenyReason } from "./combat/CombatSystem";
 import type { EnemyAI } from "./combat/EnemyAI";
-import { BLADES, ENEMIES, SKILLS } from "./combat/moves";
+import { BLADES, ENEMIES, PARRY_LEAD, SKILLS } from "./combat/moves";
 import type { SkillDef } from "./combat/moves";
 import { CameraRig } from "./engine/CameraRig";
 import { DisposalRegistry } from "./engine/DisposalRegistry";
@@ -94,7 +95,13 @@ export class Game {
   private talked = false;
   /** Enemies spawned this run: gives each one its own breathing phase. */
   private spawned = 0;
+  /** The parry lesson was given. Once per visit, not once per run. */
+  private taught = false;
+  /** When each refusal was last explained, so a mashed key does not repeat itself. */
+  private readonly refused = new Map<string, number>();
+  private readonly reached = new Set<string>();
   private hudClock = 0;
+  private denied = { index: -1, left: 0 };
   private perf = { time: 0, frames: 0, worst: 0 };
   private slowSpans = 0;
   private readonly scratch = new Vector3();
@@ -114,7 +121,7 @@ export class Game {
     this.ui = new UiBridge({
       phase: "loading", progress: 0, error: null, memory: this.memory.state, npc: this.npc.state, speaker: this.npc.speaker,
       line: null, purge: null, extract: null, parryCue: null, swallowed: [], canTalk: false, foe: null, objective: "",
-      blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, logOpen: false, perfOpen: false, summary: null, firstTime: false,
+      blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, logOpen: false, perfOpen: false, summary: null, firstTime: false, frayed: false,
     });
 
     this.renderer = this.registry.track(new WebGLRenderer({ antialias: false, powerPreference: "high-performance" }));
@@ -131,6 +138,7 @@ export class Game {
       command: (command) => this.command(command),
       orbit: (radians) => this.rig.turn(radians),
       zoom: (factor) => this.rig.dolly(factor),
+      playing: () => this.ui.get().phase === "playing" && !this.npc.inConversation,
     });
     const observer = new ResizeObserver(() => this.resize());
     observer.observe(host);
@@ -138,6 +146,15 @@ export class Game {
       if (document.hidden && this.ui.get().phase === "playing" && !this.loop.manual) this.setPaused(true);
     };
     document.addEventListener("visibilitychange", hide);
+    // Alt-tab to another window leaves the page visible, and the ronin alone.
+    const leave = () => {
+      if (this.ui.get().phase === "playing" && !this.loop.manual) this.setPaused(true);
+    };
+    window.addEventListener("blur", leave);
+    const calmer = matchMedia("(prefers-reduced-motion: reduce)");
+    const calm = () => (this.rig.calm = calmer.matches);
+    calm();
+    calmer.addEventListener("change", calm);
     // The browser took the GPU away. three rebuilds itself on return; the fight must not go on meanwhile.
     const canvas = this.renderer.domElement;
     const lost = () => {
@@ -150,6 +167,8 @@ export class Game {
     this.registry.onDispose(() => {
       observer.disconnect();
       document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("blur", leave);
+      calmer.removeEventListener("change", calm);
       canvas.removeEventListener("webglcontextlost", lost);
       canvas.removeEventListener("webglcontextrestored", back);
       this.input.dispose();
@@ -224,6 +243,7 @@ export class Game {
     if (this.ui.get().phase !== "title") return;
     this.ui.set({ phase: "playing" });
     this.loop.paused = false;
+    this.rig.centre();
     this.rig.mode = "follow";
     this.npc.bark("start");
   }
@@ -244,6 +264,8 @@ export class Game {
     this.purgeIn = this.slowLeft = this.barkLeft = this.beatLeft = 0;
     this.autoMentor = this.logFromPause = this.talked = false;
     this.spawned = 0;
+    this.refused.clear();
+    this.reached.clear();
     this.pass.setTarget(worldLayers(this.memory), true);
     this.pass.setOrigin(0, 0);
     this.pass.wound = 0;
@@ -403,7 +425,7 @@ export class Game {
     const flare = foe?.move?.id === "m_flare" && foe.state === "windup" ? foe.phase * 1.8 : 0;
     this.mentor.carry(fighter ?? (this.npc.state.defeated ? null : this.mentor), realDt, flare);
     this.chest.set(this.ronin.root.position.x, 1.2, this.ronin.root.position.z);
-    this.vfx.update(simDt, this.chest, (enemy) => this.glint(enemy));
+    this.vfx.update(simDt, this.chest, this.npc.state.hints ? PARRY_LEAD.called : PARRY_LEAD.alone, (enemy) => this.glint(enemy));
     this.vfx.updateCard(realDt);
     this.pass.update(realDt, this.loop.simTime);
     this.pass.wound = Math.max(0, this.combat.wound - 0.12) * 0.95;
@@ -561,6 +583,7 @@ export class Game {
       }
     });
     c.on("playerHit", () => {
+      this.endLesson();
       this.loop.hitStop(60);
       this.rig.shake(0.6);
       this.ronin.hitFlash("#b03024");
@@ -568,7 +591,10 @@ export class Game {
       vfx.spray(this.chest, 18, "cinnabar", 4);
     });
     c.on("dodged", () => vfx.ring(this.chest, 1.6, "moon", 0.4));
+    c.on("frayed", ({ on }) => ui.set({ frayed: on }));
+    c.on("denied", ({ index, reason, card }) => this.deny(index, reason, card));
     c.on("parry", ({ enemy, move }) => {
+      this.endLesson();
       this.loop.hitStop(60);
       this.rig.shake(0.5);
       this.rig.punch(0.5);
@@ -679,6 +705,35 @@ export class Game {
         options: this.memory.cards().filter((c) => c.decay !== "Voided").map((card) => previewBurn(card, this.memory, this.npc, this.fate(card))),
       },
     });
+  }
+
+  private endLesson(): void {
+    if (this.loop.timeScale !== 0.4) return;
+    this.loop.timeScale = 1;
+    this.slowLeft = 0;
+  }
+
+  /** The hand went for something that is not there. The scene, the deck and the master all notice. */
+  private deny(index: number, reason: DenyReason, card: MemoryCard | null): void {
+    this.denied = { index, left: 0.32 };
+    if (reason === "cooling") return;
+    if (reason === "burned" && card) {
+      const { pos, yaw } = this.combat.player;
+      const at = new Vector3(pos.x, 1.1, pos.z);
+      this.vfx.slash(at, yaw, { radius: 2.2, roll: 0.5, tone: "ink", life: 1.1, dry: true });
+      this.vfx.spray(at, 16, "ink", 1.6);
+      if (!this.reached.has(card.id)) {
+        this.reached.add(card.id);
+        this.npc.bark("reach");
+      }
+    }
+    const id = `${reason}:${card?.id ?? index}`;
+    const now = this.loop.simTime;
+    if (now - (this.refused.get(id) ?? -9) < 4) return;
+    this.refused.set(id, now);
+    if (reason === "burned") this.toast(`Tay ngươi tìm “${card!.name}” mà không thấy`);
+    else if (reason === "held") this.toast(`“${card!.name}” đang ở trong bụng nó`);
+    else this.toast("Ô này còn trống: đỡ đòn rồi đoạt lấy một đòn");
   }
 
   private fate(card: MemoryCard): BurnFate {
@@ -794,7 +849,15 @@ export class Game {
     if (!view) return;
     const at = enemy.def.kind === "mentor" ? view.world("lantern_socket") : view.world("telegraph_pivot");
     this.vfx.splat(at.clone(), enemy.def.kind === "boss" ? 0.8 : 0.5, "lamp", 0.24);
-    if (this.npc.state.hints) this.ui.set({ parryCue: ++this.key });
+    if (!this.npc.state.hints) return;
+    // The very first call is a lesson: the world slows down and says what to do.
+    const lesson = !this.taught && !this.loop.manual;
+    if (lesson) {
+      this.taught = true;
+      this.loop.timeScale = 0.4;
+      this.slowLeft = 1.2;
+    }
+    this.ui.set({ parryCue: { key: ++this.key, lesson } });
   }
 
   private point(enemy: EnemyAI, y = 0): Vector3 {
@@ -844,6 +907,7 @@ export class Game {
 
   private pushHud(realDt: number): void {
     this.hudClock += realDt;
+    this.denied.left -= realDt;
     if (this.hudClock < HUD_INTERVAL) return;
     this.hudClock = 0;
     const { combat, memory } = this;
@@ -851,6 +915,8 @@ export class Game {
       cooldowns: memory.state.active.map((card) =>
         card?.skill ? (combat.cooldowns.get(card.skill) ?? 0) / SKILLS[card.skill].cooldown : 0,
       ),
+      denied: this.denied.left > 0 ? this.denied.index : -1,
+      seconds: memory.state.active.map((card) => (card?.skill ? Math.ceil(combat.cooldowns.get(card.skill) ?? 0) : 0)),
       extract: combat.extractState ? combat.extractState.left / 1.2 : 0,
     });
   }

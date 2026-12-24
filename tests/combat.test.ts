@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { INNER_FIRE } from "../src/game/combat/CombatSystem";
 import { EXTRACT_WINDOW } from "../src/game/combat/EnemyAI";
-import { inShape, STOLEN_CARDS } from "../src/game/combat/moves";
+import { inShape, PARRY_LEAD, STOLEN_CARDS } from "../src/game/combat/moves";
 import { FIXED_STEP, GameLoop } from "../src/game/engine/GameLoop";
 import { previewBurn } from "../src/game/narrative/consequences";
 import { createRun, play } from "./helpers";
@@ -302,6 +302,78 @@ describe("What the quiet memories hold up", () => {
     const price = (id: string) => previewBurn(memory.find(id)!, memory, npc).body.join(" ");
     expect(price("ho-soi-trang")).toContain("tự lành");
     expect(price("den-long")).toContain("muộn và mờ");
+  });
+});
+
+describe("The parry call", () => {
+  /** Presses K a human reaction after the cue and reports whether it worked. */
+  const react = (lead: number, reaction: number) => {
+    const run = duel("grunt");
+    const { combat, enemy } = run;
+    enemy.force("g_chop");
+    until(run, () => (enemy.strikeIn ?? 9) < lead);
+    for (let t = 0; t < reaction && enemy.state === "windup"; t += FIXED_STEP) combat.update(FIXED_STEP, still);
+    combat.player.press("parry");
+    until(run, () => enemy.state !== "windup" && enemy.state !== "active");
+    return enemy.state === "stagger";
+  };
+
+  it("leaves time to react when the master calls it, and not without him", () => {
+    for (const reaction of [0.18, 0.25, 0.33, 0.38]) expect(react(PARRY_LEAD.called, reaction), `${reaction}`).toBe(true);
+    expect(react(PARRY_LEAD.alone, 0.2)).toBe(true);
+    expect(react(PARRY_LEAD.alone, 0.33)).toBe(false);
+  });
+});
+
+describe("Signals", () => {
+  it("warns once before breaking, and again only after a full breath", () => {
+    const run = duel("boss");
+    const { combat, enemy } = run;
+    const frayed: boolean[] = [];
+    combat.events.on("frayed", ({ on }) => frayed.push(on));
+    const strike = (composure: number) => {
+      combat.composure = composure;
+      combat.player.safe = 0;
+      enemy.pos.x = combat.player.pos.x;
+      enemy.pos.z = combat.player.pos.z - 1.6;
+      enemy.yaw = 0;
+      const seen = combat.composure;
+      enemy.force("b_back");
+      until(run, () => combat.composure < seen || enemy.state === "recover");
+    };
+    strike(100);
+    expect(frayed).toEqual([]);
+    strike(60);
+    strike(40);
+    expect(frayed).toEqual([true]);
+    combat.composure = 80;
+    combat.update(FIXED_STEP, still);
+    expect(frayed).toEqual([true, false]);
+    strike(5);
+    // A lethal blow opens the purge. It needs no warning.
+    expect(frayed).toEqual([true, false]);
+  });
+
+  it("answers a key that cannot work, and stays quiet about one that is only early", () => {
+    const { combat, memory } = createRun();
+    const denied: string[] = [];
+    combat.events.on("denied", ({ reason }) => denied.push(reason));
+    combat.pressSlot(4);
+    memory.purge("nhat-thiem");
+    combat.pressSlot(0);
+    combat.swallowed.push("nguyet-luan");
+    combat.pressSlot(1);
+    expect(denied).toEqual(["empty", "burned", "held"]);
+    combat.swallowed.length = 0;
+
+    combat.player.press("attack");
+    for (let i = 0; i < 4; i++) combat.update(FIXED_STEP, still);
+    combat.pressSlot(1);
+    for (let i = 0; i < 120; i++) combat.update(FIXED_STEP, still);
+    expect(denied).toHaveLength(3);
+    combat.pressSlot(1);
+    for (let i = 0; i < 30; i++) combat.update(FIXED_STEP, still);
+    expect(denied.at(-1)).toBe("cooling");
   });
 });
 

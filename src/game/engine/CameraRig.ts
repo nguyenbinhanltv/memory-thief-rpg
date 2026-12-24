@@ -39,13 +39,22 @@ export class CameraRig {
   private clock = 0;
   private kick = 0;
 
+  /** Less motion was asked for: no shake, no roll, no drift. */
+  calm = false;
+
   shake(amount: number): void {
+    if (this.calm) return;
     this.trauma = Math.min(1, this.trauma + amount);
   }
 
   /** Brief push-in on heavy contact. */
   punch(amount: number): void {
+    if (this.calm) return;
     this.kick = Math.max(this.kick, amount);
+  }
+
+  centre(): void {
+    this.orbit = 0;
   }
 
   turn(radians: number): void {
@@ -99,7 +108,7 @@ export class CameraRig {
     }
     if (this.mode === "title") {
       // Both figures on the right, the left half free for the name of the game.
-      const drift = Math.sin(this.clock * 0.13) * 0.35;
+      const drift = this.calm ? 0 : Math.sin(this.clock * 0.13) * 0.35;
       this.wantAt.set(-0.7 + drift, 1.55, 9.1);
       this.wantLook.set(-4.5 + drift * 0.6, 1.75, -2);
       return;

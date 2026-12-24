@@ -20,6 +20,10 @@ export interface CombatEvents {
   /** `kept` is false when the enemy lost the move but the deck had no room for it. */
   extract: { enemy: EnemyAI; move: MoveDef; skill: SkillId; kept: boolean };
   extractFailed: { enemy: EnemyAI };
+  /** The ronin is one hard blow from breaking, or has caught his breath again. */
+  frayed: { on: boolean };
+  /** A skill key was pressed and nothing can come of it. */
+  denied: { index: number; reason: DenyReason; card: MemoryCard | null };
   /** A stolen move was burned and went back to its living owner. */
   recalled: { enemy: EnemyAI; move: MoveDef };
   /** A Bond was stolen back from the Mentor. */
@@ -34,6 +38,8 @@ export interface CombatEvents {
   lethal: { cause: string };
   projectile: Projectile;
 }
+
+export type DenyReason = "empty" | "burned" | "held" | "cooling";
 
 export interface Projectile {
   readonly pos: Vec2;
@@ -52,6 +58,9 @@ export interface ExtractState {
 /** Walkable radius: just inside the ring of stone lanterns. */
 const LIMIT = 8.3;
 const SKILL_BUFFER = 0.28;
+/** Composure at which the ronin is about to break, and at which he is out of danger again. */
+const FRAY = 45;
+const WHOLE = 75;
 /** The Mentor guards what he remembers until half his strength is gone. */
 export const RECLAIM_BELOW = 0.5;
 /** The boss can hold this many of the ronin's memories at once. */
@@ -81,6 +90,7 @@ export class CombatSystem {
   private readonly npc: NPCSystem;
   private readonly random: () => number;
   private readonly later: { left: number; run: () => void }[] = [];
+  frayed = false;
   private waiting: { index: number; left: number } | null = null;
   private sinceHit = 99;
   private sinceAttack = 99;
@@ -153,8 +163,17 @@ export class CombatSystem {
 
     if (this.waiting) {
       this.waiting.left -= dt;
-      if (this.useSlot(this.waiting.index) || this.waiting.left <= 0) this.waiting = null;
+      const { index, left } = this.waiting;
+      if (this.useSlot(index)) this.waiting = null;
+      else if (left <= 0) {
+        this.waiting = null;
+        const card = this.memory.state.active[index] ?? null;
+        // In the middle of a cut the key is simply too early. Only a cooldown deserves an answer.
+        if (card?.skill && this.cooldowns.has(card.skill)) this.events.emit("denied", { index, reason: "cooling", card });
+      }
     }
+
+    if (this.frayed && this.composure >= WHOLE) this.setFrayed(false);
 
     const target = this.target;
     const aim = target ? this.yawTo(target.pos) : null;
@@ -191,7 +210,17 @@ export class CombatSystem {
 
   /** A skill key was pressed. Too early in a cut, it waits for its moment like the other keys do. */
   pressSlot(index: number): void {
-    if (!this.useSlot(index)) this.waiting = { index, left: SKILL_BUFFER };
+    if (this.useSlot(index)) return;
+    const card = this.memory.state.active[index] ?? null;
+    const reason: DenyReason | null = !card?.skill
+      ? "empty"
+      : card.decay === "Voided"
+        ? "burned"
+        : this.swallowed.includes(card.id)
+          ? "held"
+          : null;
+    if (reason) this.events.emit("denied", { index, reason, card });
+    else this.waiting = { index, left: SKILL_BUFFER };
   }
 
   /** Use the memory in an active slot (0-4). */
@@ -282,8 +311,15 @@ export class CombatSystem {
     this.player.blade = BLADES[list[(list.indexOf(this.player.blade.id) + 1) % list.length]!];
   }
 
+  private setFrayed(on: boolean): void {
+    if (on === this.frayed) return;
+    this.frayed = on;
+    this.events.emit("frayed", { on });
+  }
+
   /** After a memory burned: whole again, with room to breathe. */
   recover(): void {
+    this.setFrayed(false);
     this.composure = 100;
     this.sinceHit = 0;
     this.extractState = null;
@@ -314,6 +350,7 @@ export class CombatSystem {
     this.swallowed.length = 0;
     this.cooldowns.clear();
     this.composure = 100;
+    this.setFrayed(false);
     this.extractState = null;
     this.waiting = null;
     this.slowed = 0;
@@ -446,7 +483,10 @@ export class CombatSystem {
     if (this.composure <= 0) {
       player.kneel();
       this.events.emit("lethal", { cause: `${move.name} của ${enemy.def.kind === "mentor" ? this.npc.speaker : enemy.def.name}` });
-    } else this.swallow(enemy);
+    } else {
+      this.swallow(enemy);
+      if (this.composure <= FRAY) this.setFrayed(true);
+    }
   }
 
   private fly(dt: number): void {

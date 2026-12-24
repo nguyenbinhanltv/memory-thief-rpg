@@ -114,6 +114,12 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
 /** Damage and guard multipliers the boss gains once half its name is gone. */
 export const BOSS_PHASE_TWO = { at: 0.5, windup: 0.86, cooldown: 0.7 };
 
+/**
+ * Seconds of warning before a blow lands. The master calls it early enough to react to; the blade
+ * alone flashes just as the parry window opens.
+ */
+export const PARRY_LEAD = { called: 0.42, alone: 0.27 } as const;
+
 export interface BladeDef {
   id: BladeId;
   name: string;

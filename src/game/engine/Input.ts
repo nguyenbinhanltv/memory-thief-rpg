@@ -42,6 +42,8 @@ export interface InputHooks {
   command(command: Command): void;
   orbit(radians: number): void;
   zoom(factor: number): void;
+  /** False in menus, on the title and in a talk: arrows and Space then belong to the page. */
+  playing(): boolean;
 }
 
 const typing = (event: Event) =>
@@ -62,6 +64,7 @@ export class Input {
         const command = KEYS[event.code];
         // Focused buttons keep Space for themselves.
         if (event.code === "Space" && event.target instanceof HTMLButtonElement) return;
+        if (!hooks.playing() && (event.code === "Space" || event.code.startsWith("Arrow"))) return;
         if (command || AXES[event.code] || event.code.startsWith("Arrow")) event.preventDefault();
         // A key held through a pause keeps repeating: it still counts as held afterwards.
         if (event.repeat && !AXES[event.code]) return;

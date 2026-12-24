@@ -17,7 +17,10 @@ export interface UiState {
   line: SpokenLine | null;
   purge: { cause: string; options: BurnPreview[] } | null;
   extract: { key: number; move: string; available: boolean } | null;
-  parryCue: number | null;
+  /** `lesson` marks the first call ever, which also explains itself. */
+  parryCue: { key: number; lesson: boolean } | null;
+  /** One hard blow from breaking. */
+  frayed: boolean;
   /** Card ids the boss has swallowed. */
   swallowed: readonly string[];
   canTalk: boolean;
@@ -36,6 +39,10 @@ export interface UiState {
 export interface HudFrame {
   /** Remaining cooldown per active slot, 1 -> 0. */
   cooldowns: number[];
+  /** The same in whole seconds. */
+  seconds: number[];
+  /** Slot whose key was just refused, or -1. */
+  denied: number;
   /** Remaining extract window, 1 -> 0. */
   extract: number;
 }
