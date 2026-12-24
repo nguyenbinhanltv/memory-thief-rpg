@@ -1,6 +1,6 @@
 import { Emitter } from "../engine/Emitter";
-import type { MemoryEngine, PurgeEvent } from "../engine/MemoryEngine";
-import type { Allegiance, Domain } from "../types";
+import type { MemoryCard, MemoryEngine, PurgeEvent } from "../engine/MemoryEngine";
+import type { Allegiance } from "../types";
 import { DIALOGUE } from "./dialogue";
 import type { Choice, DialogueLine, LineCondition, Trigger } from "./dialogue";
 
@@ -66,6 +66,8 @@ export class NPCSystem {
   private current: NPCState = START;
   private stage: Stage = "prologue";
   private combatLost = false;
+  /** How many of his own lessons have been burned. */
+  private lessons = 0;
   private lastPurge: PurgeEvent | null = null;
   private talking: DialogueLine | null = null;
   private drawIn: number | null = null;
@@ -158,7 +160,7 @@ export class NPCSystem {
   }
 
   /** What burning a card would do to the Mentor. Shown before the player confirms. */
-  preview(domain: Domain): string[] {
+  preview({ domain, origin }: Pick<MemoryCard, "domain" | "origin">): string[] {
     const { allegiance, hints, buff } = this.current;
     if (this.current.defeated) return ["Người ấy không còn ở đây để nhớ hay quên."];
     if (this.current.hollow) return ["Người không còn nhớ ngươi để mà giận."];
@@ -172,6 +174,7 @@ export class NPCSystem {
       ];
     }
     if (allegiance !== "Ally") return ["Người ấy không quan tâm."];
+    if (domain === "Combat" && origin === "stolen") return ["Sư phụ không trách. Đòn ấy không phải người dạy."];
     if (domain === "Combat") return hints ? ["Sư phụ thất vọng: mất lời nhắc đỡ đòn."] : ["Sư phụ thở dài, không nhắc nữa."];
     return ["Sư phụ nói ít đi, giọng tối hơn."];
   }
@@ -180,6 +183,7 @@ export class NPCSystem {
     this.current = START;
     this.stage = "prologue";
     this.combatLost = false;
+    this.lessons = 0;
     this.lastPurge = null;
     this.drawIn = null;
     this.talking = null;
@@ -193,9 +197,11 @@ export class NPCSystem {
 
   private onPurge(event: PurgeEvent): void {
     this.lastPurge = event;
-    const { domain } = event.card;
+    const { domain, origin } = event.card;
     if (this.current.defeated) return;
-    if (domain === "Combat") {
+    // A stolen move was never his lesson: burning it costs neither his hints nor his patience.
+    if (domain === "Combat" && origin === "own") {
+      this.lessons += 1;
       this.combatLost = true;
       this.patch({ hints: false });
     }
@@ -260,6 +266,8 @@ export class NPCSystem {
     return (
       (!sides || sides.includes(this.current.allegiance)) &&
       (when.burned === undefined || this.lastPurge?.card.domain === when.burned) &&
+      (when.origin === undefined || this.lastPurge?.card.origin === when.origin) &&
+      (when.lessons === undefined || (this.lessons >= when.lessons[0] && this.lessons <= when.lessons[1])) &&
       (when.burnedCard === undefined || this.lastPurge?.card.id === when.burnedCard) &&
       (when.worldLost === undefined || (lost >= when.worldLost[0] && lost <= when.worldLost[1])) &&
       (when.combatLost === undefined || this.combatLost === when.combatLost) &&

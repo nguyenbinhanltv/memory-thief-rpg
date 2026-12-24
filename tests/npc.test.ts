@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { STOLEN_CARDS } from "../src/game/combat/moves";
 import { MemoryEngine } from "../src/game/engine/MemoryEngine";
 import { DIALOGUE } from "../src/game/narrative/dialogue";
 import { decideEnding } from "../src/game/narrative/endings";
@@ -141,12 +142,26 @@ describe("Mentor", () => {
     expect(npc.bark("called")).toBe(false);
   });
 
+  it("grieves for the thing that burned, not for any thing", () => {
+    const said = (burn: (memory: MemoryEngine) => void) => {
+      const { memory, last } = setup();
+      burn(memory);
+      return last().id;
+    };
+    expect(said((m) => m.purge("hoang-hon"))).toBe("purge-world-1");
+    expect(said((m) => m.purge("ho-soi-trang"))).toBe("purge-world-pond");
+    expect(said((m) => m.purge("den-long"))).toBe("purge-world-lamp");
+    expect(said((m) => m.purge("nhat-thiem"))).toBe("purge-combat");
+    expect(said((m) => (m.purge("nhat-thiem"), m.purge("nguyet-luan")))).toBe("purge-combat-last");
+    expect(said((m) => (m.steal(STOLEN_CARDS.thich_hon!), m.purge("manh-thich-hon")))).toBe("purge-combat-stolen");
+  });
+
   it("previews the consequence before the player confirms", () => {
     const { memory, npc } = setup();
-    expect(npc.preview("Bond").join(" ")).toContain("Người lạ");
-    expect(npc.preview("Combat").join(" ")).toContain("lời nhắc");
+    expect(npc.preview({ domain: "Bond", origin: "own" }).join(" ")).toContain("Người lạ");
+    expect(npc.preview({ domain: "Combat", origin: "own" }).join(" ")).toContain("lời nhắc");
     memory.purge("ten-su-phu");
-    expect(npc.preview("Bond").join(" ")).toContain("ngay lập tức");
+    expect(npc.preview({ domain: "Bond", origin: "own" }).join(" ")).toContain("ngay lập tức");
   });
 
   it("only links to lines that exist", () => {

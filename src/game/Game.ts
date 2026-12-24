@@ -224,6 +224,7 @@ export class Game {
     this.autoMentor = this.logFromPause = this.talked = false;
     this.spawned = 0;
     this.pass.setTarget(worldLayers(this.memory), true);
+    this.pass.setOrigin(0, 0);
     this.pass.wound = 0;
     this.pass.focus = 0;
     this.ronin.setOath(1, true);
@@ -453,6 +454,7 @@ export class Game {
 
     memory.events.on("change", (state) => ui.set({ memory: state }));
     memory.events.on("purge", ({ card }) => {
+      if (card.domain === "World") this.pass.setOrigin(combat.player.pos.x, combat.player.pos.z);
       this.pass.setTarget(worldLayers(memory));
       this.ronin.setOath(memory.bondStrength("oath"));
       vfx.burnCard(card, BURN_TIME);
@@ -592,6 +594,14 @@ export class Game {
       ui.set({ extract: null });
       this.toast(`Đã đoạt lại: ${card.name}`);
     });
+    c.on("recalled", ({ enemy, move }) => {
+      const at = this.point(enemy, enemy.def.height * 0.6);
+      const { chest } = this;
+      vfx.streak(chest, Math.atan2(at.x - chest.x, at.z - chest.z), at.distanceTo(chest), 0.6, "cinnabar", 0.9);
+      vfx.vortex(at, 2.8, "cinnabar", 1.1);
+      this.enemyViews.get(enemy)?.hitFlash("#ff4a28", 1);
+      this.toast(`${enemy.def.name} nhớ lại ${move.name}`);
+    });
     c.on("extractFailed", () => {
       ui.set({ extract: null });
       this.toast("Kẻ này không còn đòn nào để đoạt");
@@ -620,7 +630,7 @@ export class Game {
       extract: null,
       purge: {
         cause: this.purgeCause,
-        options: this.memory.cards().filter((c) => c.decay !== "Voided").map((card) => previewBurn(card, this.memory, this.npc)),
+        options: this.memory.cards().filter((c) => c.decay !== "Voided").map((card) => previewBurn(card, this.memory, this.npc, this.combat.ownerOf(card)?.def.name ?? null)),
       },
     });
   }

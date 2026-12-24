@@ -21,6 +21,10 @@ export interface LineCondition {
   /** Domain of the memory that was just burned. */
   burned?: Domain;
   burnedCard?: string;
+  /** Was the burned card the ronin's own, or stolen? */
+  origin?: "own" | "stolen";
+  /** The Mentor's own lessons burned so far: [min, max]. */
+  lessons?: [number, number];
   /** World memories already burned: [min, max]. */
   worldLost?: [number, number];
   /** Has any Combat memory been burned in this run? */
@@ -118,7 +122,7 @@ export const DIALOGUE: DialogueLine[] = [
     text: "Ít màu quá. Ta sắp không nhận ra chỗ này.",
     choices: [LEAVE],
   },
-  { id: "ally-world-3", trigger: "talk", when: { allegiance: "Ally", worldLost: [3, 9] }, priority: 8, text: "Tối.", choices: [LEAVE] },
+  { id: "ally-world-3", trigger: "talk", when: { allegiance: "Ally", worldLost: [3, 9] }, priority: 8, text: "Trắng hết rồi.", choices: [LEAVE] },
 
   // Talking to an Ally once the boss is dead
   {
@@ -180,14 +184,35 @@ export const DIALOGUE: DialogueLine[] = [
   {
     id: "purge-combat",
     trigger: "purge",
-    when: { allegiance: "Ally", burned: "Combat" },
+    when: { allegiance: "Ally", burned: "Combat", origin: "own", lessons: [1, 1] },
     priority: 5,
     text: "Con vừa đốt thứ ta mất mười năm để dạy. Từ giờ tự mình mà nhìn đòn.",
   },
   {
+    id: "purge-combat-last",
+    trigger: "purge",
+    when: { allegiance: "Ally", burned: "Combat", origin: "own", lessons: [2, 9] },
+    priority: 5,
+    text: "Vậy là hết thứ ta dạy. Con còn chém bằng gì?",
+  },
+  {
+    id: "purge-combat-stolen",
+    trigger: "purge",
+    when: { allegiance: "Ally", burned: "Combat", origin: "stolen", worldLost: [0, 1] },
+    priority: 6,
+    text: "Thứ ấy chưa bao giờ là của con. Để nó về.",
+  },
+  {
+    id: "purge-combat-stolen-dark",
+    trigger: "purge",
+    when: { allegiance: "Ally", burned: "Combat", origin: "stolen", worldLost: [2, 9] },
+    priority: 6,
+    text: "Của người ta.",
+  },
+  {
     id: "purge-combat-dark",
     trigger: "purge",
-    when: { allegiance: "Ally", burned: "Combat", worldLost: [2, 9] },
+    when: { allegiance: "Ally", burned: "Combat", origin: "own", worldLost: [2, 9] },
     priority: 6,
     text: "Lại một đường kiếm nữa. Thôi.",
   },
@@ -197,6 +222,20 @@ export const DIALOGUE: DialogueLine[] = [
     when: { allegiance: "Ally", burned: "World", worldLost: [0, 1] },
     priority: 5,
     text: "Màu trời... con vừa ném đi cả một ngọn núi để giữ hơi thở.",
+  },
+  {
+    id: "purge-world-pond",
+    trigger: "purge",
+    when: { allegiance: "Ally", burnedCard: "ho-soi-trang", worldLost: [0, 1] },
+    priority: 6,
+    text: "Mặt hồ trống rồi. Con có cúi xuống, nó cũng không trả lại ai.",
+  },
+  {
+    id: "purge-world-lamp",
+    trigger: "purge",
+    when: { allegiance: "Ally", burnedCard: "den-long", worldLost: [0, 1] },
+    priority: 6,
+    text: "Đêm hội ấy ta nắm tay con, sợ lạc giữa ngàn đèn. Giờ thì lạc thật.",
   },
   {
     id: "purge-world-2",

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { EXTRACT_WINDOW } from "../src/game/combat/EnemyAI";
 import { inShape, STOLEN_CARDS } from "../src/game/combat/moves";
 import { FIXED_STEP, GameLoop } from "../src/game/engine/GameLoop";
+import { previewBurn } from "../src/game/narrative/consequences";
 import { createRun, play } from "./helpers";
 
 const still = { x: 0, z: 0 };
@@ -154,6 +155,40 @@ describe("Stealing yourself back", () => {
     memory.steal(STOLEN_CARDS.thich_hon!);
     expect(memory.steal(STOLEN_CARDS.van_danh!)?.replaced?.id).toBe("manh-thich-hon");
     expect(memory.find("ten-su-phu")).not.toBeNull();
+  });
+});
+
+describe("Burning what was stolen", () => {
+  it("gives the move back to its living owner, and says so first", () => {
+    const { combat, enemy, memory, npc } = duel("boss");
+    enemy.force("b_slam");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    combat.tryExtract();
+    const card = memory.find("manh-van-danh")!;
+    expect(enemy.availableMoves()).not.toContain("b_slam");
+    expect(combat.ownerOf(card)).toBe(enemy);
+    const price = previewBurn(card, memory, npc, enemy.def.name);
+    expect(price.body).toContain("Kẻ Nuốt Tên lấy lại đòn này.");
+    const recalled = vi.fn();
+    combat.events.on("recalled", recalled);
+    memory.purge(card.id);
+    expect(recalled).toHaveBeenCalledOnce();
+    expect(enemy.availableMoves()).toContain("b_slam");
+    // It was never the master's lesson: he keeps helping.
+    expect(npc.state.hints).toBe(true);
+    memory.purge("nhat-thiem");
+    expect(npc.state.hints).toBe(false);
+  });
+
+  it("returns nothing to the dead", () => {
+    const { combat, enemy, memory } = duel("grunt");
+    enemy.force("g_lunge");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    combat.tryExtract();
+    enemy.hit(1e6, 0, 0);
+    expect(combat.ownerOf(memory.find("manh-thich-hon")!)).toBeNull();
   });
 });
 

@@ -195,6 +195,16 @@ export class EnemyAI {
     return { move, skill: move.steals };
   }
 
+  /** Get a stolen move back: the thief burned it. */
+  recall(skill: SkillId): MoveDef | null {
+    for (const id of this.stolen) {
+      if (MOVES[id].steals !== skill) continue;
+      this.stolen.delete(id);
+      return MOVES[id];
+    }
+    return null;
+  }
+
   /** Returns true when this hit killed the enemy. */
   hit(damage: number, fromYaw: number, knock: number): boolean {
     if (!this.alive) return false;

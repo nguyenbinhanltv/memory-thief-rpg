@@ -3,7 +3,7 @@ import type { MemoryCard, MemoryEngine } from "../engine/MemoryEngine";
 import type { NPCSystem } from "../narrative/NPCSystem";
 import type { SkillId, Vec2 } from "../types";
 import { EnemyAI, EXTRACT_WINDOW } from "./EnemyAI";
-import { BLADES, inShape, SKILLS, STOLEN_CARDS } from "./moves";
+import { BLADES, inShape, MOVES, SKILLS, STOLEN_CARDS } from "./moves";
 import type { AttackDef, EnemyKind, MoveDef, SkillDef } from "./moves";
 import { Player } from "./Player";
 import type { MoveIntent } from "./Player";
@@ -20,6 +20,8 @@ export interface CombatEvents {
   /** `kept` is false when the enemy lost the move but the deck had no room for it. */
   extract: { enemy: EnemyAI; move: MoveDef; skill: SkillId; kept: boolean };
   extractFailed: { enemy: EnemyAI };
+  /** A stolen move was burned and went back to its living owner. */
+  recalled: { enemy: EnemyAI; move: MoveDef };
   /** A Bond was stolen back from the Mentor. */
   reclaim: { enemy: EnemyAI; card: MemoryCard };
   brace: { enemy: EnemyAI };
@@ -77,6 +79,11 @@ export class CombatSystem {
     this.player = new Player({
       strike: (attack, combo) => this.playerStrike(attack, combo),
       skill: (skill) => this.playerSkill(skill),
+    });
+    memory.events.on("purge", ({ card }) => {
+      const owner = this.ownerOf(card);
+      const move = card.skill && owner?.recall(card.skill);
+      if (owner && move) this.events.emit("recalled", { enemy: owner, move });
     });
   }
 
@@ -162,6 +169,12 @@ export class CombatSystem {
     if (!this.player.useSkill(card.skill, target ? this.yawTo(target.pos) : null)) return false;
     this.cooldowns.set(card.skill, SKILLS[card.skill].cooldown);
     return true;
+  }
+
+  /** The living enemy a stolen card was taken from. */
+  ownerOf(card: MemoryCard): EnemyAI | null {
+    if (card.origin !== "stolen" || !card.skill) return null;
+    return this.enemies.find((e) => e.alive && [...e.stolen].some((id) => MOVES[id].steals === card.skill)) ?? null;
   }
 
   /** The burned Bond that a parry on this enemy would open, if any. */
