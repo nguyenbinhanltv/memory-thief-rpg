@@ -685,7 +685,7 @@ export class CombatSystem {
 
   /** A hit from the halved boss swallows one living skill, the ronin's own lessons first. */
   private swallow(enemy: EnemyAI): void {
-    if (!(enemy.enraged || this.answered) || this.swallowed.length >= BELLY) return;
+    if (enemy.def.kind !== "boss" || !(enemy.enraged || this.answered) || this.swallowed.length >= BELLY) return;
     const food = this.memory.state.active.filter(
       (card) => card?.skill && card.decay !== "Voided" && !card.pinned && !this.swallowed.includes(card.id) && !this.spent.has(card.id),
     ) as MemoryCard[];

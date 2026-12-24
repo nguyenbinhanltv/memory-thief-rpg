@@ -257,6 +257,8 @@ export function EndingScreen({ game, state, summary }: { game: Game; state: UiSt
       <p className="facts">
         {tr`Thời gian ${formatTime(summary.time)}, đốt ${state.memory.purges} lần. ${state.speaker}:`} <AllegianceBadge value={summary.mentor} />
         {summary.mentorDefeated ? t(" đã ngã xuống") : ""}
+        {/* Nobody is left to carry it on the page of Vô Ngã. */}
+        {summary.named && summary.ending !== "no-self" && <>. {t("Tên ngươi: Vãn Quy")}</>}
       </p>
       {state.firstTime && <p className="first-time">{t("Lần đầu ngươi đi tới kết cục này.")}</p>}
       <EndingsSeen latest={summary.ending} />

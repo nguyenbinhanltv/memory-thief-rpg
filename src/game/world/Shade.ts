@@ -16,6 +16,7 @@ const STANDS = { from: -10.8, step: 0.8 };
 export class Shade {
   private readonly view: EnemyView;
   private seen = 0;
+  private paper = false;
 
   constructor(scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry, eyes: EyeParts) {
     this.view = new EnemyView(new EnemyAI("boss", { x: 0, z: STANDS.from }), scene, assets, materials, registry, 3, eyes);
@@ -29,7 +30,10 @@ export class Shade {
     enemy.pos.z = enemy.prev.z = STANDS.from + STANDS.step * (n - 1);
   }
 
-  update(towards: Vec2, realDt: number, alpha: number): void {
+  update(towards: Vec2, realDt: number, alpha: number, paper: boolean): void {
+    // Light does not show on paper. Seal red does.
+    if (paper !== this.paper) this.view.setGlow(paper ? "#ff2408" : "#a89cff", paper ? 0.8 : 3);
+    this.paper = paper;
     const { enemy } = this.view;
     enemy.time += (this.seen - enemy.time) * (1 - Math.exp(-realDt * 2.2));
     enemy.yaw = enemy.prevYaw = Math.atan2(towards.x - enemy.pos.x, towards.z - enemy.pos.z);

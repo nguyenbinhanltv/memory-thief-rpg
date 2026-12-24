@@ -37,10 +37,12 @@ export const WAY = { z: -7.6, half: 2.6, stand: 0.5, linger: 4, wait: 6, ahead: 
 export const EULOGY = 3.6;
 /** The master waits this long after the last soldier, and the boss a while longer. */
 const BREATH = 1.8;
-const BOSS_COMES = 8;
-/** When it calls, in the same silence. From the second call on there may be an answer, but not from a key that was still being mashed. */
-export const CALLS = [3.6, 5.2, 6.8] as const;
+const BOSS_COMES = 8.9;
+/** When it calls, in the same silence, and not before the master has said not to answer. From the second call on there may be an answer, but not from a key that was still being mashed. */
+export const CALLS = [4.9, 6.3, 7.7] as const;
 export const CALL_DEAF = 0.8;
+/** Seconds a soldier has for the rest of his sentence. Nothing calls, comes or can be answered while he speaks. */
+const GIFT = 4.2;
 /** Whoever walks on towards the gate in this silence has given his answer too. */
 const NORTH = -3;
 /** The first word about a burned evening is about the ronin. This much later he looks down. */
@@ -89,6 +91,7 @@ export class Encounter {
   /** How often it has called, and the seconds since the second time. */
   calls = 0;
   private since = 0;
+  private gift = 0;
   /** The ronin has stood on this side of the courtyard since the last soldier. */
   private south = false;
   /** When he warned that the halved boss swallows memories, and whether something else took the place of it before it was read. */
@@ -124,6 +127,8 @@ export class Encounter {
       this.due = "returned";
       // The soldier speaks first.
       this.sinceLine = 0;
+      this.gift = GIFT;
+      this.since = 0;
       // Time for him to walk home.
       if (this.stage === "aftermath") this.rest = 0;
     });
@@ -194,7 +199,8 @@ export class Encounter {
         }
         // He may still be talking about what burned to win. The next word waits for that, and the boss with it.
         const talks = this.wave === 2 && this.rest < BREATH && this.rest + calm >= BREATH && this.sinceLine < HEARD;
-        const still = talks ? 0 : calm;
+        this.gift = Math.max(0, this.gift - calm);
+        const still = talks || this.gift > 0 ? 0 : calm;
         this.rest += still;
         if (this.wave === 2) this.listen(still, player.pos.z);
         else if (this.rest > 1.6) this.spawnWave(2);
@@ -337,7 +343,7 @@ export class Encounter {
 
   /** It has called twice, and nobody has said yes yet. */
   get calling(): boolean {
-    return this.stage === "wave" && this.calls >= 2;
+    return this.stage === "wave" && this.calls >= 2 && this.gift <= 0;
   }
 
   /** [E] while it calls. The master has said not to. */
@@ -390,7 +396,7 @@ export class Encounter {
     this.stood = 0;
     this.look = this.due = null;
     this.spoken.clear();
-    this.calls = this.since = 0;
+    this.calls = this.since = this.gift = 0;
     this.south = false;
     this.unread = this.repeated = false;
     this.warned = -99;

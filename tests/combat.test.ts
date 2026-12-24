@@ -1683,7 +1683,7 @@ describe("Story timing", () => {
     const first = listen(wave);
     go(wave, 0.9);
     wave.memory.purge("nhat-thiem", true);
-    go(wave, 12);
+    go(wave, 13);
     expect(first.slice(0, 3).map((l) => l.id)).toEqual(["purge-willing", "wave-ally", "boss-ally"]);
     expect(first[1]!.at - first[0]!.at).toBeGreaterThan(3);
 
@@ -2211,7 +2211,8 @@ describe("Whoever has been robbed", () => {
       // Between him and the gate, and the master in it.
       Object.assign(combat.player.pos, { x: enemy.pos.x * 0.72, z: enemy.pos.z * 0.72 });
       Object.assign(encounter.mentorAt, WAY.ahead);
-      combat.bystander = encounter.mentorAt;
+      encounter.update(FIXED_STEP);
+      expect(combat.bystander).toBe(encounter.mentorAt);
       expect(combat.giveBack()).toBe(true);
       for (let t = 0; t < 16 && enemy.state === "home"; t += FIXED_STEP) {
         combat.update(FIXED_STEP, still);
@@ -2410,13 +2411,76 @@ describe("The voice under the gate", () => {
     expect(exportRun(run.memory, summary)).toContain("**Tên:** Vãn Quy");
     // Whoever said nothing never learns it.
     const silent = alone();
-    silent.go(9);
+    silent.go(10);
     silent.encounter.boss!.hit(1e6, 0, 0);
     silent.go(EULOGY + 0.2);
     expect(silent.said.at(-1)).toBe("down-ally");
     silent.encounter.events.on("ended", (s) => (summary = s));
     silent.encounter.finish(true);
     expect(exportRun(silent.memory, summary)).not.toContain("Vãn Quy");
+  });
+
+  it("is the only one who eats, whatever the ronin has answered", () => {
+    const run = duel("mentor");
+    const { combat, enemy } = run;
+    combat.answered = true;
+    const swallowed = vi.fn();
+    combat.events.on("swallow", swallowed);
+    for (let i = 0; i < 3; i++) {
+      combat.composure = 100;
+      Object.assign(enemy.pos, { x: combat.player.pos.x, z: combat.player.pos.z - 1.6 });
+      enemy.force("m_staff");
+      until(run, () => enemy.state !== "windup" && enemy.state !== "active");
+      expect(combat.composure).toBeLessThan(100);
+      for (let t = 0; t < 1.2; t += FIXED_STEP) combat.update(FIXED_STEP, still);
+    }
+    expect(swallowed).not.toHaveBeenCalled();
+    expect(combat.swallowed).toEqual([]);
+  });
+
+  it("lets a soldier finish, and a second tap for him is no answer", () => {
+    for (const at of [3.2, CALLS[0] - 0.4, CALLS[1] + CALL_DEAF + 0.1, 8.4]) {
+      const run = alone();
+      const { combat, encounter, memory, calls, go } = run;
+      const soldier = combat.spawn("grunt", { x: 3, z: 3 });
+      soldier.state = "approach";
+      memory.steal({ ...STOLEN_CARDS.thich_hon!, voice: soldier.face });
+      soldier.stolen.add("g_lunge");
+      soldier.empty({ x: 3, z: 3 });
+      go(at);
+      expect(encounter.stage).toBe("wave");
+      Object.assign(combat.player.pos, { x: 2, z: 2 });
+      const before = calls.length;
+      expect(combat.giveBack(), `gift at ${at}`).toBe(true);
+      go(0.15);
+      expect(encounter.calling).toBe(false);
+      expect(encounter.answer()).toBe(false);
+      go(3.9);
+      expect(calls.length, `gift at ${at}`).toBe(before);
+      expect(encounter.stage).toBe("wave");
+      go(9);
+      expect(encounter.stage).toBe("boss");
+      expect(calls).toHaveLength(3);
+    }
+  });
+
+  it("is spoken of truthfully", () => {
+    // He warns in every world before it calls.
+    const dark = alone(({ memory }) => ["hoang-hon", "ho-soi-trang"].forEach((id) => memory.purge(id)));
+    const words: string[] = [];
+    dark.npc.events.on("line", (line) => words.push(line.text));
+    dark.go(CALLS[0]);
+    expect(words.join()).toContain("Đừng thưa");
+    // At half its name it has been eating for a long time.
+    for (const [answers, id] of [[true, "half-answered"], [false, "half-ally"]] as const) {
+      const run = alone();
+      run.go(CALLS[1] + CALL_DEAF + 0.1);
+      if (answers) expect(run.encounter.answer()).toBe(true);
+      run.go(6);
+      run.said.length = 0;
+      run.npc.bark("bossHalf");
+      expect(run.said).toEqual([id]);
+    }
   });
 
   it("does not hold up somebody who walks on", () => {
@@ -2431,7 +2495,7 @@ describe("The voice under the gate", () => {
     // Whoever has won up there has not walked anywhere.
     const north = alone();
     Object.assign(north.combat.player.pos, { x: 0, z: -5 });
-    north.go(4);
+    north.go(CALLS[0] + 0.4);
     expect(north.encounter.stage).toBe("wave");
     expect(north.calls).toHaveLength(1);
     Object.assign(north.combat.player.pos, { x: 0, z: 0 });

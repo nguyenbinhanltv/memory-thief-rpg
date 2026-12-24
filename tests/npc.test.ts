@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { SKILLS, STOLEN_CARDS } from "../src/game/combat/moves";
-import { waitsFor } from "../src/game/audio/wireSound";
+import type { Soundscape } from "../src/game/audio/Soundscape";
+import { waitsFor, wireSound } from "../src/game/audio/wireSound";
 import { MemoryEngine } from "../src/game/engine/MemoryEngine";
 import { bossSays } from "../src/game/narrative/bossVoice";
 import { previewBurn } from "../src/game/narrative/consequences";
@@ -491,6 +492,26 @@ describe("The question", () => {
     expect(waitsFor("wave-ally", 2)).toBe(0);
     expect(waitsFor("down-ally", 0)).toBe(1.2);
     expect(waitsFor("turn-stranger-name", 0, { forgetting: true })).toBeGreaterThan(1);
+  });
+
+  it("really waits for the soldier on his way home", () => {
+    const run = createRun();
+    const say = vi.fn();
+    const sound = { left: 0, play: vi.fn(), skill: vi.fn(), silence: vi.fn(), say };
+    wireSound(sound as unknown as Soundscape, run, () => false);
+    const soldier = run.combat.spawn("grunt", { x: 3, z: 3 });
+    soldier.stolen.add("g_lunge");
+    run.memory.steal({ ...STOLEN_CARDS.thich_hon!, voice: soldier.face });
+    soldier.empty({ x: 3, z: 3 });
+    // The game lets him speak in the same moment.
+    run.combat.events.on("home", () => (sound.left = 2.6));
+    run.memory.purge("manh-thich-hon");
+    expect(soldier.state).toBe("home");
+    expect(say).toHaveBeenCalledOnce();
+    expect(say.mock.calls[0]![3]).toBe(2.6);
+    // Only the one line that follows him.
+    run.memory.purge("nhat-thiem");
+    expect(say.mock.calls[1]![3]).toBe(0);
   });
 
   it("knows who sits on the moon, and what the pond takes with it", () => {

@@ -1309,12 +1309,17 @@ try {
   const mashed = await state();
   // Alone with him for once: no second wave.
   const robbedAt = () => state().then((s) => s.enemies.find((e) => e.state === "empty"));
-  await run(() => {
+  const dragged = await run(() => {
     const m = window.__MEMORY_THIEF__;
     m.boss();
     m.step(120);
-    for (let i = 0; i < 700; i++) m.rest(), m.place(-3, 3, 0), m.advance(1);
+    let low = Infinity;
+    for (let i = 0; i < 700; i++) {
+      m.rest(), m.place(-3, 3, 0), m.advance(1);
+      if (i % 20 === 0) m.step(1), (low = Math.min(low, m.looks(0).blade[0]));
+    }
     m.step(1);
+    return low;
   });
   const waiting = await robbedAt();
   const withBoss = await state();
@@ -1363,7 +1368,7 @@ try {
     mashed.enemies[0].state === "empty" && mashed.deck.some((c) => c.id === "manh-thich-hon") && Math.hypot(waiting.x, waiting.z) > 7.2 && withBoss.stage === "boss" && withBoss.enemies.some((e) => e.kind === "boss"),
     `${waiting.x.toFixed(1)}, ${waiting.z.toFixed(1)}; ${withBoss.render.calls} draw calls beside the boss`,
   );
-  check("his blade is down, and not in the stone", lowered.blade[0] > -0.03 && lowered.blade[0] < 0.25 && lowered.blade[1] < 1.25 && lowered.faded === 0, lowered.blade.map((y) => y.toFixed(2)).join(" to "));
+  check("his blade is down, and not in the stone", lowered.blade[0] > -0.03 && lowered.blade[0] < 0.25 && lowered.blade[1] < 1.25 && lowered.faded === 0 && dragged > -0.05, `${lowered.blade.map((y) => y.toFixed(2)).join(" to ")}, on the way ${dragged.toFixed(2)}`);
   check("and he is brushed away only while he would hide the ronin", brushed.length > 0 && brushed.length < seenFrom.length / 2 && brushed.every(({ apart }) => apart < 0.2), `${brushed.length} of ${seenFrom.length} places, ${JSON.stringify(brushed[0] ?? null)}`);
   check(
     "E gives his move back, and he finishes his sentence and goes home",
@@ -2028,12 +2033,13 @@ try {
   );
 
   // ---------------------------------------------------------------- do not answer
-  const callsMe = async (n) => {
-    await run(() => {
+  const callsMe = async (n, lost = false) => {
+    await run((lost) => {
       const m = window.__MEMORY_THIEF__;
       m.setCamera("follow");
       m.restart();
       m.step(30);
+      if (lost) m.forcePurge("Bond", "ten-su-phu");
       m.begin();
       for (let i = 0; i < 3000 && !m.snapshot().called; i++) {
         const foe = m.snapshot().enemies.find((e) => e.kind === "grunt" && !["dead", "spawn"].includes(e.state));
@@ -2042,10 +2048,11 @@ try {
         m.place(0.6, 1.5, Math.PI);
         m.advance(1);
       }
-    });
+    }, lost);
     if (n > 1) await until((s) => s.called?.calls === n, 600);
   };
   await callsMe(1);
+  const zs = [(await state()).called.z];
   const spoken = [];
   const listenTo = async () => spoken.push(...(await page.locator(".toast[data-voice], .dialogue, .talk-prompt").allInnerTexts()));
   await step(30);
@@ -2053,6 +2060,7 @@ try {
   const promptOnce = await page.locator(".talk-prompt.calling").count();
   await until((s) => s.called?.calls === 2, 300);
   await step(4);
+  zs.push((await state()).called.z);
   await listenTo();
   const asks = await page.locator(".talk-prompt.calling").innerText();
   await page.keyboard.press("KeyE");
@@ -2082,7 +2090,7 @@ try {
   }, (await page.screenshot({ clip: { x: Math.round(mouth[0] - 30), y: Math.round(mouth[1] - 40), width: 60, height: 80 } })).toString("base64"));
   check(
     "something under the gate calls three times, and its mouth burns",
-    promptOnce === 0 && asks.includes("Dạ, con đây") && tooSoon.stage === "wave" && eyes.called.calls === 3 && burningMouth > 20 && eyes.render.programs === compiled,
+    promptOnce === 0 && asks.includes("Dạ, con đây") && tooSoon.stage === "wave" && eyes.called.calls === 3 && burningMouth > 20 && eyes.render.programs === compiled && zs[0] < zs[1] && zs[1] < eyes.called.z,
     `${asks}; ${burningMouth} bright pixels, ${JSON.stringify(eyes.called)}`,
   );
   await page.keyboard.press("KeyE");
@@ -2100,11 +2108,87 @@ try {
   });
   const nameSaid = await page.locator(".dialogue").innerText();
   check("and his name is on the screen only when it is his again", spoken.length > 4 && !spoken.join().includes("Vãn") && nameSaid.includes("Vãn Quy"), nameSaid.replace(/\s+/g, " ").slice(0, 80));
-  await callsMe(3);
+  // Its words never lie on the board they are about, and on paper the mouth is seal red.
+  const overBoard = [];
+  for (const world of [null, "hoang-hon"]) {
+    await callsMe(1);
+    if (world) await run((id) => window.__MEMORY_THIEF__.forcePurge("World", id), world);
+    await until((s) => s.called?.calls === 3, 500);
+    await step(50);
+    await page.waitForTimeout(300);
+    if (world) await shot("gate-voice-paper");
+    overBoard.push(
+      await run((z) => {
+        const m = window.__MEMORY_THIEF__;
+        const words = document.querySelector('.toast[data-voice="boss"]').getBoundingClientRect();
+        const board = [[-1.75, 4.55], [1.75, 3.63]].map(([x, y]) => m.project(x, y, -13.1)).map((at) => [((at.x + 1) / 2) * innerWidth, ((1 - at.y) / 2) * innerHeight]);
+        const at = m.project(0, 2.3, z);
+        return { apart: words.bottom < board[0][1] || words.top > board[1][1], mouth: [((at.x + 1) / 2) * innerWidth, ((1 - at.y) / 2) * innerHeight] };
+      }, (await state()).called.z),
+    );
+  }
+  const [redX, redY] = overBoard[1].mouth;
+  const redMouth = await run(async (png) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${png}`;
+    await image.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+    const c = canvas.getContext("2d");
+    c.drawImage(image, 0, 0);
+    const { data: px } = c.getImageData(0, 0, canvas.width, canvas.height);
+    let n = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i] > 120 && px[i] - px[i + 1] > 60 && px[i] - px[i + 2] > 60) n += 1;
+    return n;
+  }, (await page.screenshot({ clip: { x: Math.round(redX - 30), y: Math.round(redY - 40), width: 60, height: 80 } })).toString("base64"));
+  check("its words do not lie on the board, and on paper its mouth is seal red", overBoard.every(({ apart }) => apart) && redMouth > 60, `${overBoard.map(({ apart }) => apart).join()}, ${redMouth} red pixels`);
+  // Before it calls, the player looks the other way. The lens brings him back to the gate.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(30);
+    m.begin();
+    for (let i = 0, quiet = 0; i < 4000 && quiet < 100; i++) {
+      const { enemies } = m.snapshot();
+      quiet = enemies.every((e) => e.state === "dead") ? quiet + 1 : 0;
+      if (enemies.some((e) => !["dead", "spawn"].includes(e.state))) m.hurt(5000);
+      m.rest();
+      m.place(0.6, 1.5, Math.PI);
+      m.advance(1);
+    }
+  });
+  await page.keyboard.down("ArrowLeft");
+  for (let i = 0; i < 100 && Math.cos((await state()).view.heading) < 0.8; i++) await step(1);
+  await page.keyboard.up("ArrowLeft");
+  const lookedAway = await state();
+  await until((s) => s.called?.calls === 3, 500);
+  await step(50);
+  const turnedBack = await state();
+  check("whoever looks away when it calls is turned to the gate", lookedAway.called === null && Math.cos(lookedAway.view.heading) > 0.7 && Math.cos(turnedBack.view.heading) < -0.5, `${Math.cos(lookedAway.view.heading).toFixed(2)} to ${Math.cos(turnedBack.view.heading).toFixed(2)}`);
   await until((s) => s.stage === "boss", 400);
   await until((s) => s.enemies[0].state === "stagger", 160);
   const looking = await state();
   check("whoever says nothing is not found at once", looking.enemies[0].state === "stagger" && looking.extract === null, looking.enemies[0].state);
+  const cueFor = async (yes) => {
+    await callsMe(2, true);
+    await step(60);
+    if (yes) await page.keyboard.press("KeyE");
+    await until((s) => s.enemies[0]?.kind === "boss" && s.enemies[0].state !== "spawn", 400);
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.rest();
+      m.place(0, -2.5);
+      m.force("b_sweep");
+    });
+    let called = 0;
+    for (let i = 0; i < 120 && !called; i++) {
+      await step(1);
+      called = await page.locator(".cue.parry-cue").count();
+    }
+    const s = await state();
+    return { called, hints: s.npc.hints, allegiance: s.npc.allegiance, strikeIn: s.enemies[0]?.strikeIn, foes: s.enemies.map((e) => `${e.kind} ${e.state}`) };
+  };
+  const [told, silent] = [await cueFor(true), await cueFor(false)];
+  check("whoever answered is warned before every blow, also without the master", told.hints === false && told.called === 1 && silent.called === 0, JSON.stringify([told, silent]));
 
   // ---------------------------------------------------------------- near is wet, far is water
   await run(() => {

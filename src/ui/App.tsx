@@ -93,7 +93,7 @@ function PlayHud({ game, state, touch, hidden, covered }: PlayHudProps) {
       {state.parryCue !== null && !state.extract && <ParryCue key={state.parryCue.key} lesson={state.parryCue.lesson} />}
       {state.extract && <ExtractPrompt key={state.extract.key} game={game} extract={state.extract} />}
       {state.plea && <PleaPrompt key={state.plea.key} game={game} />}
-      {state.voice && <Toast key={state.voice.key} text={state.voice.text} voice={state.voice.who} />}
+      {state.voice && <Toast key={state.voice.key} text={state.voice.text} voice={state.voice.who} high={state.voice.who === "boss" && !state.foe} />}
       <div className="lower">
         {state.calling && state.line?.mode !== "talk" && (
           <p className="talk-prompt calling">

@@ -1,6 +1,6 @@
 import { PLEA } from "../game/combat/moves";
 import { t, tr } from "../i18n";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Game } from "../game/Game";
 import type { MemoryState } from "../game/engine/MemoryEngine";
 import type { BurnPreview } from "../game/narrative/consequences";
@@ -174,9 +174,11 @@ export function BurnPrices({ options, memory }: { options: BurnPreview[]; memory
 }
 
 /** `below` leaves the first line to somebody who is speaking. */
-export function Toast({ text, voice, below }: { text: string; voice?: Voice; below?: boolean }) {
+export function Toast({ text, voice, below, high }: { text: string; voice?: Voice; below?: boolean; high?: boolean }) {
+  // Where a line begins it stays: the bar goes while his last words are still being read.
+  const [top] = useState(high);
   return (
-    <p className="toast" role="status" data-voice={voice} data-below={below || undefined}>
+    <p className="toast" role="status" data-voice={voice} data-below={below || undefined} data-high={top || undefined}>
       {voice && <span className="sr-only">{t(voice === "boss" ? "Kẻ Nuốt Tên" : "Kẻ Vô Danh")}: </span>}
       {t(text)}
     </p>

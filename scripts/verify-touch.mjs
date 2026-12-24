@@ -266,6 +266,28 @@ try {
     await step(4);
     const handedBack = await state();
     check("one thumb gives a stolen move back", act === "Return" && handedBack.enemies.some((e) => e.state === "home") && !handedBack.deck.some((c) => c.id === "manh-thich-hon"), act);
+    // What calls from under the gate can be answered by thumb, and only there: the line with the key is hidden.
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.step(30);
+      m.begin();
+      for (let i = 0; i < 4000 && m.snapshot().called?.calls !== 2; i++) {
+        const foe = m.snapshot().enemies.find((e) => e.kind === "grunt" && !["dead", "spawn"].includes(e.state));
+        if (foe) m.hurt(5000);
+        m.rest();
+        m.place(0.6, 1.5, Math.PI);
+        m.advance(1);
+      }
+      m.step(60);
+    });
+    await page.waitForTimeout(300);
+    const callFits = await run(inspect);
+    await page.screenshot({ path: join(out, "844x390-call.png") });
+    await tap(1, ".pad.talk");
+    await step(2);
+    const replied = await state();
+    check("the voice can be answered by thumb", replied.stage === "boss" && replied.npc.line === "answered" && callFits.length === 0, `${replied.stage}, ${replied.npc.line} ${callFits.join(" | ")}`);
     await run(() => {
       const m = window.__MEMORY_THIEF__;
       m.restart();
