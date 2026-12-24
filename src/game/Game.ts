@@ -1,0 +1,768 @@
+import { NoToneMapping, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
+import { CombatSystem } from "./combat/CombatSystem";
+import type { EnemyAI } from "./combat/EnemyAI";
+import { BLADES, SKILLS } from "./combat/moves";
+import type { SkillDef } from "./combat/moves";
+import { CameraRig } from "./engine/CameraRig";
+import { DisposalRegistry } from "./engine/DisposalRegistry";
+import { Encounter } from "./engine/Encounter";
+import { cappedPixelRatio, GameLoop } from "./engine/GameLoop";
+import { Input } from "./engine/Input";
+import type { Command } from "./engine/Input";
+import { MemoryEngine } from "./engine/MemoryEngine";
+import type { MemoryCard } from "./engine/MemoryEngine";
+import { createRandom } from "./engine/random";
+import { previewBurn } from "./narrative/consequences";
+import { exportRun } from "./narrative/endings";
+import { NPCSystem } from "./narrative/NPCSystem";
+import type { Stage } from "./narrative/NPCSystem";
+import type { Domain, SkillId, Vec2 } from "./types";
+import { UiBridge } from "./UiBridge";
+import { InkMaterials, inkShared } from "./vfx/inkMaterial";
+import { Vfx } from "./vfx/Vfx";
+import type { Tone } from "./vfx/Vfx";
+import { worldLayers } from "./vfx/worldLayers";
+import { WorldMemoryPass } from "./vfx/worldMemoryPass";
+import { EnemyView, MentorView, RoninView } from "./world/ActorView";
+import { Arena } from "./world/Arena";
+import { Assets } from "./world/Assets";
+
+const TALK_RANGE = 2.6;
+const BARK_TIME = 5.2;
+const PURGE_DELAY = 0.65;
+const BURN_TIME = 1.5;
+const HUD_INTERVAL = 1 / 20;
+
+const SKILL_TONE: Record<SkillId, Tone> = {
+  nhat_thiem: "moon",
+  nguyet_luan: "moon",
+  ta_duong: "dusk",
+  goi_ten: "lamp",
+  thich_hon: "cinnabar",
+  van_danh: "spirit",
+  thon_danh: "spirit",
+};
+
+const OBJECTIVES: Record<Stage, string> = {
+  prologue: "Nói chuyện với Sư phụ, rồi bước vào giữa sân",
+  wave: "Hạ những kẻ Vô Danh",
+  boss: "Hạ Kẻ Nuốt Tên",
+  aftermath: "Lắng nghe điều còn lại",
+  ended: "",
+};
+
+export interface GameOptions {
+  seed?: number;
+}
+
+/** Owns the renderer, the simulation and every GPU resource. React only mounts it. */
+export class Game {
+  readonly ui: UiBridge;
+  readonly memory: MemoryEngine;
+  readonly npc: NPCSystem;
+  readonly loop: GameLoop;
+  readonly rig = new CameraRig();
+  readonly registry = new DisposalRegistry();
+  readonly renderer: WebGLRenderer;
+  readonly pass: WorldMemoryPass;
+  readonly scene = new Scene();
+  combat!: CombatSystem;
+  encounter!: Encounter;
+  vfx!: Vfx;
+  arena!: Arena;
+
+  private readonly host: HTMLElement;
+  private readonly input: Input;
+  private readonly materials: InkMaterials;
+  private readonly seed: number;
+  private random: () => number;
+  private assets!: Assets;
+  private ronin!: RoninView;
+  private mentor!: MentorView;
+  private readonly enemyViews = new Map<EnemyAI, EnemyView>();
+  private readonly spawnMentor: Vec2 = { x: 0, z: 0 };
+  private readonly watchPoint: Vec2 = { x: 0, z: 0 };
+  private readonly spawnPlayer: Vec2 = { x: 0, z: 0 };
+  private ready = false;
+  private disposed = false;
+  private height = 1;
+  private quality = 1;
+  private key = 0;
+  private barkLeft = 0;
+  private purgeIn = 0;
+  private purgeCause = "";
+  private slowLeft = 0;
+  private hudClock = 0;
+  private perf = { time: 0, frames: 0, worst: 0 };
+  private slowSpans = 0;
+  private readonly scratch = new Vector3();
+  private readonly chest = new Vector3();
+
+  constructor(host: HTMLElement, options: GameOptions = {}) {
+    this.host = host;
+    this.seed = options.seed ?? 20261224;
+    this.random = createRandom(this.seed);
+    this.loop = new GameLoop({
+      fixed: (dt) => this.fixed(dt),
+      visual: (simDt, realDt, alpha) => this.visual(simDt, realDt, alpha),
+      render: () => this.render(),
+    });
+    this.memory = new MemoryEngine(() => this.encounter?.time ?? 0);
+    this.npc = new NPCSystem(this.memory);
+    this.ui = new UiBridge({
+      phase: "loading", progress: 0, error: null, memory: this.memory.state, npc: this.npc.state, speaker: this.npc.speaker,
+      line: null, purge: null, extract: null, parryCue: null, canTalk: false, foe: null, objective: OBJECTIVES.prologue,
+      blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, logOpen: false, perfOpen: false, summary: null,
+    });
+
+    this.renderer = this.registry.track(new WebGLRenderer({ antialias: false, powerPreference: "high-performance" }));
+    this.renderer.toneMapping = NoToneMapping;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFShadowMap;
+    this.renderer.info.autoReset = false;
+    this.renderer.domElement.className = "stage";
+    host.append(this.renderer.domElement);
+    this.materials = new InkMaterials(this.registry);
+    this.pass = new WorldMemoryPass(this.registry);
+
+    this.input = new Input(this.renderer.domElement, {
+      command: (command) => this.command(command),
+      orbit: (radians) => this.rig.turn(radians),
+      zoom: (factor) => this.rig.dolly(factor),
+    });
+    const observer = new ResizeObserver(() => this.resize());
+    observer.observe(host);
+    const hide = () => {
+      if (document.hidden && this.ui.get().phase === "playing" && !this.loop.manual) this.setPaused(true);
+    };
+    document.addEventListener("visibilitychange", hide);
+    this.registry.onDispose(() => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", hide);
+      this.input.dispose();
+      this.npc.dispose();
+      this.memory.events.clear();
+      this.renderer.domElement.remove();
+    });
+  }
+
+  async load(): Promise<void> {
+    try {
+      const assets = await Assets.load(this.registry, (progress) => {
+        if (!this.disposed) this.ui.set({ progress });
+      });
+      await Promise.all(["700 40px Phudu", "400 20px 'Be Vietnam Pro'"].map((font) => document.fonts.load(font, "Ký ức")));
+      if (this.disposed) return this.registry.disposeAll();
+      this.assets = assets;
+      this.build();
+      this.ready = true;
+      this.resize();
+      this.restart("title");
+      this.warm();
+      this.loop.start();
+    } catch (error) {
+      if (this.disposed) return this.registry.disposeAll();
+      console.error(error);
+      this.ui.set({ phase: "error", error: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  /** Draw every pooled effect once, so no shader compiles in the middle of a fight. */
+  private warm(): void {
+    this.vfx.showAll(true);
+    this.pass.render(this.renderer, this.scene, this.rig.camera);
+    this.vfx.showAll(false);
+  }
+
+  private build(): void {
+    this.scene.add(this.rig.camera);
+    this.arena = new Arena(this.scene, this.assets, this.materials, this.registry);
+    const at = (name: string): Vec2 => {
+      const p = this.arena.sockets.get(name);
+      if (!p) throw new Error(`Sân đấu thiếu điểm "${name}".`);
+      return { x: p.x, z: p.z };
+    };
+    Object.assign(this.spawnPlayer, at("spawn_player"));
+    Object.assign(this.spawnMentor, at("spawn_mentor"));
+    const watch = this.arena.sockets.get("mentor_watch");
+    Object.assign(this.watchPoint, watch ? { x: watch.x, z: watch.z } : this.spawnMentor);
+    this.vfx = new Vfx(this.scene, this.rig.camera, this.registry);
+    this.ronin = new RoninView(this.scene, this.assets, this.materials, this.registry);
+    this.mentor = new MentorView(this.scene, this.assets, this.materials, this.registry);
+    this.combat = new CombatSystem(this.memory, this.npc, () => this.random());
+    this.encounter = new Encounter(this.combat, this.npc, this.memory, {
+      player: this.spawnPlayer,
+      mentor: this.spawnMentor,
+      boss: at("spawn_boss"),
+      grunts: [at("spawn_grunt_0"), at("spawn_grunt_1")],
+    });
+    this.wire();
+  }
+
+  // ------------------------------------------------------------------ commands from React and keys
+
+  start(): void {
+    if (this.ui.get().phase !== "title") return;
+    this.ui.set({ phase: "playing" });
+    this.loop.paused = false;
+    this.rig.mode = "follow";
+    this.npc.bark("start");
+  }
+
+  /** Back to the first frame of a run, on the title screen or straight into play. */
+  restart(phase: "title" | "playing" = "playing"): void {
+    this.random = createRandom(this.seed);
+    this.memory.reset();
+    this.npc.reset();
+    for (const view of this.enemyViews.values()) view.dispose();
+    this.enemyViews.clear();
+    this.vfx.reset();
+    this.loop.reset();
+    this.rig.reset();
+    this.combat.reset(this.spawnPlayer, Math.PI);
+    this.encounter.reset();
+    this.purgeIn = this.slowLeft = this.barkLeft = 0;
+    this.pass.setTarget(worldLayers(this.memory), true);
+    this.pass.wound = 0;
+    this.pass.focus = 0;
+    this.ronin.setOath(1, true);
+    this.ronin.snap(this.combat.player);
+    this.mentor.root.visible = true;
+    this.mentor.setAllegiance("Ally");
+    this.mentor.setErode(0);
+    this.mentor.snap(this.encounter.mentorAt, this.spawnPlayer);
+    if (phase === "title") this.rig.mode = "title";
+    this.rig.update(0, 0, this.subject(), true);
+    this.ui.set({
+      phase, line: null, purge: null, extract: null, parryCue: null, canTalk: false, foe: null, toast: null, summary: null,
+      logOpen: false, speaker: this.npc.speaker, blade: this.bladeView(),
+    });
+    if (phase === "playing") this.npc.bark("start");
+  }
+
+  command(command: Command): void {
+    const { phase, line } = this.ui.get();
+    if (command === "perf") return this.ui.set({ perfOpen: !this.ui.get().perfOpen });
+    if (command === "log" && (phase === "playing" || phase === "paused")) return this.toggleLog();
+    if (command === "pause") {
+      if (this.ui.get().logOpen) return this.toggleLog();
+      if (this.npc.inConversation) return this.npc.closeTalk();
+      if (phase === "playing" || phase === "paused") this.setPaused(phase === "playing");
+      return;
+    }
+    if (phase !== "playing" || this.purgeIn > 0) return;
+    if (this.npc.inConversation) {
+      const index = command.startsWith("slot") ? Number(command.slice(4)) : command === "extract" || command === "attack" ? 0 : -1;
+      const choices = line?.choices ?? [];
+      // [E] on a line with one way out closes it; with several, the number keys choose.
+      const choice = command === "extract" && choices.length > 1 ? choices.at(-1) : choices[index];
+      if (choice && command !== "attack") this.npc.choose(choice.id);
+      return;
+    }
+    const { player } = this.combat;
+    switch (command) {
+      case "attack":
+      case "parry":
+      case "dodge":
+        player.press(command);
+        break;
+      case "extract":
+        if (this.combat.extractState) this.combat.tryExtract();
+        else if (this.ui.get().canTalk) this.npc.talk();
+        break;
+      case "blade":
+        this.combat.cycleBlade();
+        this.ui.set({ blade: this.bladeView() });
+        break;
+      default:
+        this.combat.useSlot(Number(command.slice(4)));
+    }
+  }
+
+  choose(id: string): void {
+    this.npc.choose(id);
+  }
+
+  setPaused(paused: boolean): void {
+    const { phase } = this.ui.get();
+    if (phase !== "playing" && phase !== "paused") return;
+    this.input.clear();
+    this.loop.paused = paused;
+    this.ui.set({ phase: paused ? "paused" : "playing" });
+  }
+
+  toggleLog(): void {
+    const logOpen = !this.ui.get().logOpen;
+    this.ui.set({ logOpen });
+    // Reading the log stops the fight.
+    this.setPaused(logOpen);
+  }
+
+  togglePerf(): void {
+    this.ui.set({ perfOpen: !this.ui.get().perfOpen });
+  }
+
+  togglePin(id: string): void {
+    if (!this.memory.togglePin(id) && this.memory.state.anchors < 1) this.toast("Neo Thế Giới đã dùng rồi");
+  }
+
+  exportLog(): string {
+    return exportRun(this.memory, this.ui.get().summary);
+  }
+
+  /** The player chose what to forget. */
+  confirmPurge(id: string): void {
+    if (!this.memory.state.purgePending) return;
+    if (!this.memory.purge(id)) return;
+    this.combat.recover();
+    this.input.clear();
+    this.pass.focus = 0;
+    this.loop.paused = false;
+    // The world holds its breath while the card burns.
+    this.loop.timeScale = 0.08;
+    this.slowLeft = BURN_TIME * 0.82;
+    this.ui.set({ purge: null, phase: "playing" });
+  }
+
+  /** Debug: burn a card without taking damage. */
+  forcePurge(domain: Domain, id?: string): MemoryCard | null {
+    const card = id ? this.memory.find(id) : this.memory.firstBurnable(domain);
+    return card ? (this.memory.purge(card.id)?.card ?? null) : null;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.loop.stop();
+    // While assets are still in flight, `load()` finishes the teardown.
+    if (this.ready || this.ui.get().phase === "error") this.registry.disposeAll();
+  }
+
+  // ------------------------------------------------------------------ frame
+
+  private fixed(dt: number): void {
+    if (this.ui.get().phase !== "playing") return;
+    const { x, y } = this.npc.inConversation || this.purgeIn > 0 ? { x: 0, y: 0 } : this.input.axes();
+    const h = this.rig.heading;
+    this.combat.update(dt, { x: Math.sin(h) * y - Math.cos(h) * x, z: Math.cos(h) * y + Math.sin(h) * x });
+    this.encounter.update(dt);
+    for (const enemy of this.combat.enemies.filter((e) => !e.alive)) {
+      const view = this.enemyViews.get(enemy);
+      if (view && enemy.time > view.deathTime) {
+        view.dispose();
+        this.enemyViews.delete(enemy);
+        this.combat.enemies.splice(this.combat.enemies.indexOf(enemy), 1);
+      }
+    }
+    this.syncUi();
+  }
+
+  private visual(simDt: number, realDt: number, alpha: number): void {
+    if (!this.ready) return;
+    this.timers(realDt);
+    this.rig.turn(this.input.turning * realDt * 1.9);
+    const { player } = this.combat;
+    this.ronin.update(player, simDt, realDt, alpha);
+    for (const view of this.enemyViews.values()) view.update(simDt, realDt, alpha);
+    if (this.mentor.root.visible) {
+      const settled = this.encounter.stage === "prologue" || this.encounter.stage === "ended";
+      const beside = this.encounter.stage === "aftermath" && this.npc.state.allegiance === "Ally";
+      const goal = settled ? this.encounter.mentorAt : beside ? this.besidePlayer() : this.watchPoint;
+      this.mentor.update(this.encounter.mentorAt, goal, player.pos, simDt, realDt);
+    }
+    this.chest.set(this.ronin.root.position.x, 1.2, this.ronin.root.position.z);
+    this.vfx.update(simDt, this.chest, this.height, (enemy) => this.glint(enemy));
+    this.vfx.updateCard(realDt);
+    this.pass.update(realDt, this.loop.simTime);
+    this.pass.wound = Math.max(0, this.combat.wound - 0.12) * 0.95;
+    this.arena.update(this.pass, this.loop.simTime, this.height);
+    const subject = this.subject();
+    this.rig.update(simDt, realDt, subject);
+    inkShared.uSeeA.value.copy(this.chest);
+    const other = this.npc.inConversation ? subject.mentor : subject.focus;
+    if (other) inkShared.uSeeB.value.set(other.x, Math.max(1.2, subject.focusHeight * 0.55), other.z);
+    else inkShared.uSeeB.value.copy(this.chest);
+    this.pushHud(realDt);
+  }
+
+  private render(): void {
+    if (!this.ready || this.disposed) return;
+    const start = performance.now();
+    this.renderer.info.reset();
+    this.pass.render(this.renderer, this.scene, this.rig.camera);
+    this.measure(start);
+  }
+
+  private timers(realDt: number): void {
+    if (this.loop.paused) return;
+    if (this.purgeIn > 0 && (this.purgeIn -= realDt) <= 0) this.openPurge();
+    if (this.slowLeft > 0 && (this.slowLeft -= realDt) <= 0) this.loop.timeScale = 1;
+    if (this.barkLeft > 0 && (this.barkLeft -= realDt) <= 0 && this.ui.get().line?.mode === "bark") this.ui.set({ line: null });
+  }
+
+  private subject() {
+    const { player, target } = this.combat;
+    const talking = this.npc.inConversation;
+    if (talking && this.rig.mode === "follow") this.rig.mode = "mentor";
+    if (!talking && this.rig.mode === "mentor" && !this.loop.manual) this.rig.mode = "follow";
+    return {
+      player: this.ronin.root.position,
+      playerYaw: player.yaw,
+      focus: target ? target.pos : null,
+      focusHeight: target?.def.height ?? 0,
+      mentor: this.encounter.mentorAt,
+    };
+  }
+
+  private besidePlayer(): Vec2 {
+    const { pos } = this.combat.player;
+    const at = this.encounter.mentorAt;
+    const dx = at.x - pos.x;
+    const dz = at.z - pos.z;
+    const d = Math.hypot(dx, dz) || 1;
+    return { x: pos.x + (dx / d) * 1.9, z: pos.z + (dz / d) * 1.9 };
+  }
+
+  // ------------------------------------------------------------------ events -> picture and UI
+
+  private wire(): void {
+    const { combat, vfx, ui, npc, memory, encounter } = this;
+    const c = combat.events;
+
+    memory.events.on("change", (state) => ui.set({ memory: state }));
+    memory.events.on("purge", ({ card }) => {
+      this.pass.setTarget(worldLayers(memory));
+      this.ronin.setOath(memory.bondStrength("oath"));
+      vfx.burnCard(card, BURN_TIME);
+      vfx.spray(this.chest, 36, card.domain === "Bond" ? "lamp" : "ink", 3.4);
+      vfx.ring(this.chest, 6.5, card.domain === "World" ? "dusk" : "moon", 1);
+      if (!combat.blades().includes(combat.player.blade.id)) combat.player.blade = BLADES.katana;
+      ui.set({ speaker: npc.speaker, blade: this.bladeView() });
+    });
+
+    npc.events.on("change", (state) => ui.set({ npc: state, speaker: npc.speaker }));
+    npc.events.on("line", (line) => {
+      ui.set({ line });
+      this.barkLeft = line.mode === "bark" ? BARK_TIME : 0;
+    });
+    npc.events.on("close", () => ui.set({ line: null }));
+    npc.events.on("allegiance", ({ to }) => {
+      this.mentor.setAllegiance(to);
+      vfx.ring(this.scratch.set(encounter.mentorAt.x, 0, encounter.mentorAt.z), 3, to === "Hostile" ? "cinnabar" : "moon", 0.9);
+    });
+
+    encounter.events.on("stage", (stage) => ui.set({ objective: OBJECTIVES[stage] }));
+    encounter.events.on("ended", (summary) => {
+      this.loop.paused = false;
+      ui.set({ phase: "ended", summary, line: null, foe: null, extract: null, canTalk: false });
+    });
+
+    c.on("spawn", ({ enemy }) => {
+      const view = new EnemyView(enemy, this.scene, this.assets, this.materials, this.registry);
+      this.enemyViews.set(enemy, view);
+      if (enemy.def.kind === "mentor") {
+        // The same man, now holding the staff for another reason.
+        this.mentor.root.visible = false;
+        view.setGlow("#ff3a22", 3.2);
+        view.setErode(0);
+        enemy.state = "approach";
+        enemy.yaw = this.mentor.root.rotation.y;
+      } else vfx.ring(this.point(enemy), enemy.def.radius * 5, "ink", 1.2);
+      if (enemy.def.kind === "boss") {
+        this.rig.shake(0.7);
+        vfx.vortex(this.point(enemy), 5, "spirit", 1.8);
+      }
+    });
+    c.on("windup", ({ enemy, move }) => vfx.telegraph(enemy, move));
+    c.on("strike", ({ enemy, move }) => this.enemyVfx(enemy, move.id));
+    c.on("swing", ({ combo, yaw }) => {
+      const { player } = combat;
+      const strength = memory.domainStrength("Combat");
+      const tone: Tone = player.blade.id === "cleaver" ? "cinnabar" : player.blade.id === "spirit" ? "spirit" : "moon";
+      const at = this.scratch.set(player.pos.x, combo === 2 ? 1.15 : 1.12, player.pos.z);
+      const radius = (combo === 2 ? 2.35 : 2.05) * player.blade.reach;
+      const base = { radius, tone, strength, life: combo === 2 ? 0.5 : 0.36 };
+      if (combo === 2) vfx.slash(at, yaw, { ...base, roll: 1.36, pitch: 0.12 });
+      else vfx.slash(at, yaw, { ...base, mirror: combo === 1, roll: combo === 1 ? 0.24 : -0.2, pitch: 0.06 });
+    });
+    c.on("skill", ({ skill, yaw, answered }) => this.skillVfx(skill, yaw, answered));
+    c.on("projectile", (bolt) => vfx.crescent(bolt.pos, bolt.yaw, 1.05, "moon", bolt.life));
+    c.on("enemyHit", ({ enemy, killed, heavy }) => {
+      this.loop.hitStop(killed || heavy ? 60 : 38);
+      this.rig.shake(killed ? 0.55 : heavy ? 0.42 : 0.2);
+      this.enemyViews.get(enemy)?.hitFlash("#fff2e0");
+      const at = this.point(enemy, enemy.def.height * 0.6);
+      const from = combat.player.pos;
+      const dir = new Vector3(enemy.pos.x - from.x, 0.4, enemy.pos.z - from.z).normalize();
+      vfx.splat(at, heavy ? 1.15 : 0.75, "ink", 0.4);
+      vfx.spray(at, heavy ? 22 : 11, enemy.def.kind === "boss" ? "spirit" : "ink", 4.2, { dir });
+      if (killed) {
+        vfx.spray(at, 60, enemy.def.kind === "boss" ? "spirit" : "cinnabar", 5, { homing: enemy.def.kind === "boss", size: 1.3 });
+        vfx.ring(at, enemy.def.radius * 7, "ink", 1.1);
+      }
+    });
+    c.on("playerHit", () => {
+      this.loop.hitStop(60);
+      this.rig.shake(0.6);
+      this.ronin.hitFlash("#b03024");
+      vfx.splat(this.chest.clone(), 1, "cinnabar", 0.45);
+      vfx.spray(this.chest, 18, "cinnabar", 4);
+    });
+    c.on("dodged", () => vfx.ring(this.chest, 1.6, "moon", 0.4));
+    c.on("parry", ({ enemy, move }) => {
+      this.loop.hitStop(60);
+      this.rig.shake(0.5);
+      this.rig.punch(0.5);
+      const at = this.point(enemy, 1.25).lerp(this.chest, 0.55);
+      vfx.splat(at, 1.25, "lamp", 0.32);
+      vfx.spray(at, 34, "lamp", 6, { size: 0.7 });
+      vfx.ring(this.chest, 3.2, "lamp", 0.55);
+      this.enemyViews.get(enemy)?.hitFlash("#ffe2ae", 0.8);
+      const fragments = enemy.fragments();
+      const next = fragments.find((m) => m.id === move.id) ?? fragments[0];
+      ui.set({ extract: { key: ++this.key, move: next?.name ?? move.name, available: next !== undefined } });
+    });
+    c.on("extract", ({ enemy, move, skill }) => {
+      this.loop.hitStop(60);
+      this.rig.punch(0.7);
+      const at = this.point(enemy, enemy.def.height * 0.6);
+      const tone = SKILL_TONE[skill];
+      vfx.splat(at, 1.9, tone, 0.8);
+      vfx.vortex(at, 2.6, tone, 0.9);
+      vfx.spray(at, 110, tone, 4.6, { homing: true, size: 1.25 });
+      vfx.streak(at, Math.atan2(this.chest.x - at.x, this.chest.z - at.z), at.distanceTo(this.chest), 0.55, tone, 0.7);
+      ui.set({ extract: null, blade: this.bladeView() });
+      this.toast(`Đã đoạt: ${move.name}`);
+      npc.bark("steal");
+    });
+    c.on("extractFailed", () => {
+      ui.set({ extract: null });
+      this.toast("Kẻ này không còn đòn nào để đoạt");
+    });
+    c.on("lethal", ({ cause }) => {
+      this.purgeCause = cause;
+      this.purgeIn = PURGE_DELAY;
+      this.loop.timeScale = 0.12;
+      this.npc.closeTalk();
+    });
+  }
+
+  private openPurge(): void {
+    this.purgeIn = 0;
+    this.loop.timeScale = 1;
+    if (!this.memory.requestPurge(this.purgeCause)) {
+      // Nothing left to burn: the run ends here.
+      this.encounter.finish(false);
+      return;
+    }
+    this.loop.paused = true;
+    this.input.clear();
+    this.pass.focus = 1;
+    this.ui.set({
+      phase: "purge",
+      extract: null,
+      purge: {
+        cause: this.purgeCause,
+        options: this.memory.cards().filter((c) => c.decay !== "Voided").map((card) => previewBurn(card, this.memory, this.npc)),
+      },
+    });
+  }
+
+  private skillVfx(skill: SkillDef, yaw: number, answered: boolean): void {
+    const { vfx, combat } = this;
+    const { pos } = combat.player;
+    const tone = SKILL_TONE[skill.id];
+    const at = new Vector3(pos.x, 1.1, pos.z);
+    switch (skill.id) {
+      case "nhat_thiem":
+        vfx.streak(at, yaw, 6.6, 0.95, tone, 0.6, 0.5);
+        vfx.streak(at, yaw, 6.2, 0.5, "cinnabar", 0.72, 1.3);
+        this.rig.shake(0.25);
+        break;
+      case "nguyet_luan":
+        vfx.slash(at, yaw, { radius: 1.9, mirror: true, roll: 0.3, tone, life: 0.4 });
+        break;
+      case "ta_duong":
+        vfx.ring(at, 11, tone, 1.5);
+        vfx.vortex(at, 4, tone, 1.4);
+        break;
+      case "goi_ten": {
+        if (!answered) {
+          this.toast("Không ai thưa");
+          break;
+        }
+        const lamp = this.mentor.world("lantern_socket");
+        const target = combat.target;
+        vfx.splat(lamp, 1.1, tone, 0.6);
+        if (target) {
+          const to = this.point(target, 1.3);
+          vfx.streak(lamp, Math.atan2(to.x - lamp.x, to.z - lamp.z), Math.hypot(to.x - lamp.x, to.z - lamp.z), 0.9, tone, 0.75);
+        }
+        vfx.spray(lamp, 50, tone, 3, { homing: true });
+        break;
+      }
+      case "thich_hon":
+        vfx.streak(at, yaw, 4.8, 0.95, tone, 0.5);
+        vfx.streak(at, yaw, 4.8, 0.7, "dusk", 0.42, 1.57);
+        break;
+      case "van_danh": {
+        const front = new Vector3(pos.x + Math.sin(yaw) * 1.4, 0, pos.z + Math.cos(yaw) * 1.4);
+        vfx.slash(at, yaw, { radius: 2.9, roll: 1.4, tone, life: 0.6 });
+        vfx.ring(front, 4.8, tone, 0.9);
+        vfx.ring(front, 3.0, "ink", 0.7);
+        vfx.spray(front, 50, tone, 5.5);
+        this.rig.shake(0.8);
+        break;
+      }
+      case "thon_danh":
+        vfx.vortex(at, 5.6, tone, 1.0);
+        vfx.slash(at, yaw, { radius: 3.2, wide: true, tone, life: 0.7 });
+        vfx.slash(at, yaw + Math.PI, { radius: 3.2, wide: true, tone, life: 0.7 });
+        this.rig.shake(0.45);
+        break;
+    }
+  }
+
+  private enemyVfx(enemy: EnemyAI, move: string): void {
+    const { vfx } = this;
+    const at = this.point(enemy, enemy.def.kind === "boss" ? 1.5 : 1.15);
+    const { yaw } = enemy;
+    switch (move) {
+      case "g_chop":
+        vfx.slash(at, yaw, { radius: 2.3, roll: 1.3, tone: "cinnabar", life: 0.4 });
+        break;
+      case "g_lunge":
+        vfx.streak(at, yaw, 4.6, 0.9, "cinnabar", 0.45);
+        break;
+      case "b_sweep":
+      case "b_back":
+        vfx.slash(at, yaw, { radius: 3.8, wide: true, mirror: move === "b_back", roll: move === "b_back" ? 0.12 : -0.12, tone: "spirit", life: 0.5 });
+        break;
+      case "b_slam": {
+        const front = new Vector3(enemy.pos.x + Math.sin(yaw) * 2.1, 0, enemy.pos.z + Math.cos(yaw) * 2.1);
+        vfx.slash(at, yaw, { radius: 3.4, roll: 1.45, tone: "spirit", life: 0.6 });
+        vfx.ring(front, 4.6, "spirit", 0.9);
+        vfx.ring(front, 3.2, "ink", 1.1);
+        vfx.spray(front, 50, "spirit", 5);
+        this.rig.shake(0.85);
+        break;
+      }
+      case "b_devour":
+        vfx.streak(at, yaw, 7.6, 2.2, "spirit", 0.6);
+        vfx.streak(at, yaw, 7.0, 1.2, "ink", 0.8, 1.2);
+        vfx.vortex(at, 2.4, "spirit", 0.7);
+        this.rig.shake(0.4);
+        break;
+      case "m_staff":
+        vfx.slash(at, yaw, { radius: 2.7, tone: "lamp", life: 0.45, roll: -0.15 });
+        break;
+      case "m_thrust":
+        vfx.streak(at, yaw, 3.8, 0.7, "lamp", 0.4);
+        break;
+      case "m_flare":
+        vfx.ring(at, 3.8, "lamp", 0.8);
+        vfx.spray(at, 40, "lamp", 4.5);
+        this.rig.shake(0.5);
+        break;
+    }
+  }
+
+  /** The blade flashes just before the parry window. An Ally also says so in the HUD. */
+  private glint(enemy: EnemyAI): void {
+    const view = this.enemyViews.get(enemy);
+    if (!view) return;
+    const at = enemy.def.kind === "mentor" ? view.world("lantern_socket") : view.world("telegraph_pivot");
+    this.vfx.splat(at.clone(), enemy.def.kind === "boss" ? 0.8 : 0.5, "lamp", 0.24);
+    if (this.npc.state.hints) this.ui.set({ parryCue: ++this.key });
+  }
+
+  private point(enemy: EnemyAI, y = 0): Vector3 {
+    return new Vector3(enemy.pos.x, y, enemy.pos.z);
+  }
+
+  private toast(text: string): void {
+    this.ui.set({ toast: { key: ++this.key, text } });
+  }
+
+  private bladeView() {
+    const { blade } = this.combat.player;
+    return { id: blade.id, name: blade.name, count: this.combat.blades().length };
+  }
+
+  /** Discrete values derived from the simulation. UiBridge ignores the ones that did not change. */
+  private syncUi(): void {
+    const { combat, encounter, npc, ui } = this;
+    const at = encounter.mentorAt;
+    const near = Math.hypot(at.x - combat.player.pos.x, at.z - combat.player.pos.z) < TALK_RANGE;
+    const calm = !combat.enemies.some((e) => e.alive);
+    const canTalk = near && calm && !npc.inConversation && !encounter.mentorFoe && encounter.stage !== "ended";
+    const state = ui.get();
+    if (state.canTalk !== canTalk) ui.set({ canTalk });
+    if (state.extract && !combat.extractState) ui.set({ extract: null });
+    if (state.parryCue !== null && !combat.enemies.some((e) => e.state === "windup")) ui.set({ parryCue: null });
+
+    const foe = encounter.boss?.alive ? encounter.boss : encounter.mentorFoe?.alive ? encounter.mentorFoe : null;
+    if (!foe) {
+      if (state.foe) ui.set({ foe: null });
+      return;
+    }
+    const letters = foe.def.name.replaceAll(" ", "").length;
+    const erased = Math.min(letters, Math.floor((1 - foe.hp / foe.def.hp) * (letters + 0.999)));
+    const hint = foe.def.kind === "boss" ? `Còn ${foe.fragments().length} đòn có thể đoạt` : "Người từng dạy ngươi cầm kiếm";
+    if (state.foe?.name !== foe.def.name || state.foe.erased !== erased || state.foe.hint !== hint) {
+      ui.set({ foe: { name: foe.def.name, erased, hint } });
+    }
+  }
+
+  private pushHud(realDt: number): void {
+    this.hudClock += realDt;
+    if (this.hudClock < HUD_INTERVAL) return;
+    this.hudClock = 0;
+    const { combat, memory } = this;
+    this.ui.pushHud({
+      cooldowns: memory.state.active.map((card) =>
+        card?.skill ? (combat.cooldowns.get(card.skill) ?? 0) / SKILLS[card.skill].cooldown : 0,
+      ),
+      extract: combat.extractState ? combat.extractState.left / 1.2 : 0,
+    });
+  }
+
+  private measure(start: number): void {
+    const now = performance.now();
+    const p = this.perf;
+    if (!p.time) p.time = now;
+    p.frames += 1;
+    p.worst = Math.max(p.worst, now - start);
+    const span = now - p.time;
+    if (span < 500) return;
+    const fps = (p.frames * 1000) / span;
+    const { info } = this.renderer;
+    if (this.ui.wantsPerf) {
+      this.ui.pushPerf({
+        fps, frameMs: p.worst, calls: info.render.calls, triangles: info.render.triangles,
+        geometries: info.memory.geometries, textures: info.memory.textures, programs: info.programs?.length ?? 0,
+        pixelRatio: this.renderer.getPixelRatio(), tracked: this.registry.size, tick: this.loop.tick,
+      });
+    }
+    // Slow GPU: trade resolution for frame rate, in small steps, never below 60 %. Two seconds in a
+    // row, so a shader compile or a background tab does not count.
+    this.slowSpans = !this.loop.manual && !document.hidden && fps < 42 ? this.slowSpans + 1 : 0;
+    if (this.slowSpans >= 4 && this.quality > 0.6) {
+      this.slowSpans = 0;
+      this.quality = Math.max(0.6, this.quality - 0.1);
+      this.resize();
+    }
+    this.perf = { time: now, frames: 0, worst: 0 };
+  }
+
+  private resize(): void {
+    const width = Math.max(1, this.host.clientWidth);
+    const height = Math.max(1, this.host.clientHeight);
+    const ratio = cappedPixelRatio() * this.quality;
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.setSize(width, height);
+    this.height = height * ratio;
+    this.pass.resize(width, height, ratio);
+    this.rig.resize(width / height);
+  }
+}

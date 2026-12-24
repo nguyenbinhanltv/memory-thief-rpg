@@ -1,0 +1,159 @@
+import type { MoveId } from "./combat/moves";
+import { CAMERA_MODES } from "./engine/CameraRig";
+import type { CameraMode } from "./engine/CameraRig";
+import type { Game } from "./Game";
+import type { Domain } from "./types";
+import { erosionShared } from "./vfx/inkErosionShader";
+
+/**
+ * Deterministic hooks for tests, screenshots and the debug overlay: `window.__MEMORY_THIEF__`.
+ * `hold()` takes the clock away from requestAnimationFrame, then `step(n)` moves it by exact
+ * 1/60 s ticks with a seeded simulation.
+ */
+export function createDebugApi(game: Game) {
+  const target = () => game.combat.enemies.find((e) => e.alive) ?? null;
+
+  const api = {
+    version: 1,
+    cameras: CAMERA_MODES,
+
+    snapshot() {
+      const { combat, encounter, memory, npc, pass, renderer, registry, loop, rig } = game;
+      const { info } = renderer;
+      const ui = game.ui.get();
+      return {
+        phase: ui.phase,
+        uiRevision: game.ui.revision,
+        stage: encounter?.stage ?? null,
+        tick: loop.tick,
+        time: encounter?.time ?? 0,
+        camera: rig.mode,
+        player: combat && {
+          state: combat.player.state,
+          x: combat.player.pos.x,
+          z: combat.player.pos.z,
+          blade: combat.player.blade.id,
+          composure: combat.composure,
+        },
+        enemies: (combat?.enemies ?? []).map((e) => ({
+          kind: e.def.kind,
+          state: e.state,
+          hp: e.hp,
+          move: e.move?.id ?? null,
+          strikeIn: e.strikeIn,
+          x: e.pos.x,
+          z: e.pos.z,
+          available: e.availableMoves(),
+        })),
+        extract: combat?.extractState ? { left: combat.extractState.left } : null,
+        deck: memory.cards().map(({ id, domain, decay, pinned, origin }) => ({ id, domain, decay, pinned, origin })),
+        anchors: memory.state.anchors,
+        purges: memory.state.purges,
+        log: memory.state.log.map(({ kind, cardId }) => ({ kind, cardId })),
+        npc: { ...npc.state, speaker: npc.speaker, line: ui.line?.id ?? null },
+        world: { ...pass.current, reflecting: game.arena?.reflecting ?? false },
+        summary: ui.summary,
+        render: {
+          calls: info.render.calls,
+          triangles: info.render.triangles,
+          geometries: info.memory.geometries,
+          textures: info.memory.textures,
+          tracked: registry.size,
+          pixelRatio: renderer.getPixelRatio(),
+        },
+      };
+    },
+
+    start: () => game.start(),
+    restart: () => game.restart(),
+
+    /** Stop the automatic clock. */
+    hold(on = true) {
+      game.loop.manual = on;
+    },
+    step: (ticks = 1) => game.loop.step(ticks),
+    /** Like `step`, without drawing: for long scripted runs. */
+    advance(ticks = 1) {
+      for (let i = 0; i < ticks; i++) game.loop.advance(1 / 60);
+    },
+
+    /** Burn the first burnable card of a domain, or a given one, without taking damage. */
+    forcePurge: (domain: Domain, cardId?: string) => game.forcePurge(domain, cardId)?.id ?? null,
+
+    /** Take a lethal hit: opens the real purge dialog. */
+    lethal() {
+      game.combat.composure = 0;
+      game.combat.player.kneel();
+      game.combat.events.emit("lethal", { cause: "một đòn thử" });
+    },
+
+    /** Pin every erosion shader to one uProgress value (0-1); null gives it back to the game. */
+    scrub: (value: number | null) => game.vfx.scrub(value),
+    get scrubbed() {
+      return erosionShared.uScrub.value < 0 ? null : erosionShared.uScrub.value;
+    },
+    /** Lay down one of each stroke in front of the ronin, to look at the erosion. */
+    specimen() {
+      const { pos, yaw } = game.combat.player;
+      const at = game.rig.camera.position.clone().set(pos.x, 1.1, pos.z);
+      game.vfx.slash(at, yaw, { radius: 2.2, roll: -0.2, life: 6 });
+      game.vfx.ring(at, 3.6, "spirit", 6);
+      game.vfx.splat(at.clone().setY(2.4), 0.8, "cinnabar", 6);
+    },
+
+    setCamera(mode: CameraMode) {
+      game.rig.mode = mode;
+      game.rig.update(0, 0, { ...subjectOf(game) }, true);
+    },
+
+    begin: () => game.encounter.begin(),
+    boss: () => {
+      for (const enemy of [...game.combat.enemies]) enemy.hit(1e6, 0, 0);
+      game.encounter.startBoss();
+    },
+    talk: () => game.npc.talk(),
+    choose: (id: string) => game.npc.choose(id),
+    place(x: number, z: number, yaw?: number) {
+      const { player } = game.combat;
+      player.pos.x = player.prev.x = x;
+      player.pos.z = player.prev.z = z;
+      if (yaw !== undefined) player.yaw = yaw;
+    },
+    /** Make the nearest enemy start a move now. */
+    force: (move: MoveId) => target()?.force(move),
+    hurt: (amount: number) => target()?.hit(amount, 0, 0),
+    parry: () => game.combat.player.press("parry"),
+    extract: () => game.combat.tryExtract(),
+    attack: () => game.combat.player.press("attack"),
+    skill: (slot: number) => game.combat.useSlot(slot),
+    confirmPurge: (id: string) => game.confirmPurge(id),
+    exportLog: () => game.exportLog(),
+
+    /** Tear everything down and report what the renderer still holds. */
+    teardown() {
+      const { info } = game.renderer;
+      game.dispose();
+      return { geometries: info.memory.geometries, textures: info.memory.textures, tracked: game.registry.size };
+    },
+  };
+  return api;
+}
+
+function subjectOf(game: Game) {
+  const { player, target } = game.combat;
+  return {
+    player: player.pos,
+    playerYaw: player.yaw,
+    focus: target ? target.pos : null,
+    focusHeight: target?.def.height ?? 0,
+    mentor: game.encounter.mentorAt,
+  };
+}
+
+export type DebugApi = ReturnType<typeof createDebugApi>;
+
+declare global {
+  interface Window {
+    __MEMORY_THIEF__?: DebugApi;
+  }
+}
