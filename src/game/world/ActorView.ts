@@ -74,7 +74,7 @@ class Actor {
   /** Real time: the flash must fade during hit-stop. */
   protected fade(realDt: number): void {
     this.flash = Math.max(0, this.flash - realDt * 7);
-    for (const m of [this.dress.ink, this.dress.steel]) m.ink.uFlash.value = this.flash * 0.5;
+    for (const m of [this.dress.ink, this.dress.steel]) m.ink.uFlash.value = this.flash * 0.95;
   }
 
   dispose(): void {
