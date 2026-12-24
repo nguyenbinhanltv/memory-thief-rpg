@@ -126,6 +126,11 @@ export function createDebugApi(game: Game) {
     /** Make the nearest enemy start a move now. */
     force: (move: MoveId) => target()?.force(move),
     hurt: (amount: number) => target()?.hit(amount, 0, 0),
+    /** Stand up whole: keeps scripted scenes from being cut short by a purge. */
+    rest() {
+      game.combat.composure = 100;
+      game.combat.player.stand(0);
+    },
     parry: () => game.combat.player.press("parry"),
     extract: () => game.combat.tryExtract(),
     attack: () => game.combat.player.press("attack"),

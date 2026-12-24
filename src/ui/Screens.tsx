@@ -19,6 +19,7 @@ const CONTROLS: [string[], string][] = [
   [["E"], "Đoạt đòn sau khi đỡ, nói chuyện"],
   [["Space"], "Lướt né"],
   [["1", "5"], "Dùng ký ức đang mang"],
+  [["F"], "Giữ rồi bấm 1–5: tự tay đốt ký ức, đòn mạnh gấp ba"],
   [["Q"], "Đổi kiếm"],
   [["←", "→"], "Xoay góc nhìn (hoặc kéo chuột giữa)"],
 ];

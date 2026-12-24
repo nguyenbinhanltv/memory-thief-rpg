@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Game } from "../game/Game";
+import type { MemoryState } from "../game/engine/MemoryEngine";
+import type { BurnPreview } from "../game/narrative/consequences";
 import type { UiState } from "../game/UiBridge";
 import { AllegianceBadge } from "./DialogueBox";
 
@@ -102,6 +104,26 @@ export function ExtractPrompt({ game, extract }: { game: Game; extract: NonNulla
       <kbd>E</kbd>
       <p>{extract.available ? `Đoạt ${extract.move}` : "Không còn đòn để đoạt"}</p>
     </div>
+  );
+}
+
+/** `F` is held. What each memory gives in one last cast, and what goes with it. */
+export function BurnPrices({ options, memory }: { options: BurnPreview[]; memory: MemoryState }) {
+  return (
+    <section className="prices" aria-label="Giá của việc tự đốt">
+      <h2>Tự tay đốt: đòn cuối mạnh gấp ba, rồi mất hẳn</h2>
+      <ul>
+        {options.map(({ card, mentor, weakened }) => (
+          <li key={card.id} data-pinned={card.pinned || undefined}>
+            <kbd>{memory.active.findIndex((c) => c?.id === card.id) + 1}</kbd>
+            <strong>{card.name}</strong>
+            <span>
+              {card.pinned ? "Đang neo, không đốt được." : `${mentor[0]}${weakened.length ? ` Phai theo: ${weakened.map((w) => w.name).join(", ")}.` : ""}`}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

@@ -2,10 +2,10 @@ import { MathUtils, PerspectiveCamera, Vector3 } from "three";
 import type { Vec2 } from "../types";
 import { angleDelta } from "../combat/moves";
 
-export type CameraMode = "follow" | "mentor" | "overview" | "duel" | "pond" | "title";
+export type CameraMode = "follow" | "mentor" | "overview" | "duel" | "pond" | "title" | "ending";
 
-/** Modes offered in the debug panel. "title" belongs to the first screen. */
-export const CAMERA_MODES: Exclude<CameraMode, "title">[] = ["follow", "duel", "mentor", "overview", "pond"];
+/** Modes offered in the debug panel. "title" and "ending" belong to their screens. */
+export const CAMERA_MODES: Exclude<CameraMode, "title" | "ending">[] = ["follow", "duel", "mentor", "overview", "pond"];
 
 export interface CameraSubject {
   player: Vec2;
@@ -80,6 +80,11 @@ export class CameraRig {
     this.mode = "follow";
   }
 
+  /** Where a point of the world falls in the picture, in -1..1. */
+  look3d(x: number, y: number, z: number): Vector3 {
+    return new Vector3(x, y, z).project(this.camera);
+  }
+
   /** `realDt` drives shake, so hits still rattle the frame during hit-stop. */
   update(simDt: number, realDt: number, subject: CameraSubject, cut = false): void {
     this.clock += realDt;
@@ -111,6 +116,12 @@ export class CameraRig {
       const drift = this.calm ? 0 : Math.sin(this.clock * 0.13) * 0.35;
       this.wantAt.set(-0.7 + drift, 1.55, 9.1);
       this.wantLook.set(-4.5 + drift * 0.6, 1.75, -2);
+      return;
+    }
+    if (this.mode === "ending") {
+      // Always due north: the ronin on the right third, the gate behind him and the moon above.
+      this.wantAt.set(player.x - 1.9, 1.5, player.z + 5.8);
+      this.wantLook.set(player.x - 1.9, 1.62, player.z - 6);
       return;
     }
     if (this.mode === "pond") {

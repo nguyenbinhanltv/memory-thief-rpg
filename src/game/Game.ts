@@ -2,7 +2,7 @@ import { NoToneMapping, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "thre
 import { CombatSystem, RECLAIM_BELOW } from "./combat/CombatSystem";
 import type { DenyReason } from "./combat/CombatSystem";
 import type { EnemyAI } from "./combat/EnemyAI";
-import { BLADES, ENEMIES, PARRY_LEAD, SKILLS } from "./combat/moves";
+import { angleDelta, BLADES, ENEMIES, PARRY_LEAD, SKILLS } from "./combat/moves";
 import type { SkillDef } from "./combat/moves";
 import { CameraRig } from "./engine/CameraRig";
 import { DisposalRegistry } from "./engine/DisposalRegistry";
@@ -95,6 +95,8 @@ export class Game {
   private talked = false;
   /** Enemies spawned this run: gives each one its own breathing phase. */
   private spawned = 0;
+  /** Where the Mentor stands in the last picture. */
+  private lastPlace: Vec2 | null = null;
   /** The parry lesson was given. Once per visit, not once per run. */
   private taught = false;
   /** When each refusal was last explained, so a mashed key does not repeat itself. */
@@ -121,7 +123,7 @@ export class Game {
     this.ui = new UiBridge({
       phase: "loading", progress: 0, error: null, memory: this.memory.state, npc: this.npc.state, speaker: this.npc.speaker,
       line: null, purge: null, extract: null, parryCue: null, swallowed: [], canTalk: false, foe: null, objective: "",
-      blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, logOpen: false, perfOpen: false, summary: null, firstTime: false, frayed: false,
+      blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, logOpen: false, perfOpen: false, summary: null, firstTime: false, frayed: false, arming: null,
     });
 
     this.renderer = this.registry.track(new WebGLRenderer({ antialias: false, powerPreference: "high-performance" }));
@@ -138,6 +140,7 @@ export class Game {
       command: (command) => this.command(command),
       orbit: (radians) => this.rig.turn(radians),
       zoom: (factor) => this.rig.dolly(factor),
+      burning: (on) => this.arm(on),
       playing: () => this.ui.get().phase === "playing" && !this.npc.inConversation,
     });
     const observer = new ResizeObserver(() => this.resize());
@@ -264,6 +267,7 @@ export class Game {
     this.purgeIn = this.slowLeft = this.barkLeft = this.beatLeft = 0;
     this.autoMentor = this.logFromPause = this.talked = false;
     this.spawned = 0;
+    this.lastPlace = null;
     this.refused.clear();
     this.reached.clear();
     this.pass.setTarget(worldLayers(this.memory), true);
@@ -320,7 +324,8 @@ export class Game {
         this.ui.set({ blade: this.bladeView() });
         break;
       default:
-        this.combat.pressSlot(Number(command.slice(4)));
+        if (this.input.burning) this.combat.sacrifice(Number(command.slice(4)));
+        else this.combat.pressSlot(Number(command.slice(4)));
     }
   }
 
@@ -412,13 +417,18 @@ export class Game {
     this.timers(realDt);
     this.rig.turn(this.input.turning * realDt * 1.9);
     const { player } = this.combat;
+    if (this.lastPlace) player.yaw += angleDelta(player.yaw, Math.PI) * (1 - Math.exp(-realDt * 2.5));
     this.ronin.update(player, simDt, realDt, alpha);
     for (const view of this.enemyViews.values()) view.update(simDt, realDt, alpha);
     if (this.mentor.root.visible) {
       const settled = this.encounter.stage === "prologue" || this.encounter.stage === "ended" || this.npc.state.hollow;
       const beside = this.encounter.stage === "aftermath" && this.npc.state.allegiance === "Ally";
-      const goal = settled ? this.encounter.mentorAt : beside ? this.besidePlayer() : this.watchPoint;
-      this.mentor.update(this.encounter.mentorAt, goal, player.pos, simDt, realDt, this.npc.inConversation);
+      const together = this.lastPlace !== null && (this.npc.state.allegiance === "Ally" || this.npc.state.hollow);
+      const goal = together ? this.lastPlace! : settled ? this.encounter.mentorAt : beside ? this.besidePlayer() : this.watchPoint;
+      // The one who has forgotten watches the moon, not the ronin.
+      const at = this.encounter.mentorAt;
+      const look = together && this.npc.state.hollow ? { x: at.x, z: at.z - 5 } : player.pos;
+      this.mentor.update(at, goal, look, simDt, realDt, this.npc.inConversation);
     }
     const foe = this.encounter.mentorFoe;
     const fighter = foe && this.enemyViews.get(foe);
@@ -496,6 +506,7 @@ export class Game {
 
     memory.events.on("change", (state) => ui.set({ memory: state }));
     memory.events.on("purge", ({ card }) => {
+      if (ui.get().arming) this.arm(true);
       if (card.domain === "World") this.pass.setOrigin(combat.player.pos.x, combat.player.pos.z);
       this.pass.setTarget(worldLayers(memory));
       this.ronin.setOath(memory.bondStrength("oath"));
@@ -528,6 +539,9 @@ export class Game {
     encounter.events.on("ended", (summary) => {
       combat.settle();
       const firstTime = rememberEnding(summary.ending);
+      this.autoMentor = false;
+      this.rig.mode = "ending";
+      this.lastPlace = { x: combat.player.pos.x + 1.3, z: combat.player.pos.z - 0.5 };
       this.loop.paused = false;
       ui.set({ phase: "ended", summary, firstTime, line: null, foe: null, extract: null, canTalk: false });
     });
@@ -564,7 +578,16 @@ export class Game {
       if (combo === 2) vfx.slash(at, yaw, { ...base, roll: 1.36, pitch: 0.12 });
       else vfx.slash(at, yaw, { ...base, mirror: combo === 1, roll: combo === 1 ? 0.24 : -0.2, pitch: 0.06 });
     });
-    c.on("skill", ({ skill, yaw, answered }) => this.skillVfx(skill, yaw, answered));
+    c.on("skill", ({ skill, yaw, answered, blaze }) => {
+      this.skillVfx(skill, yaw, answered);
+      if (!blaze) return;
+      this.loop.hitStop(60);
+      this.rig.shake(0.7);
+      this.ronin.hitFlash("#ffb45e", 1, 2.4);
+      vfx.ring(this.chest, 6, "cinnabar", 0.9);
+      vfx.vortex(this.chest, 3, "lamp", 0.9);
+      vfx.spray(this.chest, 80, "cinnabar", 5.5);
+    });
     c.on("projectile", (bolt) => vfx.crescent(bolt.pos, bolt.yaw, 1.05, "moon", bolt.life));
     c.on("enemyHit", ({ enemy, damage, killed, heavy }) => {
       const half = enemy.def.hp * RECLAIM_BELOW;
@@ -707,6 +730,17 @@ export class Game {
     });
   }
 
+  /** Show what each memory would cost before the hand that holds `F` spends one. */
+  private arm(on: boolean): void {
+    if (!on || this.ui.get().phase !== "playing" || this.npc.inConversation) {
+      if (this.ui.get().arming) this.ui.set({ arming: null });
+      return;
+    }
+    const { active } = this.memory.state;
+    const options = active.filter((card) => card !== null && card.skill !== undefined && card.decay !== "Voided");
+    this.ui.set({ arming: options.map((card) => previewBurn(card!, this.memory, this.npc, this.fate(card!))) });
+  }
+
   private endLesson(): void {
     if (this.loop.timeScale !== 0.4) return;
     this.loop.timeScale = 1;
@@ -732,6 +766,7 @@ export class Game {
     if (now - (this.refused.get(id) ?? -9) < 4) return;
     this.refused.set(id, now);
     if (reason === "burned") this.toast(`Tay ngươi tìm “${card!.name}” mà không thấy`);
+    else if (reason === "anchored") this.toast(`Neo đang giữ “${card!.name}”. Nó không cháy được`);
     else if (reason === "held") this.toast(`“${card!.name}” đang ở trong bụng nó`);
     else this.toast("Ô này còn trống: đỡ đòn rồi đoạt lấy một đòn");
   }

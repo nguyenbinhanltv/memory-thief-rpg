@@ -4,7 +4,7 @@ import { createDebugApi } from "../game/snapshot";
 import type { UiState } from "../game/UiBridge";
 import { DialogueBox } from "./DialogueBox";
 import { EndingScreen, FailureScreen, LoadingScreen, PauseMenu, TitleScreen } from "./Screens";
-import { ExtractPrompt, FoeName, ParryCue, StatusPanel, Toast, TopBar } from "./Hud";
+import { BurnPrices, ExtractPrompt, FoeName, ParryCue, StatusPanel, Toast, TopBar } from "./Hud";
 import { MemoryDeck } from "./MemoryDeck";
 import { MemoryLog } from "./MemoryLog";
 import { PerfOverlay } from "./PerfOverlay";
@@ -85,7 +85,8 @@ function PlayHud({ game, state, hidden, covered }: PlayHudProps) {
             <kbd>E</kbd> Nói chuyện với {state.speaker}
           </p>
         )}
-        {state.line && <DialogueBox game={game} line={state.line} />}
+        {state.arming && <BurnPrices options={state.arming} memory={state.memory} />}
+        {state.line && !state.arming && <DialogueBox game={game} line={state.line} />}
         {state.line?.mode !== "talk" && <MemoryDeck game={game} memory={state.memory} blade={state.blade} swallowed={state.swallowed} />}
       </div>
     </div>
