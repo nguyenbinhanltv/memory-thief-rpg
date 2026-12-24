@@ -1,6 +1,6 @@
 import { Color, MathUtils, PointLight, Vector3 } from "three";
 import type { Object3D } from "three";
-import { HELD, MOVE_CLIPS, PLAYER_CLIPS, SKILL_CLIPS } from "../anim/clips";
+import { HELD, MENTOR_STANCE, MOVE_CLIPS, PLAYER_CLIPS, SKILL_CLIPS } from "../anim/clips";
 import type { BaseId, Clip, Pose } from "../anim/clips";
 import { Cloth } from "../anim/Cloth";
 import { Puppet } from "../anim/Puppet";
@@ -199,6 +199,8 @@ export class EnemyView extends Actor {
       this.setErode(left, MathUtils.clamp((1 - left) * 5, 0, 1));
     }
     else if (enemy.state === "dead") this.setErode(MathUtils.clamp((enemy.time - 0.15) / (this.deathTime - 0.3), 0, 1));
+    // Half a name leaves half a body: charred, with the light inside showing.
+    else if (enemy.enraged) this.setErode(0.23, 1.45);
     else if (this.dress.ink.ink.uErode.value > 0) this.setErode(0);
     this.fade(realDt);
   }
@@ -238,13 +240,15 @@ export class MentorView extends Actor {
   private flicker = 0;
   private yaw = 0;
   private speed = 0;
+  private stance: Pose = MENTOR_STANCE.Ally;
 
   constructor(scene: Object3D, assets: Assets, materials: InkMaterials, registry: DisposalRegistry) {
     super("mentor", assets, materials, registry);
     scene.add(this.root, this.lamp);
   }
 
-  setAllegiance(allegiance: Allegiance): void {
+  setAllegiance(allegiance: Allegiance, hollow = false): void {
+    this.stance = MENTOR_STANCE[hollow ? "hollow" : allegiance];
     const { color, power, light } = LAMP[allegiance];
     this.setGlow(color, power);
     this.lamp.color.set(color);
@@ -260,7 +264,7 @@ export class MentorView extends Actor {
   }
 
   /** `at` is moved toward `goal` here: a walk with no gameplay meaning. */
-  update(at: Vec2, goal: Vec2, look: Vec2, simDt: number, realDt: number): void {
+  update(at: Vec2, goal: Vec2, look: Vec2, simDt: number, realDt: number, talking: boolean): void {
     const dx = goal.x - at.x;
     const dz = goal.z - at.z;
     const distance = Math.hypot(dx, dz);
@@ -273,7 +277,13 @@ export class MentorView extends Actor {
     const d = Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw));
     this.yaw += d * (1 - Math.exp(-simDt * 4));
     this.place(at, at, this.yaw, 1);
-    this.puppet.update(simDt, { speed: this.speed, forward: 1, left: 0, clip: null, phase: 0, held: null });
+    const { stance } = this;
+    const [x, y, z] = stance.head ?? [0, 0, 0];
+    const nod = talking ? Math.sin(this.flicker * 2.3) * 3 : 0;
+    // Half a second to turn away, so losing him is seen and not only read.
+    this.puppet.update(simDt, {
+      speed: this.speed, forward: 1, left: 0, clip: null, phase: 0, held: null, stance: { ...stance, head: [x + nod, y, z] }, snap: 5,
+    });
     this.fade(realDt);
   }
 
@@ -283,6 +293,6 @@ export class MentorView extends Actor {
     this.hitFlash("#ffffff", 0);
     this.yaw = Math.atan2(look.x - at.x, look.z - at.z);
     this.place(at, at, this.yaw, 1);
-    this.puppet.settle({ speed: 0, forward: 1, left: 0, clip: null, phase: 0, held: null });
+    this.puppet.settle({ speed: 0, forward: 1, left: 0, clip: null, phase: 0, held: null, stance: this.stance });
   }
 }

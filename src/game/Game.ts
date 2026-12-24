@@ -1,7 +1,7 @@
 import { NoToneMapping, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
 import { CombatSystem, RECLAIM_BELOW } from "./combat/CombatSystem";
 import type { EnemyAI } from "./combat/EnemyAI";
-import { BLADES, SKILLS } from "./combat/moves";
+import { BLADES, ENEMIES, SKILLS } from "./combat/moves";
 import type { SkillDef } from "./combat/moves";
 import { CameraRig } from "./engine/CameraRig";
 import { DisposalRegistry } from "./engine/DisposalRegistry";
@@ -13,6 +13,7 @@ import { MemoryEngine } from "./engine/MemoryEngine";
 import type { MemoryCard } from "./engine/MemoryEngine";
 import { createRandom } from "./engine/random";
 import { previewBurn } from "./narrative/consequences";
+import type { BurnFate } from "./narrative/consequences";
 import { exportRun } from "./narrative/endings";
 import { NPCSystem } from "./narrative/NPCSystem";
 import { objectiveFor } from "./narrative/objective";
@@ -110,7 +111,7 @@ export class Game {
     this.npc = new NPCSystem(this.memory);
     this.ui = new UiBridge({
       phase: "loading", progress: 0, error: null, memory: this.memory.state, npc: this.npc.state, speaker: this.npc.speaker,
-      line: null, purge: null, extract: null, parryCue: null, canTalk: false, foe: null, objective: "",
+      line: null, purge: null, extract: null, parryCue: null, swallowed: [], canTalk: false, foe: null, objective: "",
       blade: { id: "katana", name: BLADES.katana.name, count: 1 }, toast: null, logOpen: false, perfOpen: false, summary: null,
     });
 
@@ -236,7 +237,7 @@ export class Game {
     if (phase === "title") this.rig.mode = "title";
     this.rig.update(0, 0, this.subject(), true);
     this.ui.set({
-      phase, line: null, purge: null, extract: null, parryCue: null, canTalk: false, foe: null, toast: null, summary: null,
+      phase, line: null, purge: null, extract: null, parryCue: null, swallowed: [], canTalk: false, foe: null, toast: null, summary: null,
       logOpen: false, speaker: this.npc.speaker, blade: this.bladeView(), objective: this.objective(),
     });
     if (phase === "playing") this.npc.bark("start");
@@ -377,7 +378,7 @@ export class Game {
       const settled = this.encounter.stage === "prologue" || this.encounter.stage === "ended" || this.npc.state.hollow;
       const beside = this.encounter.stage === "aftermath" && this.npc.state.allegiance === "Ally";
       const goal = settled ? this.encounter.mentorAt : beside ? this.besidePlayer() : this.watchPoint;
-      this.mentor.update(this.encounter.mentorAt, goal, player.pos, simDt, realDt);
+      this.mentor.update(this.encounter.mentorAt, goal, player.pos, simDt, realDt, this.npc.inConversation);
     }
     const foe = this.encounter.mentorFoe;
     const fighter = foe && this.enemyViews.get(foe);
@@ -461,7 +462,7 @@ export class Game {
       vfx.spray(this.chest, 36, card.domain === "Bond" ? "lamp" : "ink", 3.4);
       vfx.ring(this.chest, 6.5, card.domain === "World" ? "dusk" : "moon", 1);
       if (!combat.blades().includes(combat.player.blade.id)) combat.player.blade = BLADES.katana;
-      ui.set({ speaker: npc.speaker, blade: this.bladeView() });
+      ui.set({ speaker: npc.speaker, blade: this.bladeView(), swallowed: [...combat.swallowed] });
     });
 
     memory.events.on("reclaim", () => {
@@ -478,7 +479,7 @@ export class Game {
     });
     npc.events.on("close", () => ui.set({ line: null }));
     npc.events.on("allegiance", ({ to }) => {
-      this.mentor.setAllegiance(to);
+      this.mentor.setAllegiance(to, npc.state.hollow);
       vfx.ring(this.scratch.set(encounter.mentorAt.x, 0, encounter.mentorAt.z), 3, to === "Hostile" ? "cinnabar" : "moon", 0.9);
     });
 
@@ -559,8 +560,9 @@ export class Game {
       const fragments = enemy.fragments();
       const next = fragments.find((m) => m.id === move.id) ?? fragments[0];
       const bond = combat.reclaimable(enemy);
-      const label = bond ? `lại “${bond.name}”` : (next?.name ?? move.name);
-      ui.set({ extract: { key: ++this.key, move: label, available: bond !== null || next !== undefined } });
+      const mine = bond ?? (enemy.def.kind === "boss" ? combat.inBelly : null);
+      const label = mine ? `lại “${mine.name}”` : (next?.name ?? move.name);
+      ui.set({ extract: { key: ++this.key, move: label, available: mine !== null || next !== undefined } });
     });
     c.on("extract", ({ enemy, move, skill, kept }) => {
       this.loop.hitStop(60);
@@ -602,8 +604,33 @@ export class Game {
       this.enemyViews.get(enemy)?.hitFlash("#ff4a28", 1);
       this.toast(`${enemy.def.name} nhớ lại ${move.name}`);
     });
-    c.on("extractFailed", () => {
+    c.on("halved", ({ enemy }) => {
+      const at = this.point(enemy, enemy.def.height * 0.6);
+      this.rig.shake(0.7);
+      vfx.ring(this.point(enemy), 7, "spirit", 1.1);
+      vfx.vortex(at, 4, "spirit", 1.4);
+      vfx.spray(at, 70, "spirit", 5.5);
+    });
+    c.on("swallow", ({ enemy, card }) => {
+      const mouth = this.enemyViews.get(enemy)?.world("mouth_socket") ?? this.point(enemy, 2);
+      const { chest } = this;
+      vfx.streak(chest, Math.atan2(mouth.x - chest.x, mouth.z - chest.z), mouth.distanceTo(chest), 0.7, "spirit", 0.8);
+      vfx.splat(mouth.clone(), 0.8, "spirit", 0.6);
+      ui.set({ swallowed: [...combat.swallowed] });
+      this.toast(`Nó nuốt mất ${card.name}`);
+    });
+    c.on("regurgitate", ({ enemy, cards, torn }) => {
+      const at = this.point(enemy, enemy.def.height * 0.6);
+      this.rig.punch(torn ? 0.7 : 0);
+      vfx.splat(at, 1.4, "moon", 0.7);
+      vfx.spray(at, 90, "moon", 4.4, { homing: true, size: 1.2 });
+      ui.set({ extract: null, swallowed: [...combat.swallowed] });
+      this.toast(torn ? `Đã đoạt lại: ${cards[0]!.name}` : "Những cái tên bay về");
+    });
+    c.on("extractFailed", ({ enemy }) => {
       ui.set({ extract: null });
+      // He has something to say about being parried. Do not talk over it.
+      if (enemy.def.kind === "mentor") return;
       this.toast("Kẻ này không còn đòn nào để đoạt");
     });
     c.on("lethal", ({ cause }) => {
@@ -630,9 +657,16 @@ export class Game {
       extract: null,
       purge: {
         cause: this.purgeCause,
-        options: this.memory.cards().filter((c) => c.decay !== "Voided").map((card) => previewBurn(card, this.memory, this.npc, this.combat.ownerOf(card)?.def.name ?? null)),
+        options: this.memory.cards().filter((c) => c.decay !== "Voided").map((card) => previewBurn(card, this.memory, this.npc, this.fate(card))),
       },
     });
+  }
+
+  private fate(card: MemoryCard): BurnFate {
+    return {
+      owner: this.combat.ownerOf(card)?.def.name ?? null,
+      inside: this.combat.swallowed.includes(card.id) ? ENEMIES.boss.name : null,
+    };
   }
 
   private skillVfx(skill: SkillDef, yaw: number, answered: boolean): void {
@@ -780,7 +814,8 @@ export class Game {
     }
     const letters = foe.def.name.replaceAll(" ", "").length;
     const erased = Math.min(letters, Math.floor((1 - foe.hp / foe.def.hp) * (letters + 0.999)));
-    const hint = foe.def.kind === "boss" ? `Còn ${foe.fragments().length} đòn có thể đoạt` : combat.reclaimable(foe) ? "Đỡ đòn để đoạt lại ký ức về mình" : "Người từng dạy ngươi cầm kiếm";
+    const held = combat.swallowed.length;
+    const hint = foe.def.kind === "boss" && held ? `Đang ngậm ${held} ký ức của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" ? `Còn ${foe.fragments().length} đòn có thể đoạt` : combat.reclaimable(foe) ? "Đỡ đòn để đoạt lại ký ức về mình" : "Người từng dạy ngươi cầm kiếm";
     if (state.foe?.name !== foe.def.name || state.foe.erased !== erased || state.foe.hint !== hint) {
       ui.set({ foe: { name: foe.def.name, erased, hint } });
     }

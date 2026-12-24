@@ -25,6 +25,11 @@ export interface CombatEvents {
   /** A Bond was stolen back from the Mentor. */
   reclaim: { enemy: EnemyAI; card: MemoryCard };
   brace: { enemy: EnemyAI };
+  /** Half the boss's name is gone. From here on its hits swallow memories. */
+  halved: { enemy: EnemyAI };
+  swallow: { enemy: EnemyAI; card: MemoryCard };
+  /** A swallowed memory came back: torn out by an extract, or freed by the boss's death. */
+  regurgitate: { enemy: EnemyAI; cards: MemoryCard[]; torn: boolean };
   spawn: { enemy: EnemyAI };
   lethal: { cause: string };
   projectile: Projectile;
@@ -48,6 +53,10 @@ export interface ExtractState {
 const LIMIT = 8.3;
 /** The Mentor guards what he remembers until half his strength is gone. */
 export const RECLAIM_BELOW = 0.5;
+/** The boss can hold this many of the ronin's memories at once. */
+export const BELLY = 2;
+/** What a memory does when the ronin burns it inside the boss. */
+export const INNER_FIRE = 150;
 const REGEN_DELAY = 6;
 const REGEN = 4;
 const ATTACK_GAP = 0.25;
@@ -65,6 +74,8 @@ export class CombatSystem {
   composure = 100;
   extractState: ExtractState | null = null;
   slowed = 0;
+  /** Card ids the boss has swallowed, oldest first. They exist, but cannot be used. */
+  readonly swallowed: string[] = [];
   private readonly memory: MemoryEngine;
   private readonly npc: NPCSystem;
   private readonly random: () => number;
@@ -80,11 +91,18 @@ export class CombatSystem {
       strike: (attack, combo) => this.playerStrike(attack, combo),
       skill: (skill) => this.playerSkill(skill),
     });
+    memory.events.on("steal", ({ replaced }) => replaced && this.forgetSwallowed(replaced.id));
     memory.events.on("purge", ({ card }) => {
+      this.burnInside(card);
       const owner = this.ownerOf(card);
       const move = card.skill && owner?.recall(card.skill);
       if (owner && move) this.events.emit("recalled", { enemy: owner, move });
     });
+  }
+
+  private forgetSwallowed(id: string): void {
+    const at = this.swallowed.indexOf(id);
+    if (at >= 0) this.swallowed.splice(at, 1);
   }
 
   get target(): EnemyAI | null {
@@ -164,11 +182,17 @@ export class CombatSystem {
   /** Use the memory in an active slot (0-4). */
   useSlot(index: number): boolean {
     const card = this.memory.state.active[index];
-    if (!card?.skill || card.decay === "Voided" || this.cooldowns.has(card.skill)) return false;
+    if (!card?.skill || card.decay === "Voided" || this.cooldowns.has(card.skill) || this.swallowed.includes(card.id)) return false;
     const target = this.target;
     if (!this.player.useSkill(card.skill, target ? this.yawTo(target.pos) : null)) return false;
     this.cooldowns.set(card.skill, SKILLS[card.skill].cooldown);
     return true;
+  }
+
+  /** What a parry on this enemy would give back, if it has swallowed something. */
+  get inBelly(): MemoryCard | null {
+    const id = this.swallowed.at(-1);
+    return id ? this.memory.find(id) : null;
   }
 
   /** The living enemy a stolen card was taken from. */
@@ -196,6 +220,15 @@ export class CombatSystem {
       this.npc.hollowOut();
       this.events.emit("reclaim", { enemy: open.enemy, card });
       return true;
+    }
+    if (open.enemy.def.kind === "boss" && this.swallowed.length) {
+      // Your own memory comes first, before anything of his.
+      const back = this.memory.find(this.swallowed.pop()!);
+      if (back) {
+        if (back.skill) this.cooldowns.delete(back.skill);
+        this.events.emit("regurgitate", { enemy: open.enemy, cards: [back], torn: true });
+        return true;
+      }
     }
     const taken = open.enemy.extract();
     if (!taken) {
@@ -255,6 +288,7 @@ export class CombatSystem {
     this.enemies.length = 0;
     this.projectiles.length = 0;
     this.later.length = 0;
+    this.swallowed.length = 0;
     this.cooldowns.clear();
     this.composure = 100;
     this.extractState = null;
@@ -276,8 +310,35 @@ export class CombatSystem {
     const support = this.npc.state.buff?.damage ?? 1;
     const open = enemy.state === "stagger" ? 1.35 : 1;
     const damage = amount * support * open;
+    const whole = !enemy.enraged;
     const killed = enemy.hit(damage, this.yawTo(enemy.pos), knock);
     this.events.emit("enemyHit", { enemy, damage, killed, heavy });
+    if (killed && enemy.def.kind === "boss") {
+      const cards = this.swallowed.splice(0).map((id) => this.memory.find(id)).filter((card) => card !== null);
+      if (cards.length) this.events.emit("regurgitate", { enemy, cards, torn: false });
+    } else if (whole && enemy.enraged) this.events.emit("halved", { enemy });
+  }
+
+  /** A hit from the halved boss swallows one living skill, the ronin's own lessons first. */
+  private swallow(enemy: EnemyAI): void {
+    if (!enemy.enraged || this.swallowed.length >= BELLY) return;
+    const food = this.memory.state.active.filter(
+      (card) => card?.skill && card.decay !== "Voided" && !card.pinned && !this.swallowed.includes(card.id),
+    ) as MemoryCard[];
+    if (!food.length) return;
+    const own = food.filter((card) => card.domain === "Combat");
+    const pick = own.length ? own : food;
+    const card = pick[Math.floor(this.random() * pick.length)]!;
+    this.swallowed.push(card.id);
+    this.events.emit("swallow", { enemy, card });
+  }
+
+  /** Burning a memory the boss has swallowed burns him too. */
+  private burnInside(card: MemoryCard): void {
+    if (!this.swallowed.includes(card.id)) return;
+    this.forgetSwallowed(card.id);
+    const boss = this.enemies.find((e) => e.alive && e.def.kind === "boss");
+    if (boss) this.damageEnemy(boss, INNER_FIRE, 0, true);
   }
 
   private playerStrike(attack: AttackDef, combo: number): void {
@@ -361,7 +422,7 @@ export class CombatSystem {
     if (this.composure <= 0) {
       player.kneel();
       this.events.emit("lethal", { cause: `${move.name} của ${enemy.def.name}` });
-    }
+    } else this.swallow(enemy);
   }
 
   private fly(dt: number): void {

@@ -49,6 +49,7 @@ export function createDebugApi(game: Game) {
         })),
         extract: combat?.extractState ? { left: combat.extractState.left, kind: combat.extractState.enemy.def.kind } : null,
         deck: memory.cards().map(({ id, domain, decay, pinned, origin }) => ({ id, domain, decay, pinned, origin })),
+        swallowed: [...(combat?.swallowed ?? [])],
         anchors: memory.state.anchors,
         purges: memory.state.purges,
         log: memory.state.log.map(({ kind, cardId }) => ({ kind, cardId })),

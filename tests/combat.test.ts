@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { INNER_FIRE } from "../src/game/combat/CombatSystem";
 import { EXTRACT_WINDOW } from "../src/game/combat/EnemyAI";
 import { inShape, STOLEN_CARDS } from "../src/game/combat/moves";
 import { FIXED_STEP, GameLoop } from "../src/game/engine/GameLoop";
@@ -168,7 +169,7 @@ describe("Burning what was stolen", () => {
     const card = memory.find("manh-van-danh")!;
     expect(enemy.availableMoves()).not.toContain("b_slam");
     expect(combat.ownerOf(card)).toBe(enemy);
-    const price = previewBurn(card, memory, npc, enemy.def.name);
+    const price = previewBurn(card, memory, npc, { owner: enemy.def.name });
     expect(price.body).toContain("Kẻ Nuốt Tên lấy lại đòn này.");
     const recalled = vi.fn();
     combat.events.on("recalled", recalled);
@@ -189,6 +190,79 @@ describe("Burning what was stolen", () => {
     combat.tryExtract();
     enemy.hit(1e6, 0, 0);
     expect(combat.ownerOf(memory.find("manh-thich-hon")!)).toBeNull();
+  });
+});
+
+describe("The boss's second half", () => {
+  /** A boss below half its name that has just landed a hit. */
+  function eaten(hits = 1) {
+    const run = duel("boss");
+    const { combat, enemy } = run;
+    const halved = vi.fn();
+    combat.events.on("halved", halved);
+    enemy.hp = enemy.def.hp * 0.5 + 5;
+    combat.player.press("attack");
+    until(run, () => halved.mock.calls.length > 0);
+    for (let i = 0; i < hits; i++) {
+      combat.composure = 100;
+      combat.player.safe = 0;
+      const { pos } = combat.player;
+      enemy.pos.x = pos.x;
+      enemy.pos.z = pos.z - 1.6;
+      enemy.yaw = 0;
+      const before = combat.swallowed.length;
+      enemy.force("b_sweep");
+      until(run, () => combat.swallowed.length > before || enemy.state === "recover");
+    }
+    return { ...run, halved };
+  }
+
+  it("swallows a skill with every hit, two at most, and never before half", () => {
+    const early = duel("boss");
+    early.enemy.force("b_sweep");
+    until(early, () => early.combat.composure < 100);
+    expect(early.combat.swallowed).toEqual([]);
+
+    const { combat, memory, halved } = eaten();
+    expect(halved).toHaveBeenCalledOnce();
+    expect(combat.swallowed).toHaveLength(1);
+    const id = combat.swallowed[0]!;
+    expect(memory.find(id)?.domain).toBe("Combat");
+    const slot = memory.state.active.findIndex((c) => c?.id === id);
+    expect(combat.useSlot(slot)).toBe(false);
+    expect(eaten(4).combat.swallowed).toHaveLength(2);
+  });
+
+  it("gives the memory back to a parry, before anything of its own", () => {
+    const { combat, enemy, memory } = eaten();
+    const id = combat.swallowed[0]!;
+    enemy.force("b_slam");
+    enemy.parried();
+    combat.extractState = { enemy, left: 1 };
+    expect(combat.tryExtract()).toBe(true);
+    expect(combat.swallowed).toEqual([]);
+    expect(enemy.availableMoves()).toContain("b_slam");
+    combat.player.stand(1);
+    expect(combat.useSlot(memory.state.active.findIndex((c) => c?.id === id))).toBe(true);
+  });
+
+  it("burns from the inside when that memory is purged, and lets go of the rest when it dies", () => {
+    const { combat, enemy, memory, npc } = eaten(2);
+    const [first, second] = [...combat.swallowed];
+    const price = previewBurn(memory.find(first!)!, memory, npc, { inside: "Kẻ Nuốt Tên" });
+    expect(price.body).toContain("Nó cháy trong bụng Kẻ Nuốt Tên.");
+    const hp = enemy.hp;
+    memory.purge(first!);
+    expect(hp - enemy.hp).toBeGreaterThanOrEqual(INNER_FIRE);
+    expect(combat.swallowed).toEqual([second]);
+    const back = vi.fn();
+    combat.events.on("regurgitate", back);
+    enemy.hp = 1;
+    combat.player.stand(1);
+    combat.player.press("attack");
+    until({ combat, enemy, memory, npc } as ReturnType<typeof duel>, () => !enemy.alive);
+    expect(back.mock.calls[0]![0].torn).toBe(false);
+    expect(combat.swallowed).toEqual([]);
   });
 });
 

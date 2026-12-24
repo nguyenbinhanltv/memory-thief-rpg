@@ -18,6 +18,8 @@ export interface UiState {
   purge: { cause: string; options: BurnPreview[] } | null;
   extract: { key: number; move: string; available: boolean } | null;
   parryCue: number | null;
+  /** Card ids the boss has swallowed. */
+  swallowed: readonly string[];
   canTalk: boolean;
   foe: { name: string; erased: number; hint: string } | null;
   objective: string;

@@ -10,9 +10,10 @@ interface DeckProps {
   game: Game;
   memory: MemoryState;
   blade: UiState["blade"];
+  swallowed: UiState["swallowed"];
 }
 
-export function MemoryDeck({ game, memory, blade }: DeckProps) {
+export function MemoryDeck({ game, memory, blade, swallowed }: DeckProps) {
   const active = useRef<HTMLOListElement>(null);
 
   // Cooldowns are continuous: write them straight to the DOM.
@@ -44,7 +45,7 @@ export function MemoryDeck({ game, memory, blade }: DeckProps) {
         <h2>Ký ức đang mang</h2>
         <ol ref={active}>
           {memory.active.map((card, i) => (
-            <Slot key={i} card={card} hotkey={i + 1} canPin={memory.anchors > 0} onPin={(id) => game.togglePin(id)} />
+            <Slot key={i} card={card} hotkey={i + 1} held={card !== null && swallowed.includes(card.id)} canPin={memory.anchors > 0} onPin={(id) => game.togglePin(id)} />
           ))}
         </ol>
       </div>
@@ -66,11 +67,13 @@ interface SlotProps {
   card: MemoryCard | null;
   hotkey?: number;
   small?: boolean;
+  /** Swallowed by the boss: still yours, but out of reach. */
+  held?: boolean;
   canPin: boolean;
   onPin(id: string): void;
 }
 
-function Slot({ card, hotkey, small, canPin, onPin }: SlotProps) {
+function Slot({ card, hotkey, small, held, canPin, onPin }: SlotProps) {
   if (!card) {
     return (
       <li className="card" data-empty data-small={small || undefined}>
@@ -80,10 +83,10 @@ function Slot({ card, hotkey, small, canPin, onPin }: SlotProps) {
     );
   }
   // A new card in the slot must not inherit the old one's burn.
-  return <Filled key={card.id} card={card} hotkey={hotkey} small={small} canPin={canPin} onPin={onPin} />;
+  return <Filled key={card.id} card={card} hotkey={hotkey} small={small} held={held} canPin={canPin} onPin={onPin} />;
 }
 
-function Filled({ card, hotkey, small, canPin, onPin }: SlotProps & { card: MemoryCard }) {
+function Filled({ card, hotkey, small, held, canPin, onPin }: SlotProps & { card: MemoryCard }) {
   const burned = card.decay === "Voided";
   // Only the moment of burning is animated. A deck that comes back after a talk stays cold.
   const [cold, setCold] = useState(burned);
@@ -98,6 +101,7 @@ function Filled({ card, hotkey, small, canPin, onPin }: SlotProps & { card: Memo
       data-pinned={card.pinned || undefined}
       data-stolen={card.origin === "stolen" || undefined}
       data-small={small || undefined}
+      data-held={held || undefined}
       data-card={card.id}
       title={`${card.text}${skill && !burned ? `\n${skill.hint}` : ""}`}
     >
@@ -105,7 +109,7 @@ function Filled({ card, hotkey, small, canPin, onPin }: SlotProps & { card: Memo
       <span className="domain">{DOMAIN_LABEL[card.domain]}</span>
       <Glyph id={card.id} />
       <span className="card-name">{card.name}</span>
-      <span className="decay">{burned || card.decay !== "Intact" ? DECAY_LABEL[card.decay] : ""}</span>
+      <span className="decay">{held ? "Bị nuốt" : burned || card.decay !== "Intact" ? DECAY_LABEL[card.decay] : ""}</span>
       {card.decay === "Fractured" && <Cracks />}
       {!burned && (canPin || card.pinned) && (
         <button
