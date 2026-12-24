@@ -62,6 +62,8 @@ export class EnemyAI {
   private pace = 1;
   private flinches = 0;
   private poise = 0;
+  /** Nothing in reach is ready, but something shorter is: walk in instead of circling. */
+  private closing = false;
   private knockX = 0;
   private knockZ = 0;
 
@@ -255,6 +257,7 @@ export class EnemyAI {
   }
 
   private rest(random: () => number): void {
+    this.closing = false;
     this.move = null;
     this.enter("approach");
     this.think = 0.12 + random() * (this.enraged ? 0.25 : 0.6);
@@ -268,6 +271,7 @@ export class EnemyAI {
   }
 
   private begin(move: MoveDef): void {
+    this.closing = false;
     this.move = move;
     this.windupTime = move.windup * (this.enraged ? BOSS_PHASE_TWO.windup : 1);
     this.cooldowns.set(move.id, move.cooldown * (this.enraged ? BOSS_PHASE_TWO.cooldown : 1) + move.windup);
@@ -286,11 +290,15 @@ export class EnemyAI {
       if (pick <= 0) return this.begin(move);
     }
     this.think = 0.15;
+    this.closing = this.availableMoves().some((id) => {
+      const move = MOVES[id];
+      return move.weight > 0 && (this.cooldowns.get(id) ?? 0) <= 0 && distance > move.range[1] + this.def.radius;
+    });
   }
 
   private walk(dt: number, distance: number, facing: number): void {
     // Close in when an attack is due, otherwise circle at spacing distance.
-    const want = this.think <= 0 ? 1.7 + this.def.radius : this.def.spacing;
+    const want = this.closing || this.think <= 0 ? 1.7 + this.def.radius : this.def.spacing;
     const radial = Math.max(-1, Math.min(1, (distance - want) / 0.8));
     const tangent = Math.abs(radial) < 0.8 ? 0.42 * this.orbit : 0;
     const vx = Math.sin(facing) * radial + Math.cos(facing) * tangent;

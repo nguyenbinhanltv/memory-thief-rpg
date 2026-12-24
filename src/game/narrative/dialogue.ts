@@ -42,6 +42,8 @@ export interface LineCondition {
   thefts?: [number, number];
   /** Does the pond memory still hold anything? Wounds close by themselves only while it does. */
   pond?: boolean;
+  /** The memory was burned by choice, and it was this many times: [min, max]. */
+  willing?: [number, number];
 }
 
 export interface Choice {
@@ -263,6 +265,9 @@ export const DIALOGUE: DialogueLine[] = [
     text: "Một kẻ tự đốt mình. Đáng sợ thật.",
   },
 
+  { id: "purge-willing", trigger: "purge", when: { allegiance: "Ally", willing: [1, 1] }, priority: 9, text: "Tuyết Hành cũng bắt đầu như thế." },
+  { id: "purge-willing-2", trigger: "purge", when: { allegiance: "Ally", willing: [2, 2] }, priority: 9, text: "Giờ con không cần ngã mới đốt nữa." },
+  { id: "purge-willing-hostile", trigger: "purge", when: { allegiance: "Hostile", willing: [1, 9] }, priority: 9, text: "Thấy chưa. Chẳng ai ép ngươi cả." },
   { id: "purge-stranger-world", trigger: "purge", when: { allegiance: "Stranger", burned: "World", worldLost: [0, 1] }, priority: 5, text: "Trời vừa nhạt đi. Ngươi làm, phải không?" },
   { id: "purge-stranger-world-dark", trigger: "purge", when: { allegiance: "Stranger", burned: "World", worldLost: [2, 9] }, priority: 5, text: "Lại nhạt nữa." },
   { id: "purge-hostile-combat", trigger: "purge", when: { allegiance: "Hostile", burned: "Combat" }, priority: 5, text: "Kiếm còn chẳng nhớ, ngươi lấy gì đỡ ta?" },

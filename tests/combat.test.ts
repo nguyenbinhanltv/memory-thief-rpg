@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { INNER_FIRE } from "../src/game/combat/CombatSystem";
+import { BLAZE, INNER_FIRE } from "../src/game/combat/CombatSystem";
 import { EXTRACT_WINDOW } from "../src/game/combat/EnemyAI";
 import { inShape, PARRY_LEAD, STOLEN_CARDS } from "../src/game/combat/moves";
+import { CameraRig } from "../src/game/engine/CameraRig";
 import { FIXED_STEP, GameLoop } from "../src/game/engine/GameLoop";
 import { previewBurn } from "../src/game/narrative/consequences";
+import { deathTime, dissolve } from "../src/game/world/dissolve";
 import { createRun, play } from "./helpers";
 
 const still = { x: 0, z: 0 };
@@ -305,6 +307,108 @@ describe("What the quiet memories hold up", () => {
   });
 });
 
+describe("Burning by choice", () => {
+  const strike = (burn: boolean) => {
+    const run = duel("boss");
+    const { combat, enemy } = run;
+    const before = enemy.hp;
+    if (burn) combat.sacrifice(0);
+    else combat.useSlot(0);
+    until(run, () => enemy.hp < before);
+    return { ...run, dealt: before - enemy.hp };
+  };
+
+  it("casts once at three times the strength, and then the memory is gone", () => {
+    const plain = strike(false);
+    const blaze = strike(true);
+    expect(blaze.dealt / plain.dealt).toBeCloseTo(BLAZE);
+    expect(blaze.memory.find("nhat-thiem")?.decay).toBe("Intact");
+    until(blaze, () => blaze.memory.find("nhat-thiem")?.decay === "Voided");
+    expect(blaze.memory.state.log[0]?.note).toContain("tự tay");
+    expect(blaze.combat.useSlot(0)).toBe(false);
+  });
+
+  it("keeps the memory when a hit stops the cut, and refuses an anchored one", () => {
+    const { combat, memory } = createRun();
+    combat.sacrifice(0);
+    combat.update(FIXED_STEP, still);
+    combat.player.hurt(0, 0);
+    for (let i = 0; i < 120; i++) combat.update(FIXED_STEP, still);
+    expect(memory.find("nhat-thiem")?.decay).toBe("Intact");
+
+    memory.togglePin("nguyet-luan");
+    const denied = vi.fn();
+    combat.events.on("denied", denied);
+    expect(combat.sacrifice(1)).toBe(false);
+    expect(denied.mock.calls[0]![0].reason).toBe("anchored");
+  });
+
+  it("burns a swallowed memory inside the boss at once", () => {
+    const { combat, enemy, memory } = duel("boss");
+    combat.swallowed.push("nguyet-luan");
+    const before = enemy.hp;
+    expect(combat.sacrifice(1)).toBe(true);
+    expect(before - enemy.hp).toBeGreaterThanOrEqual(INNER_FIRE);
+    expect(memory.find("nguyet-luan")?.decay).toBe("Voided");
+  });
+
+  it("lets the master answer his name before he forgets it", () => {
+    const run = duel("boss");
+    const { combat, memory, npc } = run;
+    const heard: boolean[] = [];
+    combat.events.on("skill", ({ answered }) => heard.push(answered));
+    combat.sacrifice(3);
+    until(run, () => heard.length > 0);
+    expect(heard).toEqual([true]);
+    expect(npc.state.allegiance).toBe("Ally");
+    until(run, () => memory.find("ten-su-phu")?.decay === "Voided");
+    expect(npc.state.allegiance).toBe("Stranger");
+  });
+});
+
+describe("Closing in", () => {
+  it("does not let a robbed grunt circle out of reach for ever", () => {
+    const { combat, enemy } = duel("grunt");
+    enemy.stolen.add("g_lunge");
+    enemy.pos.z = combat.player.pos.z - 4;
+    let waited = 0;
+    while (enemy.state !== "windup" && waited < 6) {
+      combat.update(FIXED_STEP, still);
+      waited += FIXED_STEP;
+    }
+    expect(waited).toBeLessThan(3);
+  });
+});
+
+describe("Last pictures", () => {
+  it("never makes a dying boss whole again", () => {
+    const { enemy } = duel("boss");
+    enemy.hp = 1;
+    let last = dissolve(enemy)!.body;
+    expect(last).toBeGreaterThan(0);
+    enemy.hit(10, 0, 0);
+    for (let t = 0; t < deathTime(enemy); t += FIXED_STEP) {
+      enemy.time = t;
+      const { body } = dissolve(enemy)!;
+      expect(body).toBeGreaterThanOrEqual(last - 1e-9);
+      last = body;
+    }
+    expect(last).toBe(1);
+  });
+
+  it("frames the ronin on the right third, wherever the run ended", () => {
+    for (const [x, z] of [[0, 0], [6, 4], [-7, -3]] as const) {
+      const rig = new CameraRig();
+      rig.resize(16 / 9);
+      rig.mode = "ending";
+      rig.update(0, 0, { player: { x, z }, playerYaw: 0, focus: null, focusHeight: 0, mentor: { x: 0, z: 0 }, reveal: 0 }, true);
+      const seen = rig.look3d(x, 0.95, z);
+      expect(seen.x).toBeGreaterThan(0.38);
+      expect(seen.x).toBeLessThan(0.56);
+    }
+  });
+});
+
 describe("The parry call", () => {
   /** Presses K a human reaction after the cue and reports whether it worked. */
   const react = (lead: number, reaction: number) => {
@@ -454,6 +558,20 @@ describe("Lethal damage", () => {
     expect(combat.composure).toBe(100);
     expect(combat.player.invulnerable).toBe(true);
     expect(enemy.state).toBe("hurt");
+  });
+
+  it("forgets a key that was pressed before the fall", () => {
+    const { combat, memory } = createRun();
+    const used = vi.fn();
+    combat.events.on("skill", used);
+    combat.player.press("attack");
+    for (let i = 0; i < 4; i++) combat.update(FIXED_STEP, still);
+    combat.pressSlot(0);
+    combat.player.kneel();
+    memory.purge("nguyet-luan");
+    combat.recover();
+    for (let i = 0; i < 40; i++) combat.update(FIXED_STEP, still);
+    expect(used).not.toHaveBeenCalled();
   });
 
   it("strips the burned skill and the blade that came with it", () => {

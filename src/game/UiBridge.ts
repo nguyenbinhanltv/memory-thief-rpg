@@ -19,6 +19,8 @@ export interface UiState {
   extract: { key: number; move: string; available: boolean } | null;
   /** `lesson` marks the first call ever, which also explains itself. */
   parryCue: { key: number; lesson: boolean } | null;
+  /** `F` is held: the price of burning each active card, before it is paid. */
+  arming: BurnPreview[] | null;
   /** One hard blow from breaking. */
   frayed: boolean;
   /** Card ids the boss has swallowed. */

@@ -253,6 +253,16 @@ describe("Mentor", () => {
     expect(say("reach", ...hostile)).toBe("reach-hostile");
   });
 
+  it("knows when nobody made the ronin burn it", () => {
+    const { memory, last } = setup();
+    memory.purge("nhat-thiem", true);
+    expect(last().id).toBe("purge-willing");
+    memory.purge("nguyet-luan", true);
+    expect(last().id).toBe("purge-willing-2");
+    memory.purge("ho-soi-trang");
+    expect(last().id).toBe("purge-world-pond");
+  });
+
   it("previews the consequence before the player confirms", () => {
     const { memory, npc } = setup();
     expect(npc.preview({ domain: "Bond", origin: "own" }).join(" ")).toContain("Người lạ");

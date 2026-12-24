@@ -70,6 +70,8 @@ export class NPCSystem {
   private lessons = 0;
   /** Times he has been parried in his own duel. */
   private echoes = 0;
+  /** Memories the ronin burned by his own hand. */
+  private willing = 0;
   private lastPurge: PurgeEvent | null = null;
   private talking: DialogueLine | null = null;
   private drawIn: number | null = null;
@@ -204,6 +206,7 @@ export class NPCSystem {
     this.combatLost = false;
     this.lessons = 0;
     this.echoes = 0;
+    this.willing = 0;
     this.lastPurge = null;
     this.drawIn = null;
     this.talking = null;
@@ -217,6 +220,7 @@ export class NPCSystem {
 
   private onPurge(event: PurgeEvent): void {
     this.lastPurge = event;
+    if (event.willing) this.willing += 1;
     const { domain, origin } = event.card;
     if (this.current.defeated) return;
     // A stolen move was never his lesson: burning it costs neither his hints nor his patience.
@@ -291,6 +295,8 @@ export class NPCSystem {
       (when.echoes === undefined || (this.echoes >= when.echoes[0] && this.echoes <= when.echoes[1])) &&
       (when.thefts === undefined || (this.thefts >= when.thefts[0] && this.thefts <= when.thefts[1])) &&
       (when.pond === undefined || this.memory.layerStrength("reflection") > 0 === when.pond) &&
+      (when.willing === undefined ||
+        (this.lastPurge?.willing === true && this.willing >= when.willing[0] && this.willing <= when.willing[1])) &&
       (when.lessons === undefined || (this.lessons >= when.lessons[0] && this.lessons <= when.lessons[1])) &&
       (when.burnedCard === undefined || this.lastPurge?.card.id === when.burnedCard) &&
       (when.worldLost === undefined || (lost >= when.worldLost[0] && lost <= when.worldLost[1])) &&

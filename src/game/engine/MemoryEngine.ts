@@ -52,6 +52,8 @@ export interface PurgeEvent {
   weakened: MemoryCard[];
   /** Cards of this domain that still hold something. */
   remaining: number;
+  /** Burned by the ronin's own hand, not to survive. */
+  willing: boolean;
 }
 
 export interface MemoryEvents {
@@ -225,7 +227,7 @@ export class MemoryEngine {
   }
 
   /** Burn a card: it is voided, and the rest of its domain decays one step (never to Voided). */
-  purge(id: string): PurgeEvent | null {
+  purge(id: string, willing = false): PurgeEvent | null {
     const card = this.find(id);
     if (!card || card.pinned || card.decay === "Voided") return null;
     const previous = card.decay;
@@ -238,7 +240,7 @@ export class MemoryEngine {
     });
     const burned = this.find(id)!;
     const weakened = this.cards().filter((c) => weakenedIds.has(c.id));
-    this.write(log, "purged", burned, `${DECAY_LABEL[previous]} → ${DECAY_LABEL.Voided}`);
+    this.write(log, "purged", burned, `${DECAY_LABEL[previous]} → ${DECAY_LABEL.Voided}${willing ? ", tự tay" : ""}`);
     for (const c of weakened) this.write(log, "decayed", c, `Phai theo “${burned.name}”`);
     // An anchor holds through exactly one purge.
     for (const c of this.cards()) if (c.pinned) this.write(log, "released", c, "Neo đã giữ được một lần rồi tan");
@@ -249,6 +251,7 @@ export class MemoryEngine {
       previous,
       weakened,
       remaining: this.cards().filter((c) => c.domain === card.domain && c.decay !== "Voided").length,
+      willing,
     };
     this.events.emit("purge", event);
     return event;
@@ -262,15 +265,17 @@ export class MemoryEngine {
   /**
    * Put a stolen fragment in the deck. The same fragment again makes the card whole, burned or not.
    * Otherwise it takes an empty active slot, then a burned one, then the oldest stolen fragment.
-   * The ronin's own living memories and anchored cards are never overwritten.
+   * The ronin's own living memories and anchored cards are never overwritten, and a burned Bond keeps
+   * its place as long as it can: somebody may still remember it.
    */
   steal(seed: CardSeed): { slot: number; replaced: MemoryCard | null } | null {
     const active = this.current.active;
     const again = active.findIndex((card) => card?.id === seed.id);
     let slot = again;
     if (slot < 0) slot = active.findIndex((card) => card === null);
-    if (slot < 0) slot = active.findIndex((card) => card?.decay === "Voided");
+    if (slot < 0) slot = active.findIndex((card) => card?.decay === "Voided" && card.domain !== "Bond");
     if (slot < 0) slot = this.oldestFragment();
+    if (slot < 0) slot = active.findIndex((card) => card?.decay === "Voided");
     if (slot < 0) return null;
     const replaced = again < 0 ? active[slot] : null;
     const card: MemoryCard = { ...seed, decay: "Intact", pinned: again >= 0 && active[again]!.pinned, origin: "stolen" };

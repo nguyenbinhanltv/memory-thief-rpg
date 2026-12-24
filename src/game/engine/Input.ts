@@ -44,6 +44,8 @@ export interface InputHooks {
   zoom(factor: number): void;
   /** False in menus, on the title and in a talk: arrows and Space then belong to the page. */
   playing(): boolean;
+  /** `F` went down or up: the hand that burns. */
+  burning(on: boolean): void;
 }
 
 const typing = (event: Event) =>
@@ -69,12 +71,27 @@ export class Input {
         // A key held through a pause keeps repeating: it still counts as held afterwards.
         if (event.repeat && !AXES[event.code]) return;
         this.held.add(event.code);
+        if (event.code === "KeyF") hooks.burning(true);
         if (command) hooks.command(command);
       },
       { signal },
     );
-    window.addEventListener("keyup", (event) => this.held.delete(event.code), { signal });
-    window.addEventListener("blur", () => this.held.clear(), { signal });
+    window.addEventListener(
+      "keyup",
+      (event) => {
+        this.held.delete(event.code);
+        if (event.code === "KeyF") hooks.burning(false);
+      },
+      { signal },
+    );
+    window.addEventListener(
+      "blur",
+      () => {
+        this.held.clear();
+        hooks.burning(false);
+      },
+      { signal },
+    );
     canvas.addEventListener(
       "pointerdown",
       (event) => {
@@ -113,6 +130,10 @@ export class Input {
     }
     const length = Math.hypot(x, y);
     return length > 1 ? { x: x / length, y: y / length } : { x, y };
+  }
+
+  get burning(): boolean {
+    return this.held.has("KeyF");
   }
 
   /** Arrow keys turn the camera while held: -1..1. */

@@ -10,7 +10,8 @@ import type { MoveIntent } from "./Player";
 
 export interface CombatEvents {
   swing: { combo: number; yaw: number };
-  skill: { skill: SkillDef; yaw: number; strength: number; answered: boolean };
+  /** `blaze`: the memory itself is burning in this cast. */
+  skill: { skill: SkillDef; yaw: number; strength: number; answered: boolean; blaze: boolean };
   windup: { enemy: EnemyAI; move: MoveDef };
   strike: { enemy: EnemyAI; move: MoveDef };
   enemyHit: { enemy: EnemyAI; damage: number; killed: boolean; heavy: boolean };
@@ -39,7 +40,7 @@ export interface CombatEvents {
   projectile: Projectile;
 }
 
-export type DenyReason = "empty" | "burned" | "held" | "cooling";
+export type DenyReason = "empty" | "burned" | "held" | "cooling" | "anchored";
 
 export interface Projectile {
   readonly pos: Vec2;
@@ -59,6 +60,9 @@ export interface ExtractState {
 const LIMIT = 8.3;
 const SKILL_BUFFER = 0.28;
 /** Composure at which the ronin is about to break, and at which he is out of danger again. */
+/** What a skill is worth when its memory is thrown into the fire with it. */
+export const BLAZE = 3;
+const AFTERGLOW = 0.9;
 const FRAY = 45;
 const WHOLE = 75;
 /** The Mentor guards what he remembers until half his strength is gone. */
@@ -91,7 +95,9 @@ export class CombatSystem {
   private readonly random: () => number;
   private readonly later: { left: number; run: () => void }[] = [];
   frayed = false;
-  private waiting: { index: number; left: number } | null = null;
+  private waiting: { index: number; left: number; burn: boolean } | null = null;
+  /** Card being burned by the cast in progress. */
+  private blaze: string | null = null;
   private sinceHit = 99;
   private sinceAttack = 99;
 
@@ -163,13 +169,13 @@ export class CombatSystem {
 
     if (this.waiting) {
       this.waiting.left -= dt;
-      const { index, left } = this.waiting;
-      if (this.useSlot(index)) this.waiting = null;
+      const { index, left, burn } = this.waiting;
+      if (burn ? this.player.canAct && this.sacrifice(index) : this.useSlot(index)) this.waiting = null;
       else if (left <= 0) {
         this.waiting = null;
         const card = this.memory.state.active[index] ?? null;
         // In the middle of a cut the key is simply too early. Only a cooldown deserves an answer.
-        if (card?.skill && this.cooldowns.has(card.skill)) this.events.emit("denied", { index, reason: "cooling", card });
+        if (!burn && card?.skill && this.cooldowns.has(card.skill)) this.events.emit("denied", { index, reason: "cooling", card });
       }
     }
 
@@ -179,6 +185,9 @@ export class CombatSystem {
     const aim = target ? this.yawTo(target.pos) : null;
     const gap = target ? this.distanceTo(target) - target.def.radius : Infinity;
     this.player.update(dt, intent, aim, gap);
+
+    // Hit before the cut landed: the memory was not spent.
+    if (this.blaze && this.player.state !== "skill") this.blaze = null;
 
     if (this.extractState) {
       this.extractState.left -= dt;
@@ -220,7 +229,27 @@ export class CombatSystem {
           ? "held"
           : null;
     if (reason) this.events.emit("denied", { index, reason, card });
-    else this.waiting = { index, left: SKILL_BUFFER };
+    else this.waiting = { index, left: SKILL_BUFFER, burn: false };
+  }
+
+  /**
+   * Burn a memory by choice: one last cast at three times its strength, and then it is gone. A
+   * swallowed memory burns where it is. Nothing is healed: this is not how you survive, it is how you win.
+   */
+  sacrifice(index: number): boolean {
+    const card = this.memory.state.active[index] ?? null;
+    if (!card?.skill || card.decay === "Voided" || card.pinned) {
+      this.events.emit("denied", { index, reason: !card?.skill ? "empty" : card.pinned ? "anchored" : "burned", card });
+      return false;
+    }
+    if (this.swallowed.includes(card.id)) return this.memory.purge(card.id, true) !== null;
+    const target = this.target;
+    if (!this.player.useSkill(card.skill, target ? this.yawTo(target.pos) : null)) {
+      this.waiting = { index, left: SKILL_BUFFER, burn: true };
+      return false;
+    }
+    this.blaze = card.id;
+    return true;
   }
 
   /** Use the memory in an active slot (0-4). */
@@ -320,6 +349,9 @@ export class CombatSystem {
   /** After a memory burned: whole again, with room to breathe. */
   recover(): void {
     this.setFrayed(false);
+    // A key pressed before the fall must not fire by itself after it.
+    this.waiting = null;
+    this.blaze = null;
     this.composure = 100;
     this.sinceHit = 0;
     this.extractState = null;
@@ -353,6 +385,7 @@ export class CombatSystem {
     this.setFrayed(false);
     this.extractState = null;
     this.waiting = null;
+    this.blaze = null;
     this.slowed = 0;
     this.sinceHit = this.sinceAttack = 99;
     this.player.reset(at, yaw);
@@ -417,12 +450,16 @@ export class CombatSystem {
   private playerSkill(skill: SkillDef): void {
     const { player } = this;
     const card = this.memory.cards().find((c) => c.skill === skill.id);
-    const strength = Math.max(0.33, this.memory.strength(card));
-    const damage = skill.damage * (0.55 + 0.45 * strength);
+    const blaze = card !== undefined && this.blaze === card.id;
+    this.blaze = null;
+    const strength = blaze ? 1 : Math.max(0.33, this.memory.strength(card));
+    const damage = skill.damage * (0.55 + 0.45 * strength) * (blaze ? BLAZE : 1);
+    // It is spent when the cut has landed, so whoever was called still has time to answer.
+    if (blaze) this.later.push({ left: AFTERGLOW, run: () => this.memory.purge(card.id, true) });
     const origin = { ...player.pos };
     const yaw = player.yaw;
-    const answered = skill.id !== "goi_ten" || this.npc.state.allegiance === "Ally";
-    this.events.emit("skill", { skill, yaw, strength, answered });
+    const answered = blaze || skill.id !== "goi_ten" || this.npc.state.allegiance === "Ally";
+    this.events.emit("skill", { skill, yaw, strength, answered, blaze });
     const sweep = (knock: number) => {
       for (const enemy of [...this.enemies]) {
         if (inShape(origin, yaw, skill.shape, enemy.pos, enemy.def.radius)) this.damageEnemy(enemy, damage, knock, true);
@@ -436,7 +473,7 @@ export class CombatSystem {
         break;
       }
       case "ta_duong":
-        this.slowed = 2 + 2 * strength;
+        this.slowed = blaze ? 8 : 2 + 2 * strength;
         break;
       case "goi_ten": {
         if (!answered) break;

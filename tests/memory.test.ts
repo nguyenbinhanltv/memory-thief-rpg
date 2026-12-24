@@ -88,6 +88,17 @@ describe("Stealing the same move twice", () => {
     expect(memory.find("manh-thich-hon")?.decay).toBe("Intact");
   });
 
+  it("leaves a burned Bond its place while anything else can go", () => {
+    const memory = new MemoryEngine();
+    memory.steal(STOLEN_CARDS.thich_hon!);
+    memory.purge("ten-su-phu");
+    expect(memory.steal(STOLEN_CARDS.van_danh!)?.replaced?.id).toBe("manh-thich-hon");
+    expect(memory.lostBond()?.id).toBe("ten-su-phu");
+    // With the only fragment anchored there is no other place left.
+    memory.togglePin("manh-van-danh");
+    expect(memory.steal(STOLEN_CARDS.thon_danh!)?.replaced?.id).toBe("ten-su-phu");
+  });
+
   it("replaces the oldest fragment and leaves an anchored one alone", () => {
     const memory = new MemoryEngine();
     memory.steal(STOLEN_CARDS.thich_hon!);
