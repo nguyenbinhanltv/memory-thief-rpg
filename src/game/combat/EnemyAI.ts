@@ -1,0 +1,271 @@
+import type { SkillId, Vec2 } from "../types";
+import { angleDelta, BOSS_PHASE_TWO, ENEMIES, MOVES } from "./moves";
+import type { EnemyDef, EnemyKind, MoveDef, MoveId } from "./moves";
+
+export type EnemyState =
+  | "spawn"
+  | "approach"
+  | "windup"
+  | "active"
+  | "recover"
+  | "stagger"
+  | "hurt"
+  | "dead";
+
+export interface AIContext {
+  target: Vec2;
+  random: () => number;
+  /** The director allows one new attack at a time. */
+  mayAttack: boolean;
+  /** 1 = normal speed. The Tà Dương skill lowers it. */
+  pace: number;
+}
+
+export interface AIEvents {
+  windup?(enemy: EnemyAI, move: MoveDef): void;
+  strike?(enemy: EnemyAI, move: MoveDef): void;
+}
+
+const SPAWN_TIME = 1.4;
+export const EXTRACT_WINDOW = 1.2;
+
+/**
+ * Telegraphed melee AI without any rendering: approach, wind up, strike, recover. A parry drops it
+ * into `stagger` for the extract window; extracting removes the parried move for good.
+ */
+export class EnemyAI {
+  readonly def: EnemyDef;
+  readonly pos: Vec2;
+  readonly prev: Vec2;
+  yaw = 0;
+  hp: number;
+  state: EnemyState = "spawn";
+  /** Seconds in the current state. */
+  time = 0;
+  move: MoveDef | null = null;
+  readonly stolen = new Set<MoveId>();
+  /** Scales the current move's windup (boss phase two). */
+  windupTime = 0;
+  /** Ground speed, for the walk cycle. */
+  speedNow = 0;
+  private readonly cooldowns = new Map<MoveId, number>();
+  private readonly events: AIEvents;
+  private think = 0.6;
+  private orbit = 1;
+  private hurtFor = 0;
+  private knockX = 0;
+  private knockZ = 0;
+
+  constructor(kind: EnemyKind, at: Vec2, events: AIEvents = {}) {
+    this.def = ENEMIES[kind];
+    this.hp = this.def.hp;
+    this.pos = { ...at };
+    this.prev = { ...at };
+    this.events = events;
+  }
+
+  get alive(): boolean {
+    return this.state !== "dead";
+  }
+
+  get enraged(): boolean {
+    return this.def.kind === "boss" && this.hp <= this.def.hp * BOSS_PHASE_TWO.at;
+  }
+
+  get attacking(): boolean {
+    return this.state === "windup" || this.state === "active";
+  }
+
+  /** Seconds until the current strike lands, or null. */
+  get strikeIn(): number | null {
+    return this.state === "windup" ? this.windupTime - this.time : null;
+  }
+
+  /** 0..1 windup, 1..2 active, 2..3 recovery: drives poses and telegraphs. */
+  get phase(): number {
+    if (!this.move) return 0;
+    if (this.state === "windup") return Math.min(1, this.time / this.windupTime);
+    if (this.state === "active") return 1 + Math.min(1, this.time / this.move.active);
+    if (this.state === "recover") return 2 + Math.min(1, this.time / this.move.recovery);
+    return 0;
+  }
+
+  availableMoves(): MoveId[] {
+    return this.def.moves.filter((id) => !this.stolen.has(id));
+  }
+
+  /** Moves that still carry a skill fragment. */
+  fragments(): MoveDef[] {
+    return this.availableMoves()
+      .map((id) => MOVES[id])
+      .filter((move) => move.steals);
+  }
+
+  update(dt: number, ctx: AIContext): void {
+    this.prev.x = this.pos.x;
+    this.prev.z = this.pos.z;
+    this.speedNow = 0;
+    if (this.state === "dead") {
+      this.time += dt;
+      return;
+    }
+    const step = dt * (this.state === "stagger" ? 1 : ctx.pace);
+    this.time += step;
+    for (const [id, left] of this.cooldowns) this.cooldowns.set(id, left - step);
+    this.pos.x += this.knockX * dt;
+    this.pos.z += this.knockZ * dt;
+    const damp = Math.exp(-dt * 7);
+    this.knockX *= damp;
+    this.knockZ *= damp;
+
+    const dx = ctx.target.x - this.pos.x;
+    const dz = ctx.target.z - this.pos.z;
+    const distance = Math.hypot(dx, dz);
+    const facing = Math.atan2(dx, dz);
+
+    switch (this.state) {
+      case "spawn":
+        this.yaw = facing;
+        if (this.time >= SPAWN_TIME) this.enter("approach");
+        break;
+      case "approach":
+        this.turn(facing, step, 5);
+        this.walk(step, distance, facing);
+        this.think -= step;
+        if (this.think <= 0 && ctx.mayAttack) this.choose(distance, ctx.random);
+        break;
+      case "windup":
+        // Tracks the target early in the windup, then commits.
+        if (this.time < this.windupTime * 0.62) this.turn(facing, step, 4.2);
+        if (this.time >= this.windupTime) {
+          this.enter("active");
+          this.events.strike?.(this, this.move!);
+        }
+        break;
+      case "active": {
+        const move = this.move!;
+        const speed = move.lunge / move.active;
+        // Do not run through the target.
+        if (distance > this.def.radius + 0.9) {
+          this.pos.x += Math.sin(this.yaw) * speed * step;
+          this.pos.z += Math.cos(this.yaw) * speed * step;
+        }
+        if (this.time >= move.active) {
+          if (move.chain && !this.stolen.has(move.chain)) this.begin(MOVES[move.chain]);
+          else this.enter("recover");
+        }
+        break;
+      }
+      case "recover":
+        if (this.time >= this.move!.recovery) this.rest(ctx.random);
+        break;
+      case "stagger":
+        if (this.time >= EXTRACT_WINDOW) this.rest(ctx.random);
+        break;
+      case "hurt":
+        if (this.time >= this.hurtFor) this.rest(ctx.random);
+        break;
+    }
+  }
+
+  /** The player parried the current strike. */
+  parried(): void {
+    this.enter("stagger");
+    this.push(this.yaw + Math.PI, 2.6);
+  }
+
+  /** Take one fragment: the parried move first, otherwise any the enemy still has. */
+  extract(): { move: MoveDef; skill: SkillId } | null {
+    if (this.state !== "stagger") return null;
+    const options = this.fragments();
+    const move = options.find((m) => m.id === this.move?.id) ?? options[0];
+    if (!move?.steals) return null;
+    this.stolen.add(move.id);
+    return { move, skill: move.steals };
+  }
+
+  /** Returns true when this hit killed the enemy. */
+  hit(damage: number, fromYaw: number, knock: number): boolean {
+    if (!this.alive) return false;
+    this.hp = Math.max(0, this.hp - damage);
+    this.push(fromYaw, this.def.kind === "boss" ? knock * 0.25 : knock);
+    if (this.hp <= 0) {
+      this.enter("dead");
+      return true;
+    }
+    // Light enemies flinch out of anything but a committed strike.
+    if (this.def.kind === "grunt" && (this.state === "approach" || this.state === "recover")) {
+      this.hurtFor = 0.28;
+      this.enter("hurt");
+    }
+    return false;
+  }
+
+  /** Mercy after a purge: drop the attack and step back. */
+  interrupt(fromYaw: number, knock: number): void {
+    if (!this.alive || this.state === "spawn") return;
+    this.hurtFor = 0.7;
+    this.enter("hurt");
+    this.push(fromYaw, knock);
+  }
+
+  /** Test hook: start a given move now. */
+  force(id: MoveId): void {
+    if (this.alive) this.begin(MOVES[id]);
+  }
+
+  private push(yaw: number, speed: number): void {
+    this.knockX += Math.sin(yaw) * speed;
+    this.knockZ += Math.cos(yaw) * speed;
+  }
+
+  private enter(state: EnemyState): void {
+    this.state = state;
+    this.time = 0;
+  }
+
+  private rest(random: () => number): void {
+    this.move = null;
+    this.enter("approach");
+    this.think = 0.12 + random() * (this.enraged ? 0.25 : 0.6);
+    if (random() < 0.5) this.orbit = -this.orbit;
+  }
+
+  private begin(move: MoveDef): void {
+    this.move = move;
+    this.windupTime = move.windup * (this.enraged ? BOSS_PHASE_TWO.windup : 1);
+    this.cooldowns.set(move.id, move.cooldown * (this.enraged ? BOSS_PHASE_TWO.cooldown : 1) + move.windup);
+    this.enter("windup");
+    this.events.windup?.(this, move);
+  }
+
+  private choose(distance: number, random: () => number): void {
+    const options = this.availableMoves()
+      .map((id) => MOVES[id])
+      .filter((m) => (this.cooldowns.get(m.id) ?? 0) <= 0 && distance >= m.range[0] && distance <= m.range[1] + this.def.radius);
+    const total = options.reduce((sum, m) => sum + m.weight, 0);
+    let pick = random() * total;
+    for (const move of options) {
+      pick -= move.weight;
+      if (pick <= 0) return this.begin(move);
+    }
+    this.think = 0.15;
+  }
+
+  private walk(dt: number, distance: number, facing: number): void {
+    // Close in when an attack is due, otherwise circle at spacing distance.
+    const want = this.think <= 0 ? 1.7 + this.def.radius : this.def.spacing;
+    const radial = Math.max(-1, Math.min(1, (distance - want) / 0.8));
+    const tangent = Math.abs(radial) < 0.8 ? 0.42 * this.orbit : 0;
+    const vx = Math.sin(facing) * radial + Math.cos(facing) * tangent;
+    const vz = Math.cos(facing) * radial - Math.sin(facing) * tangent;
+    this.pos.x += vx * this.def.speed * dt;
+    this.pos.z += vz * this.def.speed * dt;
+    this.speedNow = Math.hypot(vx, vz) * this.def.speed;
+  }
+
+  private turn(to: number, dt: number, rate: number): void {
+    const d = angleDelta(this.yaw, to);
+    this.yaw += Math.sign(d) * Math.min(Math.abs(d), rate * dt);
+  }
+}

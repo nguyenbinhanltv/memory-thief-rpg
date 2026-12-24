@@ -1,0 +1,106 @@
+import { describe, expect, it, vi } from "vitest";
+import { STOLEN_CARDS } from "../src/game/combat/moves";
+import { ACTIVE_SLOTS, MemoryEngine, PASSIVE_SLOTS } from "../src/game/engine/MemoryEngine";
+import { worldLayers } from "../src/game/vfx/worldLayers";
+
+describe("Memory Deck", () => {
+  it("has 5 active and 3 passive slots across the three domains", () => {
+    const memory = new MemoryEngine();
+    expect(memory.state.active).toHaveLength(ACTIVE_SLOTS);
+    expect(memory.state.passive).toHaveLength(PASSIVE_SLOTS);
+    expect(new Set(memory.cards().map((c) => c.domain))).toEqual(new Set(["Combat", "World", "Bond"]));
+    expect(memory.cards().every((c) => c.decay === "Intact" && !c.pinned)).toBe(true);
+  });
+
+  it("burns one card, escalates its domain and writes the log", () => {
+    const memory = new MemoryEngine(() => 65);
+    const heard = vi.fn();
+    memory.events.on("purge", heard);
+    expect(memory.requestPurge("test")).toBe(true);
+    expect(memory.state.purgePending).toBe(true);
+    memory.purge("hoang-hon");
+    expect(memory.state.purgePending).toBe(false);
+    expect(memory.find("hoang-hon")?.decay).toBe("Voided");
+    expect(memory.find("ho-soi-trang")?.decay).toBe("Faded");
+    expect(memory.find("den-long")?.decay).toBe("Faded");
+    expect(memory.find("nhat-thiem")?.decay).toBe("Intact");
+    expect(heard).toHaveBeenCalledOnce();
+    expect(memory.state.log.map((e) => e.kind)).toEqual(["purged", "decayed", "decayed"]);
+    expect(memory.exportMarkdown()).toContain("`01:05` **Đốt** Hoàng Hôn Thanh Vân");
+  });
+
+  it("decays Intact -> Faded -> Fractured but never burns a card by contagion", () => {
+    const memory = new MemoryEngine();
+    memory.purge("hoang-hon");
+    memory.purge("ho-soi-trang");
+    expect(memory.find("den-long")?.decay).toBe("Fractured");
+    expect(memory.weakenedBy("ho-soi-trang")).toEqual([]);
+  });
+
+  it("anchors one card through exactly one purge", () => {
+    const memory = new MemoryEngine();
+    expect(memory.togglePin("ten-su-phu")).toBe(true);
+    expect(memory.togglePin("loi-the")).toBe(false);
+    expect(memory.purge("ten-su-phu")).toBeNull();
+    memory.purge("loi-the");
+    // Spared from contagion too, then released.
+    expect(memory.find("ten-su-phu")).toMatchObject({ decay: "Intact", pinned: false });
+    expect(memory.state.anchors).toBe(0);
+    expect(memory.togglePin("ten-su-phu")).toBe(false);
+    expect(memory.purge("ten-su-phu")).not.toBeNull();
+  });
+
+  it("gives the anchor back when it is removed before use", () => {
+    const memory = new MemoryEngine();
+    memory.togglePin("ten-su-phu");
+    memory.togglePin("ten-su-phu");
+    expect(memory.state.anchors).toBe(1);
+  });
+
+  it("refuses to save the player when nothing can be burned", () => {
+    const memory = new MemoryEngine();
+    for (const card of memory.cards()) memory.purge(card.id);
+    expect(memory.burnable()).toEqual([]);
+    expect(memory.requestPurge("test")).toBe(false);
+  });
+
+  it("puts stolen fragments in the empty slot, then over burned cards, never over living ones", () => {
+    const memory = new MemoryEngine();
+    expect(memory.steal(STOLEN_CARDS.thich_hon!)?.slot).toBe(4);
+    expect(memory.steal(STOLEN_CARDS.thich_hon!)).toBeNull();
+    memory.purge("hoang-hon");
+    expect(memory.steal(STOLEN_CARDS.van_danh!)).toMatchObject({ slot: 2, replaced: { id: "hoang-hon" } });
+    expect(memory.steal(STOLEN_CARDS.thon_danh!)?.replaced?.origin).toBe("stolen");
+    expect(memory.find("nhat-thiem")).not.toBeNull();
+    expect(memory.find("ten-su-phu")).not.toBeNull();
+  });
+});
+
+describe("World layers", () => {
+  it("is whole at the start and stark ink when every World memory is gone", () => {
+    const memory = new MemoryEngine();
+    expect(worldLayers(memory)).toEqual({ saturation: 1, lantern: 1, reflection: 1, ink: 0 });
+    for (const id of ["hoang-hon", "ho-soi-trang", "den-long"]) memory.purge(id);
+    expect(worldLayers(memory)).toEqual({ saturation: 0, lantern: 0, reflection: 0, ink: 1 });
+  });
+
+  it("ties each layer to its own memory", () => {
+    const pond = new MemoryEngine();
+    pond.purge("ho-soi-trang");
+    expect(worldLayers(pond).reflection).toBe(0);
+    expect(worldLayers(pond).lantern).toBeGreaterThan(0.4);
+    const lamp = new MemoryEngine();
+    lamp.purge("den-long");
+    expect(worldLayers(lamp).lantern).toBe(0);
+    expect(worldLayers(lamp).reflection).toBeGreaterThan(0.6);
+  });
+
+  it("does not recover when a stolen card takes a burned World slot", () => {
+    const memory = new MemoryEngine();
+    memory.steal(STOLEN_CARDS.thich_hon!);
+    memory.purge("hoang-hon");
+    const before = worldLayers(memory);
+    memory.steal(STOLEN_CARDS.van_danh!);
+    expect(worldLayers(memory)).toEqual(before);
+  });
+});

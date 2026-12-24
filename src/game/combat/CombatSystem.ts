@@ -1,0 +1,367 @@
+import { Emitter } from "../engine/Emitter";
+import type { MemoryEngine } from "../engine/MemoryEngine";
+import type { NPCSystem } from "../narrative/NPCSystem";
+import type { SkillId, Vec2 } from "../types";
+import { EnemyAI, EXTRACT_WINDOW } from "./EnemyAI";
+import { BLADES, inShape, SKILLS, STOLEN_CARDS } from "./moves";
+import type { AttackDef, EnemyKind, MoveDef, SkillDef } from "./moves";
+import { Player } from "./Player";
+import type { MoveIntent } from "./Player";
+
+export interface CombatEvents {
+  swing: { combo: number; yaw: number };
+  skill: { skill: SkillDef; yaw: number; strength: number; answered: boolean };
+  windup: { enemy: EnemyAI; move: MoveDef };
+  strike: { enemy: EnemyAI; move: MoveDef };
+  enemyHit: { enemy: EnemyAI; damage: number; killed: boolean; heavy: boolean };
+  playerHit: { enemy: EnemyAI; damage: number };
+  dodged: { enemy: EnemyAI };
+  parry: { enemy: EnemyAI; move: MoveDef };
+  extract: { enemy: EnemyAI; move: MoveDef; skill: SkillId };
+  extractFailed: { enemy: EnemyAI };
+  spawn: { enemy: EnemyAI };
+  lethal: { cause: string };
+  projectile: Projectile;
+}
+
+export interface Projectile {
+  readonly pos: Vec2;
+  readonly yaw: number;
+  readonly speed: number;
+  life: number;
+  readonly damage: number;
+  readonly struck: Set<EnemyAI>;
+}
+
+export interface ExtractState {
+  enemy: EnemyAI;
+  left: number;
+}
+
+/** Walkable radius: just inside the ring of stone lanterns. */
+const LIMIT = 8.3;
+const REGEN_DELAY = 6;
+const REGEN = 4;
+const ATTACK_GAP = 0.25;
+
+/**
+ * Every rule of the fight, with no rendering. The ronin has no health bar: `composure` is a hidden
+ * thread that frays with each wound, mends slowly, and asks for a memory when it snaps.
+ */
+export class CombatSystem {
+  readonly events = new Emitter<CombatEvents>();
+  readonly player: Player;
+  readonly enemies: EnemyAI[] = [];
+  readonly projectiles: Projectile[] = [];
+  readonly cooldowns = new Map<SkillId, number>();
+  composure = 100;
+  extractState: ExtractState | null = null;
+  slowed = 0;
+  private readonly memory: MemoryEngine;
+  private readonly npc: NPCSystem;
+  private readonly random: () => number;
+  private readonly later: { left: number; run: () => void }[] = [];
+  private sinceHit = 99;
+  private sinceAttack = 99;
+
+  constructor(memory: MemoryEngine, npc: NPCSystem, random: () => number) {
+    this.memory = memory;
+    this.npc = npc;
+    this.random = random;
+    this.player = new Player({
+      strike: (attack, combo) => this.playerStrike(attack, combo),
+      skill: (skill) => this.playerSkill(skill),
+    });
+  }
+
+  get target(): EnemyAI | null {
+    let best: EnemyAI | null = null;
+    let score = 10.5;
+    for (const enemy of this.enemies) {
+      if (!enemy.alive || enemy.state === "spawn") continue;
+      const dx = enemy.pos.x - this.player.pos.x;
+      const dz = enemy.pos.z - this.player.pos.z;
+      // Someone about to strike, or open to an extract, deserves the focus.
+      const value =
+        Math.hypot(dx, dz) - (enemy === this.extractState?.enemy ? 6 : enemy.attacking ? 1.2 : 0);
+      if (value < score) [best, score] = [enemy, value];
+    }
+    return best;
+  }
+
+  /** 0 = whole, 1 = about to snap. */
+  get wound(): number {
+    return 1 - this.composure / 100;
+  }
+
+  spawn(kind: EnemyKind, at: Vec2): EnemyAI {
+    const enemy = new EnemyAI(kind, at, {
+      windup: (e, move) => this.events.emit("windup", { enemy: e, move }),
+      strike: (e, move) => this.enemyStrike(e, move),
+    });
+    this.enemies.push(enemy);
+    this.events.emit("spawn", { enemy });
+    return enemy;
+  }
+
+  update(dt: number, intent: MoveIntent): void {
+    this.sinceHit += dt;
+    this.sinceAttack += dt;
+    this.slowed = Math.max(0, this.slowed - dt);
+    for (const [id, left] of this.cooldowns) {
+      if (left - dt > 0) this.cooldowns.set(id, left - dt);
+      else this.cooldowns.delete(id);
+    }
+    if (this.sinceHit > REGEN_DELAY) this.composure = Math.min(100, this.composure + REGEN * dt);
+
+    const target = this.target;
+    const aim = target ? this.yawTo(target.pos) : null;
+    const gap = target ? this.distanceTo(target) - target.def.radius : Infinity;
+    this.player.update(dt, intent, aim, gap);
+
+    if (this.extractState) {
+      this.extractState.left -= dt;
+      if (this.extractState.left <= 0 || !this.extractState.enemy.alive) this.extractState = null;
+    }
+
+    const pace = this.slowed > 0 ? 0.42 : 1;
+    for (const enemy of this.enemies) {
+      const busy = this.enemies.some((other) => other !== enemy && other.attacking);
+      if (enemy.attacking) this.sinceAttack = 0;
+      enemy.update(dt, {
+        target: this.player.pos,
+        random: this.random,
+        mayAttack: !busy && this.sinceAttack > ATTACK_GAP && this.player.state !== "kneel",
+        pace,
+      });
+    }
+    this.collide();
+    this.fly(dt);
+    for (let i = this.later.length - 1; i >= 0; i--) {
+      const task = this.later[i]!;
+      task.left -= dt;
+      if (task.left <= 0) {
+        this.later.splice(i, 1);
+        task.run();
+      }
+    }
+  }
+
+  /** Use the memory in an active slot (0-4). */
+  useSlot(index: number): boolean {
+    const card = this.memory.state.active[index];
+    if (!card?.skill || card.decay === "Voided" || this.cooldowns.has(card.skill)) return false;
+    const target = this.target;
+    if (!this.player.useSkill(card.skill, target ? this.yawTo(target.pos) : null)) return false;
+    this.cooldowns.set(card.skill, SKILLS[card.skill].cooldown);
+    return true;
+  }
+
+  /** [E] inside the window: take the move. Returns false when there is nothing to take. */
+  tryExtract(): boolean {
+    const open = this.extractState;
+    if (!open) return false;
+    this.extractState = null;
+    const taken = open.enemy.extract();
+    this.player.extract(this.yawTo(open.enemy.pos));
+    if (!taken) {
+      this.events.emit("extractFailed", { enemy: open.enemy });
+      return false;
+    }
+    const seed = STOLEN_CARDS[taken.skill];
+    if (seed && this.memory.steal(seed)) {
+      this.cooldowns.delete(taken.skill);
+      if (seed.blade) this.player.blade = BLADES[seed.blade];
+    }
+    this.events.emit("extract", { enemy: open.enemy, ...taken });
+    return true;
+  }
+
+  /** Blades available now: the starter plus the ones held by living stolen memories. */
+  blades(): (keyof typeof BLADES)[] {
+    const list: (keyof typeof BLADES)[] = ["katana"];
+    for (const card of this.memory.state.active) {
+      if (card?.blade && card.decay !== "Voided" && !list.includes(card.blade)) list.push(card.blade);
+    }
+    return list;
+  }
+
+  cycleBlade(): void {
+    const list = this.blades();
+    this.player.blade = BLADES[list[(list.indexOf(this.player.blade.id) + 1) % list.length]!];
+  }
+
+  /** After a memory burned: whole again, with room to breathe. */
+  recover(): void {
+    this.composure = 100;
+    this.sinceHit = 0;
+    this.extractState = null;
+    this.player.stand(2.4);
+    if (!this.blades().includes(this.player.blade.id)) this.player.blade = BLADES.katana;
+    for (const enemy of this.enemies) {
+      const dx = enemy.pos.x - this.player.pos.x;
+      const dz = enemy.pos.z - this.player.pos.z;
+      const distance = Math.hypot(dx, dz);
+      if (distance < 7) enemy.interrupt(Math.atan2(dx, dz), 12 - distance);
+    }
+  }
+
+  reset(at: Vec2, yaw: number): void {
+    this.enemies.length = 0;
+    this.projectiles.length = 0;
+    this.later.length = 0;
+    this.cooldowns.clear();
+    this.composure = 100;
+    this.extractState = null;
+    this.slowed = 0;
+    this.sinceHit = this.sinceAttack = 99;
+    this.player.reset(at, yaw);
+  }
+
+  private yawTo(point: Vec2): number {
+    return Math.atan2(point.x - this.player.pos.x, point.z - this.player.pos.z);
+  }
+
+  private distanceTo(enemy: EnemyAI): number {
+    return Math.hypot(enemy.pos.x - this.player.pos.x, enemy.pos.z - this.player.pos.z);
+  }
+
+  private damageEnemy(enemy: EnemyAI, amount: number, knock: number, heavy: boolean): void {
+    if (!enemy.alive || enemy.state === "spawn") return;
+    const support = this.npc.state.buff?.damage ?? 1;
+    const open = enemy.state === "stagger" ? 1.35 : 1;
+    const damage = amount * support * open;
+    const killed = enemy.hit(damage, this.yawTo(enemy.pos), knock);
+    this.events.emit("enemyHit", { enemy, damage, killed, heavy });
+  }
+
+  private playerStrike(attack: AttackDef, combo: number): void {
+    const { player } = this;
+    this.events.emit("swing", { combo, yaw: player.yaw });
+    const reach = player.blade.reach;
+    const shape = attack.shape.kind === "arc" ? { ...attack.shape, radius: attack.shape.radius * reach } : attack.shape;
+    for (const enemy of [...this.enemies]) {
+      if (inShape(player.pos, player.yaw, shape, enemy.pos, enemy.def.radius)) {
+        this.damageEnemy(enemy, attack.damage * player.blade.damage, combo === 2 ? 5 : 2.4, combo === 2);
+      }
+    }
+  }
+
+  private playerSkill(skill: SkillDef): void {
+    const { player } = this;
+    const card = this.memory.cards().find((c) => c.skill === skill.id);
+    const strength = Math.max(0.33, this.memory.strength(card));
+    const damage = skill.damage * (0.55 + 0.45 * strength);
+    const origin = { ...player.pos };
+    const yaw = player.yaw;
+    const answered = skill.id !== "goi_ten" || this.npc.state.allegiance === "Ally";
+    this.events.emit("skill", { skill, yaw, strength, answered });
+    const sweep = (knock: number) => {
+      for (const enemy of [...this.enemies]) {
+        if (inShape(origin, yaw, skill.shape, enemy.pos, enemy.def.radius)) this.damageEnemy(enemy, damage, knock, true);
+      }
+    };
+    switch (skill.id) {
+      case "nguyet_luan": {
+        const bolt: Projectile = { pos: origin, yaw, speed: 15, life: 0.8, damage, struck: new Set() };
+        this.projectiles.push(bolt);
+        this.events.emit("projectile", bolt);
+        break;
+      }
+      case "ta_duong":
+        this.slowed = 2 + 2 * strength;
+        break;
+      case "goi_ten": {
+        if (!answered) break;
+        this.composure = Math.min(100, this.composure + 40 * strength);
+        const target = this.target;
+        if (target) this.later.push({ left: 0.35, run: () => this.damageEnemy(target, damage, 3, true) });
+        break;
+      }
+      case "thon_danh":
+        for (const enemy of this.enemies) {
+          const distance = this.distanceTo(enemy);
+          if (!enemy.alive || distance > 7) continue;
+          const pull = (enemy.def.kind === "boss" ? 0.35 : 1) * Math.max(0, distance - 1.6) * 6.4;
+          enemy.interrupt(this.yawTo(enemy.pos) + Math.PI, enemy.def.kind === "boss" ? 0 : pull);
+        }
+        this.later.push({ left: 0.42, run: () => sweep(4) });
+        break;
+      default:
+        sweep(skill.id === "thich_hon" ? 7 : 4);
+    }
+  }
+
+  private enemyStrike(enemy: EnemyAI, move: MoveDef): void {
+    this.events.emit("strike", { enemy, move });
+    const { player } = this;
+    if (player.state === "kneel" || !inShape(enemy.pos, enemy.yaw, move.shape, player.pos, player.radius)) return;
+    if (player.parrying && move.parryable) {
+      player.parryLanded = true;
+      player.safe = Math.max(player.safe, 0.35);
+      enemy.parried();
+      this.extractState = { enemy, left: EXTRACT_WINDOW };
+      this.events.emit("parry", { enemy, move });
+      return;
+    }
+    if (player.invulnerable) {
+      this.events.emit("dodged", { enemy });
+      return;
+    }
+    const damage = move.damage * (this.npc.state.buff?.guard ?? 1);
+    this.composure = Math.max(0, this.composure - damage);
+    this.sinceHit = 0;
+    player.hurt(enemy.yaw, 5.5);
+    this.events.emit("playerHit", { enemy, damage });
+    if (this.composure <= 0) {
+      player.kneel();
+      this.events.emit("lethal", { cause: `${move.name} của ${enemy.def.name}` });
+    }
+  }
+
+  private fly(dt: number): void {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const bolt = this.projectiles[i]!;
+      bolt.life -= dt;
+      bolt.pos.x += Math.sin(bolt.yaw) * bolt.speed * dt;
+      bolt.pos.z += Math.cos(bolt.yaw) * bolt.speed * dt;
+      for (const enemy of [...this.enemies]) {
+        if (bolt.struck.has(enemy)) continue;
+        if (Math.hypot(enemy.pos.x - bolt.pos.x, enemy.pos.z - bolt.pos.z) < enemy.def.radius + 1) {
+          bolt.struck.add(enemy);
+          this.damageEnemy(enemy, bolt.damage, 3, true);
+        }
+      }
+      if (bolt.life <= 0) this.projectiles.splice(i, 1);
+    }
+  }
+
+  private collide(): void {
+    const { player } = this;
+    const push = (a: Vec2, b: Vec2, gap: number, share: number) => {
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const d = Math.hypot(dx, dz);
+      if (d >= gap || d < 1e-4) return;
+      const k = (gap - d) / d;
+      a.x -= dx * k * share;
+      a.z -= dz * k * share;
+      b.x += dx * k * (1 - share);
+      b.z += dz * k * (1 - share);
+    };
+    const passing = player.state === "dodge" || (player.state === "skill" && player.skill?.id === "nhat_thiem");
+    const alive = this.enemies.filter((e) => e.alive);
+    alive.forEach((enemy, i) => {
+      if (!passing) push(player.pos, enemy.pos, player.radius + enemy.def.radius, enemy.def.kind === "boss" ? 0.95 : 0.6);
+      for (const other of alive.slice(i + 1)) push(enemy.pos, other.pos, enemy.def.radius + other.def.radius + 0.3, 0.5);
+    });
+    for (const body of [player, ...this.enemies]) {
+      const d = Math.hypot(body.pos.x, body.pos.z);
+      const limit = LIMIT - (body === player ? 0 : 0.2);
+      if (d > limit) {
+        body.pos.x *= limit / d;
+        body.pos.z *= limit / d;
+      }
+    }
+  }
+}

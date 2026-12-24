@@ -1,0 +1,360 @@
+import { DECAY_LABEL, DOMAIN_LABEL } from "../types";
+import type { BladeId, BondKind, Decay, Domain, SkillId, WorldLayer } from "../types";
+import { Emitter } from "./Emitter";
+
+export const ACTIVE_SLOTS = 5;
+export const PASSIVE_SLOTS = 3;
+
+const DECAY_ORDER: Decay[] = ["Intact", "Faded", "Fractured", "Voided"];
+const DECAY_STRENGTH: Record<Decay, number> = { Intact: 1, Faded: 0.66, Fractured: 0.33, Voided: 0 };
+
+export interface MemoryCard {
+  readonly id: string;
+  readonly name: string;
+  readonly domain: Domain;
+  readonly decay: Decay;
+  readonly pinned: boolean;
+  readonly origin: "own" | "stolen";
+  /** What the memory is, in the ronin's words. */
+  readonly text: string;
+  readonly skill?: SkillId;
+  readonly layer?: WorldLayer;
+  readonly bond?: BondKind;
+  readonly blade?: BladeId;
+}
+
+export type LogKind = "stolen" | "purged" | "decayed" | "anchored" | "released";
+
+export interface LogEntry {
+  readonly seq: number;
+  readonly time: number;
+  readonly kind: LogKind;
+  readonly cardId: string;
+  readonly cardName: string;
+  readonly domain: Domain;
+  readonly decay: Decay;
+  readonly note: string;
+}
+
+export interface MemoryState {
+  readonly active: readonly (MemoryCard | null)[];
+  readonly passive: readonly (MemoryCard | null)[];
+  readonly anchors: number;
+  readonly purgePending: boolean;
+  readonly purges: number;
+  readonly log: readonly LogEntry[];
+}
+
+export interface PurgeEvent {
+  card: MemoryCard;
+  previous: Decay;
+  /** Cards of the same domain that lost one step because this one burned. */
+  weakened: MemoryCard[];
+  /** Cards of this domain that still hold something. */
+  remaining: number;
+}
+
+export interface MemoryEvents {
+  change: MemoryState;
+  purgeRequested: { cause: string; options: MemoryCard[] };
+  purge: PurgeEvent;
+  steal: { card: MemoryCard; slot: number; replaced: MemoryCard | null };
+  pin: { card: MemoryCard; pinned: boolean };
+}
+
+export type CardSeed = Omit<MemoryCard, "decay" | "pinned" | "origin">;
+
+export const STARTING_ACTIVE: readonly (CardSeed | null)[] = [
+  {
+    id: "nhat-thiem",
+    name: "Nhất Thiểm",
+    domain: "Combat",
+    skill: "nhat_thiem",
+    text: "Đường kiếm đầu tiên ta học được, vào một sáng tuyết rơi.",
+  },
+  {
+    id: "nguyet-luan",
+    name: "Nguyệt Luân",
+    domain: "Combat",
+    skill: "nguyet_luan",
+    text: "Vầng trăng vỡ làm đôi trên lưỡi kiếm.",
+  },
+  {
+    id: "hoang-hon",
+    name: "Hoàng Hôn Thanh Vân",
+    domain: "World",
+    layer: "twilight",
+    skill: "ta_duong",
+    text: "Màu trời trên đỉnh Thanh Vân, ngày ta rời núi.",
+  },
+  {
+    id: "ten-su-phu",
+    name: "Tên Sư Phụ",
+    domain: "Bond",
+    bond: "name",
+    skill: "goi_ten",
+    text: "Vô Trần. Người nhặt ta về từ bãi tha ma.",
+  },
+  null,
+];
+
+export const STARTING_PASSIVE: readonly (CardSeed | null)[] = [
+  {
+    id: "ho-soi-trang",
+    name: "Hồ Soi Trăng",
+    domain: "World",
+    layer: "reflection",
+    text: "Mặt nước từng trả lại khuôn mặt ta.",
+  },
+  {
+    id: "den-long",
+    name: "Đêm Hội Đèn Lồng",
+    domain: "World",
+    layer: "lantern",
+    text: "Một ngàn ngọn đèn, và ai đó nắm tay ta.",
+  },
+  {
+    id: "loi-the",
+    name: "Lời Thề Tông Môn",
+    domain: "Bond",
+    bond: "oath",
+    text: "Kiếm này không chém người đã trao nó cho ta.",
+  },
+];
+
+const countOf = (domain: Domain) =>
+  [...STARTING_ACTIVE, ...STARTING_PASSIVE].filter((seed) => seed?.domain === domain).length;
+
+const STARTING_COUNT: Record<Domain, number> = {
+  Combat: countOf("Combat"),
+  World: countOf("World"),
+  Bond: countOf("Bond"),
+};
+
+const seedCard = (seed: CardSeed | null): MemoryCard | null =>
+  seed ? { ...seed, decay: "Intact", pinned: false, origin: "own" } : null;
+
+const initialState = (): MemoryState => ({
+  active: STARTING_ACTIVE.map(seedCard),
+  passive: STARTING_PASSIVE.map(seedCard),
+  anchors: 1,
+  purgePending: false,
+  purges: 0,
+  log: [],
+});
+
+/**
+ * The player's Memory Deck: health bar, skill bar and story state in one place.
+ * State is immutable, so the UI can compare snapshots by reference.
+ */
+export class MemoryEngine {
+  readonly events = new Emitter<MemoryEvents>();
+  private current = initialState();
+  private readonly clock: () => number;
+
+  constructor(clock: () => number = () => 0) {
+    this.clock = clock;
+  }
+
+  get state(): MemoryState {
+    return this.current;
+  }
+
+  cards(): MemoryCard[] {
+    return [...this.current.active, ...this.current.passive].filter((card) => card !== null);
+  }
+
+  find(id: string): MemoryCard | null {
+    return this.cards().find((card) => card.id === id) ?? null;
+  }
+
+  strength(card: MemoryCard | null | undefined): number {
+    return card ? DECAY_STRENGTH[card.decay] : 0;
+  }
+
+  layerStrength(layer: WorldLayer): number {
+    return this.strength(this.cards().find((card) => card.layer === layer));
+  }
+
+  bondStrength(bond: BondKind): number {
+    return this.strength(this.cards().find((card) => card.bond === bond));
+  }
+
+  /**
+   * Mean strength of the cards the ronin started with in one domain, 0..1. Divided by the starting
+   * count, so a burned card whose slot was taken by a stolen one still counts as lost.
+   */
+  domainStrength(domain: Domain): number {
+    const own = this.cards().filter((card) => card.domain === domain && card.origin === "own");
+    return own.reduce((sum, card) => sum + this.strength(card), 0) / STARTING_COUNT[domain];
+  }
+
+  allVoided(domain: Domain): boolean {
+    return this.cards().every((card) => card.domain !== domain || card.decay === "Voided");
+  }
+
+  burnable(): MemoryCard[] {
+    return this.cards().filter((card) => !card.pinned && card.decay !== "Voided");
+  }
+
+  /** Cards that lose one decay step when `id` burns. Anchored cards are spared. */
+  weakenedBy(id: string): MemoryCard[] {
+    const source = this.find(id);
+    if (!source) return [];
+    return this.cards().filter(
+      (card) =>
+        card.id !== id &&
+        card.domain === source.domain &&
+        !card.pinned &&
+        (card.decay === "Intact" || card.decay === "Faded"),
+    );
+  }
+
+  /**
+   * Lethal damage. Opens the purge choice and returns true, or returns false when nothing is left
+   * to burn, which ends the run.
+   */
+  requestPurge(cause: string): boolean {
+    if (this.current.purgePending) return true;
+    const options = this.burnable();
+    if (!options.length) return false;
+    this.set({ purgePending: true });
+    this.events.emit("purgeRequested", { cause, options });
+    return true;
+  }
+
+  /** Burn a card: it is voided, and the rest of its domain decays one step (never to Voided). */
+  purge(id: string): PurgeEvent | null {
+    const card = this.find(id);
+    if (!card || card.pinned || card.decay === "Voided") return null;
+    const previous = card.decay;
+    const weakenedIds = new Set(this.weakenedBy(id).map((c) => c.id));
+    const log = [...this.current.log];
+    this.map((c) => {
+      if (c.id === id) return { ...c, decay: "Voided" };
+      if (weakenedIds.has(c.id)) return { ...c, decay: DECAY_ORDER[DECAY_ORDER.indexOf(c.decay) + 1] };
+      return c;
+    });
+    const burned = this.find(id)!;
+    const weakened = this.cards().filter((c) => weakenedIds.has(c.id));
+    this.write(log, "purged", burned, `${DECAY_LABEL[previous]} → ${DECAY_LABEL.Voided}`);
+    for (const c of weakened) this.write(log, "decayed", c, `Phai theo “${burned.name}”`);
+    // An anchor holds through exactly one purge.
+    for (const c of this.cards()) if (c.pinned) this.write(log, "released", c, "Neo đã giữ được một lần rồi tan");
+    this.map((c) => (c.pinned ? { ...c, pinned: false } : c));
+    this.set({ log, purgePending: false, purges: this.current.purges + 1 });
+    const event: PurgeEvent = {
+      card: burned,
+      previous,
+      weakened,
+      remaining: this.cards().filter((c) => c.domain === card.domain && c.decay !== "Voided").length,
+    };
+    this.events.emit("purge", event);
+    return event;
+  }
+
+  /** First burnable card of a domain, active slots first. Used by the debug hooks. */
+  firstBurnable(domain: Domain): MemoryCard | null {
+    return this.burnable().find((card) => card.domain === domain) ?? null;
+  }
+
+  /**
+   * Put a stolen fragment in the deck: an empty active slot, then a burned one, then the oldest
+   * stolen fragment. The ronin's own living memories are never overwritten.
+   */
+  steal(seed: CardSeed): { slot: number; replaced: MemoryCard | null } | null {
+    const active = this.current.active;
+    let slot = active.findIndex((card) => card === null);
+    if (slot < 0) slot = active.findIndex((card) => card?.decay === "Voided");
+    if (slot < 0) slot = active.findIndex((card) => card?.origin === "stolen");
+    if (slot < 0 || this.find(seed.id)) return null;
+    const replaced = active[slot];
+    const card: MemoryCard = { ...seed, decay: "Intact", pinned: false, origin: "stolen" };
+    const log = [...this.current.log];
+    this.write(log, "stolen", card, replaced ? `Thay cho “${replaced.name}”` : `Vào ô ${slot + 1}`);
+    this.set({ active: active.map((c, i) => (i === slot ? card : c)), log });
+    this.events.emit("steal", { card, slot, replaced });
+    return { slot, replaced };
+  }
+
+  /** Spend the World-Anchor on a card, or take it back before it has been used. */
+  togglePin(id: string): boolean {
+    const card = this.find(id);
+    if (!card || card.decay === "Voided") return false;
+    if (!card.pinned && this.current.anchors < 1) return false;
+    const pinned = !card.pinned;
+    const log = [...this.current.log];
+    this.write(log, pinned ? "anchored" : "released", card, pinned ? "Được giữ qua lần đốt kế tiếp" : "Gỡ neo");
+    this.map((c) => (c.id === id ? { ...c, pinned } : c));
+    this.set({ anchors: this.current.anchors + (pinned ? -1 : 1), log });
+    this.events.emit("pin", { card: this.find(id)!, pinned });
+    return true;
+  }
+
+  reset(): void {
+    this.current = initialState();
+    this.events.emit("change", this.current);
+  }
+
+  exportMarkdown(extra: string[] = []): string {
+    const icon: Record<LogKind, string> = {
+      stolen: "Đoạt",
+      purged: "Đốt",
+      decayed: "Phai",
+      anchored: "Neo",
+      released: "Gỡ",
+    };
+    const row = (card: MemoryCard | null, i: number) =>
+      card
+        ? `| ${i + 1} | ${card.name} | ${DOMAIN_LABEL[card.domain]} | ${DECAY_LABEL[card.decay]}${card.pinned ? " (neo)" : ""} |`
+        : `| ${i + 1} | (trống) | | |`;
+    return [
+      "# Kẻ Đánh Cắp Ký Ức: Sổ Ký Ức",
+      "",
+      ...extra,
+      ...(extra.length ? [""] : []),
+      "## Bộ ký ức",
+      "",
+      "| Ô | Ký ức | Loại | Trạng thái |",
+      "| --- | --- | --- | --- |",
+      ...[...this.current.active, ...this.current.passive].map(row),
+      "",
+      "## Dòng ghi chép",
+      "",
+      ...(this.current.log.length
+        ? this.current.log.map(
+            (e) => `- \`${formatTime(e.time)}\` **${icon[e.kind]}** ${e.cardName} (${DOMAIN_LABEL[e.domain]}): ${e.note}`,
+          )
+        : ["Chưa mất gì, cũng chưa lấy gì."]),
+      "",
+    ].join("\n");
+  }
+
+  private write(log: LogEntry[], kind: LogKind, card: MemoryCard, note: string): void {
+    log.push({
+      seq: log.length + 1,
+      time: this.clock(),
+      kind,
+      cardId: card.id,
+      cardName: card.name,
+      domain: card.domain,
+      decay: card.decay,
+      note,
+    });
+  }
+
+  private map(fn: (card: MemoryCard) => MemoryCard): void {
+    const apply = (slots: readonly (MemoryCard | null)[]) => slots.map((card) => (card ? fn(card) : null));
+    this.current = { ...this.current, active: apply(this.current.active), passive: apply(this.current.passive) };
+  }
+
+  private set(patch: Partial<MemoryState>): void {
+    this.current = { ...this.current, ...patch };
+    this.events.emit("change", this.current);
+  }
+}
+
+export function formatTime(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+}
