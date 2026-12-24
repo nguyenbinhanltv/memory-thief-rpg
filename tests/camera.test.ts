@@ -174,7 +174,11 @@ describe("Beside the man on his knees", () => {
     const { heading } = rig;
     rig.turn(1);
     expect(rig.heading).toBe(heading);
-    for (let t = 0; t < 120; t++) rig.update(1 / 60, 1 / 60, { ...scene, rises: true });
+    for (let t = 0; t < 120; t++) {
+      rig.update(1 / 60, 1 / 60, { ...scene, rises: true });
+      // Never as far as the two of them, not even on the way back.
+      expect(rig.clear, `frame ${t}`).toBeLessThan(Math.hypot(rig.camera.position.x - 0.2, rig.camera.position.z + 0.4) - 0.9);
+    }
     // From the hem to the antlers.
     for (const y of [0, 3.3]) expect(Math.abs(rig.look3d(0.4, y, 1.2).y)).toBeLessThan(0.95);
     // Restarted from the menu, in the middle of it.

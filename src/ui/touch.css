@@ -145,6 +145,8 @@
   [data-touch] .cue.plea { top: auto; bottom: calc(16px + var(--safe-b)); }
   /* The hand is open: the prices take the room of what is not needed to choose. */
   [data-touch]:has(.prices) :is(.status, .toast) { display: none; }
+  /* A blow does not wait until the prices are read. The call to parry goes where the panel was. */
+  [data-touch]:has(.prices) .cue.parry-cue { top: 8px; }
   /* `display: none` would light every burned card again when it comes back. */
   [data-touch]:has(.prices) .deck-group:first-child { position: absolute; visibility: hidden; }
   [data-touch] .prices { width: 100%; padding: 0.35rem 0.7rem; }

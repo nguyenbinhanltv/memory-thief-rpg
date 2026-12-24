@@ -11,6 +11,23 @@ describe("Going round somebody", () => {
     expect(around({ x: 0, z: -6 }, goal, [[{ x: 3, z: -9 }, 1]])).toBe(goal);
   });
 
+  it("stops a step short when somebody stands on the very place", () => {
+    const goal = { x: 1.3, z: -6.9 };
+    const at = { x: -3, z: 0 };
+    let far = 0;
+    for (let i = 0; i < 900; i++) {
+      const next = around(at, goal, [[goal, 1]]);
+      const d = Math.hypot(next.x - at.x, next.z - at.z);
+      if (d < 1e-6) break;
+      const step = Math.min(0.045, d);
+      at.x += ((next.x - at.x) / d) * step;
+      at.z += ((next.z - at.z) / d) * step;
+      far += step;
+    }
+    expect(Math.hypot(at.x - goal.x, at.z - goal.z)).toBeCloseTo(1.15, 1);
+    expect(far).toBeLessThan(9);
+  });
+
   it("arrives, and never through the one who stands there", () => {
     const random = createRandom(4);
     const goal = { x: 1.3, z: -6.9 };

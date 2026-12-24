@@ -140,6 +140,17 @@ async function playToEnding(prefer) {
   throw new Error("The run never ended");
 }
 
+const titles = [];
+/** On the last page the title and the board over the gate are both to be read. */
+const titleClear = () =>
+  run(() => {
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector(".ending h1"));
+    const text = range.getBoundingClientRect();
+    const board = [-1.75, 1.75].map((x) => ((window.__MEMORY_THIEF__.project(x, 4.09, -13.1).x + 1) / 2) * innerWidth);
+    return { title: Math.round(text.right), board: Math.round(Math.min(...board)) };
+  });
+
 /** Out through the gate, on foot from the middle of the courtyard. */
 async function leave() {
   await until((s) => s.way !== null, 1200);
@@ -735,6 +746,7 @@ try {
   // The camera glides to the last picture and the master walks into it.
   await step(240);
   await shot("ending-thief");
+  titles.push(await titleClear());
   check("reclaim: the run ends as the Memory Thief", (await state()).summary?.ending === "thief");
 
   // ---------------------------------------------------------------- the third way
@@ -776,6 +788,7 @@ try {
   await leave();
   await step(240);
   await shot("ending-known");
+  titles.push(await titleClear());
   check("mercy: the run ends with somebody who remembers", (await state()).summary?.ending === "known");
 
   // ---------------------------------------------------------------- the boss's second half
@@ -1276,6 +1289,63 @@ try {
   check("a soldier's sentence goes on the card that was his move", sentence.length > 10 && inMenu.includes(sentence), sentence);
   check("the prompt says which memory a theft pushes out", !free.includes("quên") && costly.includes("quên “Xuyên Hồn Thích”"), `${free} / ${costly}`);
 
+  // He has nothing left to fight for. He goes to a light, and what was taken from him can be given back.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.step(30);
+    m.begin();
+    m.step(90);
+  });
+  await parryNow("g_lunge");
+  await page.keyboard.press("KeyE");
+  await step(30);
+  // The key that has just taken it does not give it back.
+  await page.keyboard.press("KeyE");
+  await step(2);
+  const mashed = await state();
+  // Alone with him for once: no second wave.
+  const robbedAt = () => state().then((s) => s.enemies.find((e) => e.state === "empty"));
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.boss();
+    m.step(120);
+    for (let i = 0; i < 700; i++) m.rest(), m.place(-3, 3, 0), m.advance(1);
+    m.step(1);
+  });
+  const waiting = await robbedAt();
+  const withBoss = await state();
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.hurt(5000);
+    for (let i = 0; i < 900 && !m.snapshot().way; i++) m.advance(1);
+    const { x, z } = m.snapshot().enemies.find((e) => e.state === "empty");
+    m.place(x * 0.78, z * 0.78, Math.atan2(x, z));
+    m.step(80);
+  });
+  await page.waitForTimeout(80);
+  await shot("soldier-empty");
+  const offers = await page.locator(".talk-prompt").allInnerTexts();
+  await page.keyboard.press("KeyE");
+  await step(30);
+  await page.waitForTimeout(80);
+  const given = await state();
+  const thanks = await page.locator('.toast[data-voice="soldier"]').innerText();
+  await shot("soldier-home");
+  await until((s) => !s.enemies.some((e) => e.kind === "grunt" && e.state !== "empty"), 1200);
+  const left = await state();
+  check(
+    "whoever was robbed goes to stand at a light, through the boss's fight too",
+    mashed.enemies[0].state === "empty" && mashed.deck.some((c) => c.id === "manh-thich-hon") && Math.hypot(waiting.x, waiting.z) > 7.2 && withBoss.stage === "boss" && withBoss.enemies.some((e) => e.kind === "boss"),
+    `${waiting.x.toFixed(1)}, ${waiting.z.toFixed(1)}; ${withBoss.render.calls} draw calls beside the boss`,
+  );
+  check(
+    "E gives his move back, and he finishes his sentence and goes home",
+    offers.length === 1 && offers[0].includes("Trả lại đòn cho người lính") && given.enemies.some((e) => e.state === "home") && !given.deck.some((c) => c.id === "manh-thich-hon") && given.player.blade === "katana" && thanks.length > 12 && !left.enemies.some((e) => e.kind === "grunt"),
+    `${offers.join(" / ")}; ${thanks}`,
+  );
+
   // The last blow is a burned memory, and still nobody talks or plays over the dying man.
   await run(() => {
     const m = window.__MEMORY_THIEF__;
@@ -1689,11 +1759,18 @@ try {
   await step(240);
   const three = await state();
   await shot("ending-given");
+  for (const [width, height] of [[1280, 800], [1024, 768], [1440, 810]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(300);
+    await step(30);
+    titles.push(await titleClear());
+  }
   check(
     "three of them are in the last picture of Nhường Tên",
     three.summary.ending === "given" && (await page.locator(".ending h1").innerText()).toLowerCase() === "nhường tên" && three.pupil !== null && three.pupil.x > -0.15 && three.pupil.x < 0.9 && three.last.ronin && three.master.visible && three.master.x > 0 && three.master.x < 1,
     `${three.summary.ending}, ${JSON.stringify([three.pupil, three.master])}`,
   );
+  check("on the last page the title does not lie on the board over the gate", titles.length === 5 && titles.every(({ title, board }) => title < board), titles.map(({ title, board }) => `${title} of ${board}`).join(", "));
   // Wherever the ronin stands, the master finds a place beside both of them. On paper the gold stays gold.
   for (const [dx, dz] of [[1.7, -0.9], [0.9, -1.7], [1.9, 0], [-1.2, -1.5]]) {
     await beg();
@@ -1869,6 +1946,48 @@ try {
     `${frozen0.burn?.toFixed(2)} -> ${frozen1.burn?.toFixed(2)} -> ${thawed.burn?.toFixed(2) ?? "burned"}`,
   );
 
+  // ---------------------------------------------------------------- near is wet, far is water
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("follow");
+    m.restart();
+    m.step(30);
+    for (const id of ["hoang-hon", "den-long", "ho-soi-trang"]) m.forcePurge("World", id);
+    m.step(700);
+  });
+  await page.waitForTimeout(80);
+  const tones = async (places) => {
+    const cover = await page.addStyleTag({ content: ".hud,.toast{visibility:hidden!important}" });
+    const png = (await page.screenshot()).toString("base64");
+    await cover.evaluate((n) => n.remove());
+    return run(async ([data, places]) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${data}`;
+      await image.decode();
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+      const c = canvas.getContext("2d");
+      c.drawImage(image, 0, 0);
+      const m = window.__MEMORY_THIEF__;
+      return places.map(([x, y, z, w, h]) => {
+        const at = m.project(x, y, z);
+        const { data: px } = c.getImageData(Math.round(((at.x + 1) / 2) * innerWidth - w / 2), Math.round(((1 - at.y) / 2) * innerHeight - h / 2), w, h);
+        const all = [];
+        for (let i = 0; i < px.length; i += 4) all.push((0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2]) / 255);
+        all.sort((a, b) => a - b);
+        const mean = (from, to) => all.slice(from, to).reduce((sum, v) => sum + v, 0) / Math.max(1, to - from);
+        return { mean: mean(0, all.length), dark: mean(0, Math.ceil(all.length / 10)), light: mean(Math.floor(all.length * 0.9), all.length) };
+      });
+    }, [png, places]);
+  };
+  const stands = (await state()).player.view;
+  const [coat, post, roof] = await tones([[stands.x + 0.16, 0.55, stands.z, 10, 24], [-2.28, 2.2, -13.5, 8, 60], [0, 5.35, -13.4, 150, 46]]);
+  await shot("ink-depth");
+  check(
+    "on paper whoever is near is black, and the gate behind him is a wash with its foot in the mist",
+    post.mean > coat.dark + 0.12 && coat.dark < 0.22 && roof.light - roof.dark > 0.15,
+    `coat ${coat.dark.toFixed(2)}, post ${post.mean.toFixed(2)}, roof ${roof.dark.toFixed(2)} to ${roof.light.toFixed(2)}`,
+  );
+
   // ---------------------------------------------------------------- the evening in the water
   /** Mean saturation of the open water left of the gate, and of the sky over it. */
   const evening = async () => {
@@ -1912,6 +2031,26 @@ try {
     stillDusk.sky > 0.2 && burnedSky.sky < 0.12 && burnedSky.water > 0.25 && burnedSky.calls === stillDusk.calls && burnedSky.line === "water-keeps",
     `sky ${stillDusk.sky.toFixed(2)} -> ${burnedSky.sky.toFixed(2)}, water ${stillDusk.water.toFixed(2)} -> ${burnedSky.water.toFixed(2)}, ${stillDusk.calls} and ${burnedSky.calls} draw calls`,
   );
+  const cracked = await dusk("hoang-hon", "den-long");
+  check("a cracked pond keeps only pools of it", cracked.water < 0.18 && cracked.water < burnedSky.water * 0.6, `${burnedSky.water.toFixed(2)} -> ${cracked.water.toFixed(2)}`);
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.setCamera("overview");
+    m.step(120);
+  });
+  const violet = await run(async (png) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${png}`;
+    await image.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+    const c = canvas.getContext("2d");
+    c.drawImage(image, 0, 0);
+    const { data: px } = c.getImageData(0, 0, canvas.width, canvas.height);
+    let n = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i + 2] - px[i + 1] > 30 && px[i + 2] > px[i]) n += 1;
+    return n / (px.length / 4);
+  }, (await page.screenshot({ clip: { x: 0, y: 230, width: 1440, height: 400 } })).toString("base64"));
+  check("and the pools are there", violet > 0.03 && violet < 0.3, `${(violet * 100).toFixed(1)}% of the picture`);
   check("until the pond burns too", drained.water < 0.1, drained.water.toFixed(2));
 
   // ---------------------------------------------------------------- the way down
@@ -2078,14 +2217,14 @@ try {
   check("a cut in the game makes a sound", starts > 0, `${starts} sources`);
   const wrong = heard.filter(([, s]) => !(s.peak > 0.03 && s.peak < 0.95 && s.rms > 0.004)).map(([name, s]) => `${name} ${s.peak.toFixed(3)}`);
   check("every sound is there and none clips", heard.length >= 29 && wrong.length === 0, wrong.join(", ") || `${heard.length} sounds`);
-  const tones = await run(async () => {
+  const tonesAt = await run(async () => {
     const { measureTone } = window.__MEMORY_THIEF__;
     return { ta: await measureTone("ta", "master"), hanh: await measureTone("hành", "master"), tuyet: await measureTone("tuyết", "master"), eater: await measureTone("tuyết", "boss") };
   });
   check(
-    "the master speaks in tones, and the Name Eater has none",
-    Math.abs(tones.ta - 1) < 0.02 && tones.hanh < 0.92 && tones.tuyet > 1.15 && Math.abs(tones.eater - 1) < 0.02,
-    Object.entries(tones).map(([word, ratio]) => `${word} ${ratio.toFixed(3)}`).join("  "),
+    "the master speaks in tonesAt, and the Name Eater has none",
+    Math.abs(tonesAt.ta - 1) < 0.02 && tonesAt.hanh < 0.92 && tonesAt.tuyet > 1.15 && Math.abs(tonesAt.eater - 1) < 0.02,
+    Object.entries(tonesAt).map(([word, ratio]) => `${word} ${ratio.toFixed(3)}`).join("  "),
   );
   check("a parry is louder than a cut in the air, and rings", sounds.parry.rms > sounds.swing.rms * 2 && sounds.parry.bright > sounds.hit.bright * 3);
   check("a world without memories is a quieter piece, and a fight a louder one", score.empty.rms < score.whole.rms * 0.8 && score.fight.rms > score.whole.rms * 1.2, `${score.empty.rms.toFixed(3)} < ${score.whole.rms.toFixed(3)} < ${score.fight.rms.toFixed(3)}`);
@@ -2273,9 +2412,24 @@ try {
   check("without WebGL there is an explanation, not a blank page", (await blind.locator("[role=alert]").innerText()).includes("WebGL"));
   await blind.close();
   // A fresh page: freeing handles of a context that was lost only makes the browser grumble.
+  // Three soldiers have come in this browser. The next is somebody else.
+  await run(() => localStorage.setItem("memory-thief:faces", "3"));
   await page.reload();
   await page.getByRole("button", { name: "Bước vào sân" }).click();
-  await run(() => window.__MEMORY_THIEF__.hold());
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.hold();
+    m.step(30);
+    m.begin();
+    m.step(90);
+  });
+  await parryNow("g_lunge");
+  await page.keyboard.press("KeyE");
+  await step(2);
+  await page.waitForTimeout(80);
+  const nextOne = await page.locator(".toast[data-voice]").innerText();
+  const come = await run(() => localStorage.getItem("memory-thief:faces"));
+  check("on the next visit other soldiers come", nextOne.includes("Ta đi lính thay anh") && come === "4", `${nextOne}, ${come}`);
 
   // ---------------------------------------------------------------- resources
   const counts = [];
@@ -2292,8 +2446,8 @@ try {
     counts.push(`${render.geometries}/${render.textures}/${render.tracked}`);
   }
   check("restarting does not leak geometries, textures or materials", new Set(counts.slice(1)).size === 1, counts.join("  "));
-  const left = await run(() => window.__MEMORY_THIEF__.teardown());
-  check("teardown frees every tracked resource", left.geometries === 0 && left.textures === 0 && left.tracked === 0, JSON.stringify(left));
+  const afterwards = await run(() => window.__MEMORY_THIEF__.teardown());
+  check("teardown frees every tracked resource", afterwards.geometries === 0 && afterwards.textures === 0 && afterwards.tracked === 0, JSON.stringify(afterwards));
 
   // ---------------------------------------------------------------- 200 % zoom and low windows
   for (const [width, height] of [[720, 405], [1280, 600], [390, 780]]) {

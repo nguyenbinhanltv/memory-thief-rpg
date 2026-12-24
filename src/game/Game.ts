@@ -1045,7 +1045,8 @@ export class Game {
     encounter.events.on("ended", (summary) => {
       const { player } = combat;
       // The last picture needs open ground: no lantern where the master will stand, no pillar at the lens.
-      player.pos.x = MathUtils.clamp(player.pos.x, -4.5, 5.2);
+      // In front of the gate the board hangs at the height of the title: he stands to the left, and both can be read.
+      player.pos.x = MathUtils.clamp(player.pos.x, -4.5, player.pos.z < -4 ? -2.2 : 5.2);
       player.pos.z = MathUtils.clamp(player.pos.z, -6.5, 2.2);
       player.yaw = Math.PI;
       combat.settle();

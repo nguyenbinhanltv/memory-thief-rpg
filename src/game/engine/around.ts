@@ -10,11 +10,17 @@ export function around(at: Vec2, goal: Vec2, bodies: readonly Body[]): Vec2 {
   const [ux, uz] = [(goal.x - at.x) / d, (goal.z - at.z) / d];
   for (const [body, room] of bodies) {
     const [bx, bz] = [body.x - at.x, body.z - at.z];
+    // Somebody stands on the very place: stop one step short of it, or he would be circled for ever.
+    if (Math.hypot(goal.x - body.x, goal.z - body.z) < room) {
+      if (Math.hypot(bx, bz) < room + 0.15) return at;
+      continue;
+    }
     const along = bx * ux + bz * uz;
     const side = bx * uz - bz * ux;
     if (along < -0.1 || along > Math.min(d, room + 1.2) || Math.abs(side) >= room) continue;
-    const s = side < 0 ? 1 : -1;
-    return { x: body.x + uz * s * (room + 0.15), z: body.z - ux * s * (room + 0.15) };
+    // A little wider than asked for: a walker who stops a hand's breadth early would never get past.
+    const s = (side < 0 ? 1 : -1) * (room + 0.3);
+    return { x: body.x + uz * s, z: body.z - ux * s };
   }
   return goal;
 }

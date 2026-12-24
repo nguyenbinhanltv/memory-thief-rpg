@@ -225,6 +225,32 @@ try {
     await tap(1, ".pad.blade");
     await step(2);
     check("the blade button changes the blade", (await state()).player.blade !== stolen.player.blade, `${stolen.player.blade} -> ${(await state()).player.blade}`);
+    // Beside a robbed soldier the same button gives it back.
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.boss();
+      m.step(120);
+      m.rest();
+      m.hurt(5000);
+      for (let i = 0; i < 900 && !m.snapshot().way; i++) m.advance(1);
+      const { x, z } = m.snapshot().enemies.find((e) => e.state === "empty");
+      m.place(x * 0.78, z * 0.78, Math.atan2(x, z));
+      m.step(30);
+    });
+    await page.waitForTimeout(80);
+    const act = await page.locator(".pad.talk").innerText();
+    await page.screenshot({ path: join(out, "844x390-return.png") });
+    await tap(1, ".pad.talk");
+    await step(4);
+    const handedBack = await state();
+    check("one thumb gives a stolen move back", act === "Return" && handedBack.enemies.some((e) => e.state === "home") && !handedBack.deck.some((c) => c.id === "manh-thich-hon"), act);
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.place(0, 0.4, Math.PI);
+      m.begin();
+      m.step(100);
+    });
     // Burning by hand: the button arms, the next card burns, and the hand lets go by itself.
     await step(60);
     await tap(1, ".pad.burn");
@@ -233,6 +259,15 @@ try {
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(out, "844x390-prices.png") });
     check("the prices fit", (await run(inspect)).length === 0, (await run(inspect)).join(" | "));
+    // Nobody strikes while the thumb looks for the card.
+    await tap(1, ".pad.burn");
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.step(30);
+    });
+    await tap(1, ".pad.burn");
+    await step(2);
     await tap(1, ".deck-group:nth-of-type(2) li:nth-child(1) .card-act");
     await step(90);
     const burned = await state();
@@ -244,7 +279,8 @@ try {
       await tap(1, ".pad.parry");
       for (let i = 0; i < 40 && !(await state()).extract; i++) await run(() => window.__MEMORY_THIEF__.advance(1));
       await step(2);
-      await page.waitForTimeout(80);
+      // The prompt comes in larger than it stays.
+      await page.waitForTimeout(260);
       return { pad: await page.locator(".pad.steal").innerText(), line: (await page.locator(".cue.extract p").isVisible()) ? await page.locator(".cue.extract p").innerText() : "hidden", faults: await run(inspect) };
     };
     const theft = await offered(() => {

@@ -134,6 +134,25 @@ const SCENES = {
     m.extract();
     m.step(110);
   },
+  "soldier-empty"(m) {
+    m.place(0, 0, Math.PI);
+    m.begin();
+    m.step(100);
+    m.force("g_lunge");
+    while ((m.snapshot().enemies[0].strikeIn ?? 1) > 0.13) m.advance(1);
+    m.parry();
+    for (let i = 0; i < 30 && !m.snapshot().extract; i++) m.advance(1);
+    m.extract();
+    m.step(4);
+    m.boss();
+    m.step(120);
+    for (let i = 0; i < 700; i++) m.rest(), m.place(-3, 3, 0), m.advance(1);
+    m.hurt(5000);
+    for (let i = 0; i < 900 && !m.snapshot().way; i++) m.advance(1);
+    const { x, z } = m.snapshot().enemies.find((e) => e.state === "empty");
+    m.place(x * 0.72, z * 0.72, Math.atan2(x, z));
+    m.step(90);
+  },
   "ink-steps"(m) {
     m.step(20);
     for (const c of ["hoang-hon", "ho-soi-trang", "den-long"]) m.forcePurge("World", c);

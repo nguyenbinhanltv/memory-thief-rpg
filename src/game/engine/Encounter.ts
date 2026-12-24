@@ -5,6 +5,7 @@ import { decideEnding, endingText } from "../narrative/endings";
 import type { RunSummary } from "../narrative/endings";
 import type { NPCSystem, Stage } from "../narrative/NPCSystem";
 import type { Vec2 } from "../types";
+import { around } from "./around";
 import { Emitter } from "./Emitter";
 import type { MemoryEngine } from "./MemoryEngine";
 
@@ -70,6 +71,7 @@ export class Encounter {
   /** He was not standing there already when it opened, or he has left the spot since. */
   private free = false;
   private stood = 0;
+  private spot: Vec2 = { x: 0, z: 0 };
   /** The master has had his word at the gate. */
   private led = false;
   /** Seconds until the master looks at the water: the evening has burned, and it is still down there. */
@@ -257,20 +259,20 @@ export class Encounter {
       return this.open(false);
     }
     const { pos } = this.combat.player;
+    // Measured on the ground: whoever leans against something solid is not walking.
+    const walked = Math.hypot(pos.x - this.spot.x, pos.z - this.spot.z) > 0.5 * dt;
+    this.spot = { ...pos };
     const there = pos.z < WAY.z && Math.abs(pos.x) < WAY.half;
     if (!this.way && this.welcome <= 0 && !this.owed && this.sinceLine > HEARD) {
       this.free = !there;
       this.open(true);
     }
     if (!there) this.free = true;
-    if (this.way) this.lead(dt, pos);
+    if (this.way) this.lead(dt, pos, there);
     this.stood = there && this.way && calm > 0 ? this.stood + dt : 0;
-    // A question left open by a second tap of `E` leaves time to ask for it again.
-    if (this.npc.asking) this.rest = Math.min(this.rest, FAREWELL - 4);
-    // Nor does it run out for somebody who is on his feet, or has just been talking.
+    // Time does not run out for somebody who is on his feet, or has just been talking.
     if (this.npc.inConversation) this.rest = Math.min(this.rest, FAREWELL - 8);
-    const { vel } = this.combat.player;
-    this.rest = Math.hypot(vel.x, vel.z) > 0.5 ? 0 : this.rest + calm;
+    this.rest = walked ? 0 : this.rest + calm;
     // The last thing he says up here is heard to its end, and nobody goes down before the lantern has got there.
     const heard = this.sinceLine > HEARD - 0.8;
     const comes = !this.led && state.allegiance === "Ally" && !state.defeated;
@@ -279,11 +281,13 @@ export class Encounter {
   }
 
   /** The master goes ahead with the lamp, and his other pupil comes after. */
-  private lead(dt: number, pos: Vec2): void {
+  private lead(dt: number, pos: Vec2, there: boolean): void {
     const { mentorAt, npc, boss } = this;
-    if (boss?.state === "pupil" && !npc.inConversation) boss.follow(WAY.behind, pos, dt);
+    if (boss?.state === "pupil" && !npc.inConversation) boss.follow(around(boss.pos, WAY.behind, [[pos, boss.def.radius + 0.7]]), pos, dt);
     if (this.led || npc.inConversation || npc.state.allegiance !== "Ally" || npc.state.defeated) return;
-    if (Math.hypot(mentorAt.x - WAY.ahead.x, mentorAt.z - WAY.ahead.z) > 0.6 || Math.hypot(mentorAt.x - pos.x, mentorAt.z - pos.z) > WAY.near) return;
+    if (Math.hypot(mentorAt.x - WAY.ahead.x, mentorAt.z - WAY.ahead.z) > 1.3) return;
+    // Whoever already stands in the gate always gets his word.
+    if (!there && Math.hypot(mentorAt.x - pos.x, mentorAt.z - pos.z) > WAY.near) return;
     this.led = true;
     npc.bark("way");
   }

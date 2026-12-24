@@ -180,6 +180,8 @@ void main() {
   float air = ink > 0.0 ? smoothstep(uRonin + 5.0, uRonin + 20.0, d) * (1.0 - ink_far(at)) : 0.0;
   float low = smoothstep(3.2, -0.2, at.y + 1.6 * (ink_fbm(at.xz * 0.13 + vec2(uTime * 0.02, 0.0)) - 0.47));
   float mist = air * (0.22 + 0.40 * low) * (1.0 - seal);
+  // The water is a drawing of its own, and thin enough.
+  mist *= mix(1.0, 0.3, step(at.y, -0.3));
   painted = mix(painted, PAPER * 0.985, mist);
   line *= 1.0 - 0.75 * mist * ink;
   color = mix(drained, painted, ink);

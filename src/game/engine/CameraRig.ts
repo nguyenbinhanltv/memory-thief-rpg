@@ -158,6 +158,8 @@ export class CameraRig {
     const k = cut || flip || staged ? 1 : 1 - Math.exp(-realDt * (this.mode === "follow" ? 6.5 : 4));
     this.at.lerp(this.wantAt, k);
     this.look.lerp(this.wantLook, k);
+    // While the lens still glides back it is nearer to them than it will be.
+    if (this.clear > 0) this.clear = Math.max(0.01, this.clear - Math.hypot(this.wantAt.x - this.at.x, this.wantAt.z - this.at.z));
 
     if (this.lifted !== this.lift) {
       this.lifted += (this.lift - this.lifted) * (cut || this.calm ? 1 : 1 - Math.exp(-realDt * 6));

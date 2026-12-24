@@ -1400,12 +1400,22 @@ describe("Story timing", () => {
     wait(run, 1);
     expect(run.encounter.stage).toBe("ended");
 
+    // At the left edge of the way he is out of earshot, but he stands in the gate.
+    const edge = won();
+    const words: string[] = [];
+    edge.npc.events.on("line", (line) => words.push(line.id));
+    wait(edge, 3.4);
+    go(edge, -2.4, -7.9);
+    wait(edge, 0.2);
+    expect(words.at(-1)).toBe("way-ally");
+
     // Somebody who strolls about is not somebody who goes nowhere.
     const walker = won();
-    walker.combat.player.vel.x = 2;
-    wait(walker, FAREWELL * 2);
+    for (let t = 0; t < FAREWELL * 2; t += FIXED_STEP) {
+      go(walker, Math.sin(t / 2) * 4, 2 + Math.cos(t / 2) * 3);
+      walker.encounter.update(FIXED_STEP);
+    }
     expect(walker.encounter.stage).toBe("aftermath");
-    walker.combat.player.vel.x = 0;
     wait(walker, FAREWELL - 2);
     walker.npc.talk();
     wait(walker, 1);
@@ -1515,6 +1525,24 @@ describe("Story timing", () => {
     go(run, 0, -5);
     both(0.1);
     expect(said.at(-1)).toBe("way-given");
+
+    // Somebody who stands in his way and does nothing is not pushed along, and he gets past him.
+    for (const [stands, kneels] of [[{ x: 0, z: 3 }, { x: 0, z: 5 }], [{ x: -2.6, z: 4 }, { x: -2.3, z: 6 }], [{ x: 1, z: -1 }, { x: 3, z: 2 }]] as const) {
+      const aside = createRun();
+      const pupil = aside.combat.spawn("boss", kneels);
+      Object.assign(aside.combat.player.pos, stands);
+      aside.encounter.boss = pupil;
+      aside.encounter.stage = "boss";
+      pupil.beg();
+      aside.npc.receive();
+      pupil.receive();
+      for (let t = 0; t < 22; t += FIXED_STEP) {
+        aside.combat.update(FIXED_STEP, still);
+        aside.encounter.update(FIXED_STEP);
+      }
+      expect(Math.hypot(aside.combat.player.pos.x - stands.x, aside.combat.player.pos.z - stands.z)).toBeLessThan(0.1);
+      expect(Math.hypot(pupil.pos.x - WAY.behind.x, pupil.pos.z - WAY.behind.z)).toBeLessThan(0.5);
+    }
   });
 
   it("is reached on foot in every ending, and soon", () => {

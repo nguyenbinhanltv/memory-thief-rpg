@@ -548,7 +548,7 @@ h1, h2 { font-family: var(--display); font-weight: 700; line-height: 1.12; text-
 
 .ending { background: linear-gradient(90deg, rgb(16 19 18 / 0.95), rgb(16 19 18 / 0.82) 50%, rgb(16 19 18 / 0.05) 74%); }
 .ending h1:focus { outline: 0; box-shadow: none; }
-.ending h1 { font-size: clamp(44px, 8vw, 100px); }
+.ending h1 { font-size: clamp(44px, 6.4vw, 92px); }
 .ending[data-ending="no-self"] { background: linear-gradient(90deg, rgb(240 234 223 / 0.96), rgb(240 234 223 / 0.84) 50%, rgb(240 234 223 / 0.04) 74%); color: var(--ink-2); }
 .ending[data-ending="no-self"] button:not(.primary) { color: var(--paper); }
 .ending[data-ending="no-self"] .primary { background: var(--ink-2); border-color: var(--ink-2); color: var(--paper); }
