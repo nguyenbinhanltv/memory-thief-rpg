@@ -15,15 +15,29 @@ The running log of the polish loop. Each round starts by reading this file and e
 
 In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item from both files when it ships.
 
-- [ ] The burning card is a window: you see the memory while it burns
-- [ ] Kẻ Nuốt Tên stops to read his own name, and only a lesson you kept can cut him off
 - [ ] He opens his eyes: the moment the master forgets you is on screen
 - [ ] The purge dialog shows the loss in the courtyard before you confirm it
-- [ ] The last picture tells the truth: only a sword in Vô Ngã, a burning lamp where the master fell
 - [ ] Whose words are on the card: your own fade, a stolen one is a dead man's, and the prompt says what it pushes out
 - [ ] Nhường Tên: at his last letter the boss begs for a name, and you can give him your master's
 
 ## Rounds
+
+### 16 (2026-12-24): look at what you burn
+
+- **Feature.** The boss withdraws to read his own name, worse every time. A cut stops him, but feet are too slow:
+  the master's two lessons are what reaches him. 40 bot runs per habit: whoever only presses `J` never cuts him
+  off and never ends as Remembered Self (4 of 40 before). His fight lasts 31 to 39 s instead of 22 to 26.
+- **Graphics.** The burning card is a window. Seven memories have a scene of their own, built from the two
+  models that already ship: the master bends to a child, two backs before the lanterns, the first cut in the
+  snow. A fall leaves 0.9 s before the fire starts. Stolen moves keep the plain circle.
+- **GLSL.** Those scenes have their own ink shader: three washes with fibre in their borders, a line where a form
+  turns away, cinnabar kept. On the last page of Vô Ngã the ronin himself erodes and a sword stays in the stone.
+- **Dialogue.** Five lines of the boss about his own name, five of the master about that. Where the master fell
+  his lamp still burns.
+- **Review of round 15.** Six findings on rules, all confirmed, and six on sound. All are fixed. The worst: a memory burned
+  to kill the boss made the master talk over the last words, and his voice went on for up to 5 s after his box
+  had closed. The third reader is still at work.
+- **Checks.** 153 unit tests, 110 WebGL checks.
 
 ### 15 (2026-12-24): voices, and a thousand lanterns
 

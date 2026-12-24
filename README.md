@@ -83,6 +83,8 @@ Self* for everything in between. The run exports as Markdown.
 
 **Swallowed names.** Below half strength the boss swallows a skill with every hit he lands, two at most.
 Parry him and extract to take it back, or burn that memory while he holds it and hurt him from the inside.
+He cannot hold a name for long, his own least of all: now and then he melts away and reads it to himself on the far
+side of the courtyard. Feet are too slow to stop him. The master's two lessons are not.
 While he holds one of your moves he fights with it. Parry that stroke and exactly that memory comes back.
 
 **His old name.** He was the master's pupil once. Call the master beside him and he stops to listen, one time
