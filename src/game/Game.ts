@@ -60,6 +60,7 @@ const VOICE_TIME = 4.2;
 const NAMELESS = "Nó đi mà không có tên";
 /** The world while the ronin goes down. */
 const FALLING = 0.12;
+const OWN_MEMORIES = PLAQUE.length - 1;
 /** How much of a loss is shown while it is only a thought. The rest belongs to the fire. */
 const THOUGHT: Record<keyof WorldLayers, number> = { saturation: 0.7, ink: 0.7, sky: 0.7, lantern: 0.94, reflection: 0.9 };
 const BURN = { life: 2.4, hold: 0.36 };
@@ -349,7 +350,9 @@ export class Game {
     // Whoever burned everything last time finds the title still blank. Colour comes back when he walks in.
     this.pass.setTarget(phase === "title" && this.npc.last === "no-self" ? BLANK_WORLD : worldLayers(this.memory), true);
     this.arena.reset(this.pass);
-    this.arena.plaque.reset(phase === "title" && this.npc.last === "no-self" ? PLAQUE.length : this.memory.lost);
+    const left = phase === "title" && this.npc.last === "no-self" ? PLAQUE.length : this.memory.lost;
+    this.arena.plaque.reset(left);
+    this.arena.blossoms.reset(Math.min(1, left / OWN_MEMORIES));
     this.last.reset();
     this.pass.setOrigin(0, 0);
     this.inked = false;
@@ -692,6 +695,7 @@ export class Game {
     // On the title after Vô Ngã nobody has written the name back yet.
     const blank = this.ui.get().phase === "title" && this.npc.last === "no-self";
     const lost = blank ? PLAQUE.length : this.memory.lost;
+    this.arena.blossoms.update(realDt, Math.min(1, lost / OWN_MEMORIES));
     this.arena.plaque.update(realDt, lost, this.thought === null ? lost : this.memory.imagine(this.thought).lost);
     const subject = this.subject();
     this.rig.update(simDt, realDt, subject);

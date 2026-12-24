@@ -25,6 +25,7 @@ import type { InkMaterials } from "../vfx/inkMaterial";
 import type { WorldMemoryPass } from "../vfx/worldMemoryPass";
 import { dress } from "./Assets";
 import type { Assets, Dress } from "./Assets";
+import { Blossoms } from "./Blossoms";
 import { GatePlaque } from "./GatePlaque";
 
 const skyVertex = /* glsl */ `
@@ -249,6 +250,7 @@ const REFLECTION_SIZE = 768;
 export class Arena {
   readonly group = new Group();
   readonly plaque: GatePlaque;
+  readonly blossoms: Blossoms;
   readonly sockets = new Map<string, Vector3>();
   readonly fog = new Fog("#4a3f5e", 24, 74);
   private readonly sun = new DirectionalLight("#ffc9a0", 2.7);
@@ -377,6 +379,7 @@ export class Arena {
 
     this.group.add(model, this.pond, dome, this.sun, this.sun.target, this.sky, ...this.lamps, this.petals(registry), this.festival(registry, y));
     this.plaque = new GatePlaque(this.group, registry);
+    this.blossoms = new Blossoms(this.group, model.getObjectByName("blossoms") as Mesh, this.uniforms, registry);
     scene.add(this.group);
     scene.fog = this.fog;
   }

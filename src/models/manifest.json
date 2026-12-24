@@ -145,10 +145,10 @@
     },
     "arena_diorama": {
       "file": "arena_diorama.glb",
-      "bytes": 2869044,
-      "sha256": "974710d817a4c5f62996a05b025f96cffb23d6f261fd755acfbd9a7e4a20df5e",
-      "triangles": 62746,
-      "vertices": 47349,
+      "bytes": 2306088,
+      "sha256": "3a1aa0568afdf59815c4b8a949fb8337b0fc456fd44a34234c01ea13d865ddb0",
+      "triangles": 51730,
+      "vertices": 31797,
       "size": [
         120.0,
         8.86,
@@ -162,6 +162,7 @@
         "lantern_cores",
         "shore",
         "foliage",
+        "blossoms",
         "pond"
       ],
       "sockets": [

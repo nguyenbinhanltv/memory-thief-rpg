@@ -76,6 +76,7 @@ export function createDebugApi(game: Game) {
         pupil: game.pupil,
         plaque: game.arena?.plaque.reads ?? "",
         smoulder: game.arena?.plaque.smoulder ?? 0,
+        bare: game.arena?.blossoms.bareness ?? 0,
         considered: game.considered,
         lifted: rig.camera.view?.enabled ?? false,
         face: game.face,

@@ -1350,6 +1350,44 @@ try {
     `${named0} ${named1} ${named2}, ${(fallen0 * 100).toFixed(0)}% of the board, ${thought.smoulder.toFixed(2)}`,
   );
 
+  // The trees flower as long as somebody remembers.
+  const grove = { x: 180, y: 60, width: 250, height: 260 };
+  const tree = async (...ids) => {
+    await run((burned) => {
+      const m = window.__MEMORY_THIEF__;
+      m.setCamera("follow");
+      m.restart();
+      m.step(70);
+      for (const id of burned) m.forcePurge("Combat", id);
+      m.step(900);
+      m.place(0, 4.2, Math.PI);
+      m.step(60);
+    }, ids);
+    const pink = await page.evaluate(
+      async ([data]) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+        const c = canvas.getContext("2d");
+        c.drawImage(image, 0, 0);
+        const { data: px } = c.getImageData(0, 0, canvas.width, canvas.height);
+        let n = 0;
+        for (let i = 0; i < px.length; i += 4) if (px[i] > 224 && px[i + 2] > 196 && px[i + 1] < px[i] - 8) n += 1;
+        return n / (px.length / 4);
+      },
+      [(await page.screenshot({ clip: grove })).toString("base64")],
+    );
+    return { bare: (await state()).bare, pink };
+  };
+  const inFlower = await tree();
+  const thinner = await tree("nhat-thiem", "nguyet-luan", "manh-thich-hon");
+  check(
+    "the trees lose their flowers with the memories",
+    inFlower.bare === 0 && Math.abs(thinner.bare - 2 / 7) < 0.01 && inFlower.pink > 0.02 && thinner.pink < inFlower.pink * 0.9,
+    `${(inFlower.pink * 100).toFixed(1)}% pink -> ${(thinner.pink * 100).toFixed(1)}%, bare ${thinner.bare.toFixed(2)}`,
+  );
+
   // ---------------------------------------------------------------- he asks for a name
   const beg = async () => {
     await run(() => {

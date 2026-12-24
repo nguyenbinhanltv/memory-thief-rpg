@@ -15,7 +15,7 @@ export const inkShared = {
 };
 
 /** Scenery that stands between the camera and those points is brushed away. */
-const CUTAWAY_GLSL = /* glsl */ `
+export const CUTAWAY_GLSL = /* glsl */ `
 uniform vec3 uSeeA, uSeeB;
 float ink_blocks(vec3 at, vec3 goal) {
   vec3 ray = goal - cameraPosition;
