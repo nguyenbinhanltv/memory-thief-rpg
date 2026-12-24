@@ -1,3 +1,4 @@
+import { t, tr } from "../i18n";
 import { useEffect, useRef } from "react";
 import type { Game } from "../game/Game";
 import type { MemoryState } from "../game/engine/MemoryEngine";
@@ -9,29 +10,29 @@ export function StatusPanel({ state }: { state: UiState }) {
   const { npc, speaker, objective } = state;
   return (
     <div className="status">
-      <p className="objective">{objective}</p>
+      <p className="objective">{t(objective)}</p>
       <p className="mentor">
-        {speaker} <AllegianceBadge value={npc.allegiance} />
+        {t(speaker)} <AllegianceBadge value={npc.allegiance} />
       </p>
       <p className="support">
         {npc.defeated
-          ? "Đã ngã xuống"
+          ? t("Đã ngã xuống")
           : npc.known
-            ? "Người nhớ ngươi. Không còn trợ lực."
+            ? t("Người nhớ ngươi. Không còn trợ lực.")
           : npc.hollow
-            ? "Không còn nhớ ngươi là ai"
+            ? t("Không còn nhớ ngươi là ai")
           : npc.buff
-            ? `Trợ lực: sát thương +20%, giảm đòn 20%${npc.hints ? ", nhắc đỡ đòn" : ""}`
+            ? tr`Trợ lực: sát thương +20%, giảm đòn 20%${npc.hints ? ", nhắc đỡ đòn" : ""}`
             : npc.allegiance === "Stranger"
-              ? "Không còn trợ lực. Người ấy đang nhìn thanh kiếm của ngươi."
-              : "Không còn trợ lực"}
+              ? t("Không còn trợ lực. Người ấy đang nhìn thanh kiếm của ngươi.")
+              : t("Không còn trợ lực")}
       </p>
       {state.frayed && (
         <p className="frayed">
-          Mực đang khép lại.{" "}
+          {t("Mực đang khép lại.")}{" "}
           {state.memory.passive.some((card) => card?.layer === "reflection" && card.decay !== "Voided")
-            ? "Tránh đòn 6 giây để vết thương tự lành."
-            : "Không còn hồ để tự lành."}
+            ? t("Tránh đòn 6 giây để vết thương tự lành.")
+            : t("Không còn hồ để tự lành.")}
         </p>
       )}
     </div>
@@ -44,7 +45,7 @@ export function FoeName({ foe }: { foe: UiState["foe"] }) {
   let index = -1;
   const total = foe.name.replaceAll(" ", "").length;
   return (
-    <div className="foe" role="status" data-reading={foe.reading || undefined} aria-label={`${foe.name}, đã xóa ${foe.erased} trên ${total} chữ`}>
+    <div className="foe" role="status" data-reading={foe.reading || undefined} aria-label={tr`${foe.name}, đã xóa ${foe.erased} trên ${total} chữ`}>
       <p className="foe-name" aria-hidden="true" key={foe.name}>
         {foe.name.split(" ").map((word, w) => (
           <span className="word" key={w}>
@@ -60,7 +61,7 @@ export function FoeName({ foe }: { foe: UiState["foe"] }) {
           </span>
         ))}
       </p>
-      <p className="foe-hint">{foe.hint}</p>
+      <p className="foe-hint">{t(foe.hint)}</p>
     </div>
   );
 }
@@ -71,18 +72,18 @@ export function TopBar({ game, muted }: { game: Game; muted: boolean }) {
     run();
   };
   return (
-    <nav className="topbar" aria-label="Công cụ">
+    <nav className="topbar" aria-label={t("Công cụ")}>
       <button type="button" onClick={act(() => game.toggleLog())}>
-        Sổ ký ức <kbd>L</kbd>
+        {t("Sổ ký ức")} <kbd>L</kbd>
       </button>
       <button type="button" data-off={muted || undefined} onClick={act(() => game.setMuted(!muted))}>
-        {muted ? "Bật tiếng" : "Tắt tiếng"} <kbd>M</kbd>
+        {t(muted ? "Bật tiếng" : "Tắt tiếng")} <kbd>M</kbd>
       </button>
-      <button type="button" onClick={act(() => game.togglePerf())}>
-        Hiệu năng <kbd>`</kbd>
+      <button type="button" className="debug" onClick={act(() => game.togglePerf())}>
+        {t("Hiệu năng")} <kbd>`</kbd>
       </button>
       <button type="button" onClick={act(() => game.setPaused(true))}>
-        Tạm dừng <kbd>Esc</kbd>
+        {t("Tạm dừng")} <kbd>Esc</kbd>
       </button>
     </nav>
   );
@@ -91,8 +92,8 @@ export function TopBar({ game, muted }: { game: Game; muted: boolean }) {
 export function ParryCue({ lesson }: { lesson: boolean }) {
   return (
     <p className="cue parry-cue" role="status">
-      <kbd>K</kbd> Đỡ!
-      {lesson && <small>Bấm khi lưỡi đao vừa lóe</small>}
+      <kbd>K</kbd> {t("Đỡ!")}
+      {lesson && <small>{t("Bấm khi lưỡi đao vừa lóe")}</small>}
     </p>
   );
 }
@@ -107,7 +108,7 @@ export function ExtractPrompt({ game, extract }: { game: Game; extract: NonNulla
         <circle cx="32" cy="32" r="28" className="time" pathLength="1" />
       </svg>
       <kbd>E</kbd>
-      <p>{extract.available ? extract.label : "Không còn đòn để đoạt"}</p>
+      <p>{t(extract.available ? extract.label : "Không còn đòn để đoạt")}</p>
     </div>
   );
 }
@@ -116,16 +117,16 @@ export function ExtractPrompt({ game, extract }: { game: Game; extract: NonNulla
 export function BurnPrices({ options, memory }: { options: BurnPreview[]; memory: MemoryState }) {
   const anchored = [...memory.active, ...memory.passive].find((card) => card?.pinned);
   return (
-    <section className="prices" aria-label="Giá của việc tự đốt">
-      <h2>Tự tay đốt: đòn cuối mạnh gấp ba, rồi mất hẳn</h2>
-      {anchored && <p>Đốt gì thì neo trên “{anchored.name}” cũng tan theo.</p>}
+    <section className="prices" aria-label={t("Giá của việc tự đốt")}>
+      <h2>{t("Tự tay đốt: đòn cuối mạnh gấp ba, rồi mất hẳn")}</h2>
+      {anchored && <p>{tr`Đốt gì thì neo trên “${anchored.name}” cũng tan theo.`}</p>}
       <ul>
         {options.map(({ card, fate, mentor, weakened }) => (
           <li key={card.id} data-pinned={card.pinned || undefined}>
             <kbd>{memory.active.findIndex((c) => c?.id === card.id) + 1}</kbd>
-            <strong>{card.name}</strong>
+            <strong>{t(card.name)}</strong>
             <span>
-              {card.pinned ? "Đang neo, không đốt được." : `${[...fate, mentor[0]].join(" ")}${weakened.length ? ` Phai theo: ${weakened.map((w) => w.name).join(", ")}.` : ""}`}
+              {card.pinned ? t("Đang neo, không đốt được.") : [...fate, mentor[0]!].map(t).join(" ") + (weakened.length ? tr` Phai theo: ${weakened.map((w) => t(w.name)).join(", ")}.` : "")}
             </span>
           </li>
         ))}
@@ -138,8 +139,8 @@ export function BurnPrices({ options, memory }: { options: BurnPreview[]; memory
 export function Toast({ text, voice, below }: { text: string; voice?: Voice; below?: boolean }) {
   return (
     <p className="toast" role="status" data-voice={voice} data-below={below || undefined}>
-      {voice && <span className="sr-only">{voice === "boss" ? "Kẻ Nuốt Tên: " : "Kẻ Vô Danh: "}</span>}
-      {text}
+      {voice && <span className="sr-only">{t(voice === "boss" ? "Kẻ Nuốt Tên" : "Kẻ Vô Danh")}: </span>}
+      {t(text)}
     </p>
   );
 }

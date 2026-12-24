@@ -8,7 +8,7 @@ The running log of the polish loop. Each round starts by reading this file and e
 2. `pnpm build && pnpm shots`, then look at `artifacts/shots/{intact,combat,world-purged,bond-purged}.png`.
 3. Take the top of the backlog: a feature and a graphics improvement, plus one GLSL erosion detail or one
    dialogue branch. Verified bugs come first. Leave out what does not fit the round.
-4. `pnpm check` must pass. Look at the pictures again, before and after.
+4. New text: Vietnamese in the source through `t()` or `tr`, English in `src/i18n/en.ts`. `pnpm check` must pass. Look at the pictures again, before and after.
 5. Add the round below, tick the backlog, commit and push. Only the user merges into `main`.
 
 ## Backlog
@@ -36,8 +36,11 @@ In this order, details in [polish-backlog.md](polish-backlog.md). Remove an item
   corrections. The worst: the dash of Nhất Thiểm could never reach the reading boss, and `F` burned the memory for
   nothing. Over the dead boss the scene of the forgetting hid his last words; now it waits for them. With `F` held
   down the master's question was never on screen.
-- **Checks.** 175 unit tests, 140 WebGL checks. Fifteen features were broken on purpose in a copy, and each time the
-  checks named after them failed.
+- **English and touch.** `main` got both while this round was under way (#6). All new lines of rounds 17 and 18 have
+  their English, the dialog leaves the courtyard in sight on a tablet too, and on a touch screen the tip names the
+  button instead of `F`. From now on a new text needs a line in `src/i18n/en.ts`, or the tests fail.
+- **Checks.** 196 unit tests, 140 WebGL checks, 29 on a touch screen. Fifteen features were broken on purpose in a
+  copy, and each time the checks named after them failed.
 
 ### 17 (2026-12-24): he opens his eyes
 

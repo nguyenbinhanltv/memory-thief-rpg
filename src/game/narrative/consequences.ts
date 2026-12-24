@@ -3,6 +3,7 @@ import type { MemoryCard, MemoryEngine } from "../engine/MemoryEngine";
 import type { Decay, WorldLayer } from "../types";
 import type { NPCSystem } from "./NPCSystem";
 import { recall } from "./recall";
+import { tr } from "../../i18n";
 
 export interface BurnPreview {
   card: MemoryCard;
@@ -41,14 +42,14 @@ export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSyst
   if (card.skill) {
     const slot = memory.state.active.findIndex((c) => c?.id === card.id);
     const skill = SKILLS[card.skill];
-    body.push(`Mất kỹ năng ${skill.name}${slot >= 0 ? ` (phím ${slot + 1})` : ""}: ${skill.vfx}.`);
+    body.push(tr`Mất kỹ năng ${skill.name}${slot >= 0 ? tr` (phím ${slot + 1})` : ""}: ${skill.vfx}.`);
   }
   const again = AGAIN[Math.min(3, memory.burns(card.id) + 1)]!;
-  if (fate.owner) body.push(`${fate.owner} lấy lại đòn này.`, again);
-  if (fate.inside) body.push(`Nó cháy trong bụng ${fate.inside}.`);
+  if (fate.owner) body.push(tr`${fate.owner} lấy lại đòn này.`, again);
+  if (fate.inside) body.push(tr`Nó cháy trong bụng ${fate.inside}.`);
   if (card.voice !== undefined && !fate.owner) body.push("Không còn ai nhớ người lính ấy nữa.");
   const twin = memory.state.active.some((c) => c && c.id !== card.id && c.blade === card.blade && c.decay !== "Voided");
-  if (card.blade && !twin) body.push(`${BLADES[card.blade].name} tan khỏi tay.`);
+  if (card.blade && !twin) body.push(tr`${BLADES[card.blade].name} tan khỏi tay.`);
   if (card.domain === "Combat") body.push("Vệt chém thường mỏng và nhạt đi.");
   if (card.bond === "oath" && npc.state.allegiance === "Ally" && memory.bondStrength("name") > 0) {
     body.push("Gọi Tên Người không còn được đáp lời.");
@@ -58,13 +59,13 @@ export function previewBurn(card: MemoryCard, memory: MemoryEngine, npc: NPCSyst
   if (card.bond === "name") body.push("Khung thoại không còn hiện tên người.");
   // An anchor melts in the next fire, whatever burns in it.
   const anchored = memory.cards().find((c) => c.pinned && c.id !== card.id);
-  if (anchored) body.push(`Neo trên “${anchored.name}” tan theo.`);
+  if (anchored) body.push(tr`Neo trên “${anchored.name}” tan theo.`);
   return {
     card,
     fate: [
-      ...(fate.owner ? [`${fate.owner} lấy lại đòn này.`, again] : []),
+      ...(fate.owner ? [tr`${fate.owner} lấy lại đòn này.`, again] : []),
       ...(card.skill === "goi_ten" && npc.state.allegiance !== "Ally" ? ["Gọi cũng không ai thưa."] : []),
-      ...(fate.inside ? [`Không ra đòn: nó cháy trong bụng ${fate.inside}.`] : []),
+      ...(fate.inside ? [tr`Không ra đòn: nó cháy trong bụng ${fate.inside}.`] : []),
     ],
     body,
     mentor: npc.preview(card),

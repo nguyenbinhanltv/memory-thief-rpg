@@ -20,6 +20,7 @@ import type { MemoryCard } from "./engine/MemoryEngine";
 import { createRandom } from "./engine/random";
 import { bossSays } from "./narrative/bossVoice";
 import type { BossFacts, BossMoment } from "./narrative/bossVoice";
+import { framed, leaveFrame } from "./frame";
 import { previewBurn } from "./narrative/consequences";
 import type { BurnFate } from "./narrative/consequences";
 import { exportRun } from "./narrative/endings";
@@ -46,6 +47,7 @@ import { LastPicture } from "./world/LastPicture";
 import { Arena } from "./world/Arena";
 import { Assets } from "./world/Assets";
 import { deathTime } from "./world/dissolve";
+import { t, tr } from "../i18n";
 
 const TALK_RANGE = 2.6;
 const BARK_TIME = 5.2;
@@ -62,7 +64,7 @@ const BURN = { life: 2.4, hold: 0.36 };
 const BLAZE = { life: 1.5, hold: 0.16 };
 const HUD_INTERVAL = 1 / 20;
 /** What the boss was called before he ate everything, this name included. */
-const TRUE_NAME = "Tuyết Hành";
+const TRUE_NAME = t("Tuyết Hành");
 
 export interface GameOptions {
   seed?: number;
@@ -195,6 +197,7 @@ export class Game {
       orbit: (radians) => this.rig.turn(radians),
       zoom: (factor) => this.rig.dolly(factor),
       burning: (on) => this.arm(on),
+      stick: (view) => this.ui.pushStick(view),
       playing: () => this.ui.get().phase === "playing" && !this.npc.inConversation,
     });
     const observer = new ResizeObserver(() => (this.stale = true));
@@ -276,7 +279,7 @@ export class Game {
     this.arena = new Arena(this.scene, this.assets, this.materials, this.registry);
     const at = (name: string): Vec2 => {
       const p = this.arena.sockets.get(name);
-      if (!p) throw new Error(`Sân đấu thiếu điểm "${name}".`);
+      if (!p) throw new Error(tr`Sân đấu thiếu điểm "${name}".`);
       return { x: p.x, z: p.z };
     };
     Object.assign(this.spawnPlayer, at("spawn_player"));
@@ -360,6 +363,13 @@ export class Game {
     if (phase === "playing") this.npc.bark("start");
   }
 
+  /** The burning hand of a touch screen, where nobody can hold `F`. */
+  holdBurn(on: boolean): void {
+    this.heldOver = false;
+    this.input.holdBurn(on);
+    this.arm(this.input.burning);
+  }
+
   command(command: Command): void {
     const { phase, line } = this.ui.get();
     this.sound.unlock();
@@ -368,6 +378,8 @@ export class Game {
     if (command === "log" && (phase === "playing" || phase === "paused")) return this.toggleLog();
     if (command === "pause") {
       if (this.ui.get().logOpen) return this.toggleLog();
+      // Nothing is running: inside the site's frame, the next step back is out of the game.
+      if (framed && phase !== "playing" && phase !== "purge") return leaveFrame();
       if (phase === "paused") return this.setPaused(false);
       if (this.npc.inConversation) return this.npc.closeTalk();
       return this.setPaused(true);
@@ -397,8 +409,10 @@ export class Game {
         this.ui.set({ blade: this.bladeView() });
         break;
       default:
-        if (this.input.burning) this.combat.sacrifice(Number(command.slice(4)));
-        else this.combat.pressSlot(Number(command.slice(4)));
+        if (this.input.burning) {
+          this.combat.sacrifice(Number(command.slice(4)));
+          this.holdBurn(false);
+        } else this.combat.pressSlot(Number(command.slice(4)));
     }
   }
 
@@ -838,7 +852,7 @@ export class Game {
 
     memory.events.on("change", (state) => ui.set({ memory: state }));
     memory.events.on("purge", ({ card, previous, kept, willing }) => {
-      if (kept) this.toast(`Neo tan ra. “${kept.name}” vẫn còn đây`);
+      if (kept) this.toast(tr`Neo tan ra. “${kept.name}” vẫn còn đây`);
       this.wake();
       if (card.domain === "World") {
         this.spreadFrom(combat.player.pos);
@@ -1028,7 +1042,7 @@ export class Game {
       const spent = memory.burns(STOLEN_CARDS[skill]?.id ?? "") >= STOLEN_DECAY.length;
       this.toast(
         kept
-          ? `Đã đoạt: ${move.name}`
+          ? tr`Đã đoạt: ${move.name}`
           : spent
             ? "Nó mất đòn. Ngươi đã đốt ký ức này quá nhiều lần để còn nhớ được"
             : "Nó đã mất đòn, nhưng ngươi không còn chỗ để nhớ",
@@ -1053,7 +1067,7 @@ export class Game {
       this.beatLeft = 3.4;
       this.unmask(enemy);
       ui.set({ extract: null });
-      this.toast(`Đã đoạt lại: ${card.name}`);
+      this.toast(tr`Đã đoạt lại: ${card.name}`);
     });
     c.on("lowered", ({ enemy }) => {
       const at = this.point(enemy, 1.4);
@@ -1070,7 +1084,7 @@ export class Game {
       vfx.streak(chest, Math.atan2(at.x - chest.x, at.z - chest.z), at.distanceTo(chest), 0.6, "cinnabar", 0.9);
       vfx.vortex(at, 2.8, "cinnabar", 1.1);
       this.enemyViews.get(enemy)?.hitFlash("#ff4a28", 1);
-      this.toast(`${enemy.def.name} nhớ lại ${move.name}`);
+      this.toast(tr`${enemy.def.name} nhớ lại ${move.name}`);
     });
     c.on("halved", ({ enemy }) => {
       const at = this.point(enemy, enemy.def.height * 0.6);
@@ -1150,12 +1164,13 @@ export class Game {
       return { label: stolen ? "Buông kiếm, và mọi đòn đã đoạt" : "Buông kiếm xuống", available: true };
     }
     const mine = combat.reclaimable(enemy) ?? (enemy.def.kind === "boss" ? combat.inBelly : null);
-    if (mine) return { label: `Đoạt lại “${mine.name}”`, available: true };
+    if (mine) return { label: tr`Đoạt lại “${mine.name}”`, available: true };
     const fragments = enemy.fragments();
     const next = fragments.find((m) => m.id === enemy.move?.id) ?? fragments[0];
     // Taking is not free, and the hand that reaches should know what it lets go of.
     const lost = next?.steals && combat.forgets(next.steals);
-    return { label: `Đoạt ${next?.name ?? ""}${lost ? `, quên “${lost.name}”` : ""}`, available: next !== undefined };
+    const name = next?.name ?? "";
+    return { label: lost ? tr`Đoạt ${name}, quên “${lost.name}”` : tr`Đoạt ${name}`, available: next !== undefined };
   }
 
   private openPurge(): void {
@@ -1181,7 +1196,7 @@ export class Game {
 
   /** Show what each memory would cost before the hand that holds `F` spends one. */
   private arm(on: boolean): void {
-    if (!on || this.forgetting !== null || this.ui.get().phase !== "playing" || this.npc.inConversation) {
+    if (!on || this.heldOver || this.forgetting !== null || this.ui.get().phase !== "playing" || this.npc.inConversation) {
       if (this.ui.get().arming) this.ui.set({ arming: null });
       return;
     }
@@ -1227,9 +1242,9 @@ export class Game {
     const now = this.loop.simTime;
     if (now - (this.refused.get(id) ?? -9) < 4) return;
     this.refused.set(id, now);
-    if (reason === "burned") this.toast(`Tay ngươi tìm “${card!.name}” mà không thấy`);
-    else if (reason === "anchored") this.toast(`Neo đang giữ “${card!.name}”. Nó không cháy được`);
-    else if (reason === "held") this.toast(`“${card!.name}” đang ở trong bụng nó`);
+    if (reason === "burned") this.toast(tr`Tay ngươi tìm “${card!.name}” mà không thấy`);
+    else if (reason === "anchored") this.toast(tr`Neo đang giữ “${card!.name}”. Nó không cháy được`);
+    else if (reason === "held") this.toast(tr`“${card!.name}” đang ở trong bụng nó`);
     else this.toast("Ô này còn trống: đỡ đòn rồi đoạt lấy một đòn");
   }
 
@@ -1339,7 +1354,7 @@ export class Game {
       return;
     }
     // The box, the bar and the objective have to agree on who this is.
-    const name = foe.def.kind === "mentor" ? npc.speaker : foe.def.name;
+    const name = t(foe.def.kind === "mentor" ? npc.speaker : foe.def.name);
     const letters = name.replaceAll(" ", "").length;
     const erased = Math.min(letters, Math.floor((1 - foe.hp / foe.def.hp) * (letters + 0.999)));
     const held = combat.swallowed.length;
@@ -1347,7 +1362,7 @@ export class Game {
       .map((id) => memory.find(id))
       .filter((card) => card?.skill && foe.borrowed.has(SWALLOWED_MOVE[card.skill]!))
       .map((card) => card!.name);
-    const hint = foe.state === "recite" ? "Nó đang đọc lại tên mình: chém trúng là cắt ngang" : using.length ? `Nó đang dùng ${using.join(" và ")} của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" && held ? `Đang ngậm ${held} ký ức của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" ? `Còn ${foe.fragments().length} đòn có thể đoạt` : combat.reclaimable(foe) ? "Đỡ đòn để đoạt lại ký ức về mình" : "Người từng dạy ngươi cầm kiếm";
+    const hint = foe.state === "recite" ? "Nó đang đọc lại tên mình: chém trúng là cắt ngang" : using.length ? tr`Nó đang dùng ${using.map(t).join(t(" và "))} của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" && held ? tr`Đang ngậm ${held} ký ức của ngươi: đỡ đòn để đoạt lại` : foe.def.kind === "boss" ? tr`Còn ${foe.fragments().length} đòn có thể đoạt` : combat.reclaimable(foe) ? "Đỡ đòn để đoạt lại ký ức về mình" : "Người từng dạy ngươi cầm kiếm";
     const reading = foe.state === "recite";
     if (state.foe?.name !== name || state.foe.erased !== erased || state.foe.hint !== hint || (state.foe.reading ?? false) !== reading) {
       ui.set({ foe: { name, erased, hint, reading } });

@@ -31,6 +31,8 @@ export function createDebugApi(game: Game) {
       const ui = game.ui.get();
       return {
         phase: ui.phase,
+        /** Where the player looks: direction and distance. */
+        view: { heading: rig.heading, zoom: rig.zoom },
         uiRevision: game.ui.revision,
         objective: ui.objective,
         stage: encounter?.stage ?? null,

@@ -9,6 +9,7 @@ import { BLADES, inShape, MOVES, SKILLS, STOLEN_CARDS, SWALLOWED_MOVE } from "./
 import type { AttackDef, EnemyKind, MoveDef, SkillDef } from "./moves";
 import { Player } from "./Player";
 import type { MoveIntent } from "./Player";
+import { tr } from "../../i18n";
 
 export interface CombatEvents {
   swing: { combo: number; yaw: number };
@@ -675,7 +676,7 @@ export class CombatSystem {
       for (const id of [...this.spent]) this.consume(id);
       player.kneel();
       const who = enemy.def.kind === "mentor" ? this.npc.speaker : enemy.def.name;
-      this.events.emit("lethal", { cause: enemy.borrowed.has(move.id) && !move.steals ? `${move.name} của chính ngươi, trong tay ${who}` : `${move.name} của ${who}` });
+      this.events.emit("lethal", { cause: enemy.borrowed.has(move.id) && !move.steals ? tr`${move.name} của chính ngươi, trong tay ${who}` : tr`${move.name} của ${who}` });
     } else {
       this.swallow(enemy);
       if (this.composure <= FRAY) this.setFrayed(true);

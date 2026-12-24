@@ -3,6 +3,7 @@ import { formatTime } from "../engine/MemoryEngine";
 import { ALLEGIANCE_LABEL } from "../types";
 import type { Allegiance } from "../types";
 import { carriedWords } from "./lastWords";
+import { t, tr } from "../../i18n";
 
 export type EndingId = "remembered" | "known" | "no-self" | "thief" | "fragment";
 
@@ -78,14 +79,14 @@ export function endingText(memory: MemoryEngine, outcome: Outcome): string {
   const text = ownWords(memory, outcome);
   const carried = memory.cards().find((card) => card.voice !== undefined && card.decay !== "Voided");
   const room = outcome.survived && !outcome.told && !outcome.mentorDefeated && (outcome.ending === "remembered" || outcome.ending === "known" || outcome.ending === "fragment");
-  return carried && room ? `${text} ${carriedWords(carried.voice!)}` : text;
+  return carried && room ? tr`${text} ${carriedWords(carried.voice!)}` : text;
 }
 
 /** Told about this run and not about runs like it. First match wins. */
 function ownWords(memory: MemoryEngine, { ending, survived, mentorDefeated, mentorKnew, told }: Outcome): string {
   const burned = memory.state.log.filter((entry) => entry.kind === "purged");
   const kept = memory.cards().find((card) => card.pinned);
-  if (!survived && kept) return `Ngươi giữ “${kept.name}” đến cùng. Nó ở lại. Ngươi thì không.`;
+  if (!survived && kept) return tr`Ngươi giữ “${kept.name}” đến cùng. Nó ở lại. Ngươi thì không.`;
   if (!survived && ending === "no-self") {
     return "Không còn gì để đốt. Sáng mai dưới cổng núi có thêm một Kẻ Vô Danh, tay cầm thanh kiếm không nhớ là của ai.";
   }
@@ -114,8 +115,8 @@ function ownWords(memory: MemoryEngine, { ending, survived, mentorDefeated, ment
       burned.some((e) => e.cardId === "hoang-hon") && "quên một buổi chiều",
       burned.some((e) => e.cardId === "ho-soi-trang") && "quên một mặt hồ",
       burned.some((e) => e.cardId === "den-long") && "quên một đêm hội",
-    ].filter(Boolean);
-    return `Ngươi ${lost.join(", ")}. Nhưng ngươi còn biết ai cầm đèn đi trước mình, và ngươi thưa khi người ấy gọi tên.${told ? TOLD : ""}`;
+    ].filter((what) => what !== false);
+    return tr`Ngươi ${lost.map((what) => t(what)).join(", ")}. Nhưng ngươi còn biết ai cầm đèn đi trước mình, và ngươi thưa khi người ấy gọi tên.${told ? TOLD : ""}`;
   }
   return ENDINGS[ending].text;
 }
@@ -131,10 +132,10 @@ export function exportRun(memory: MemoryEngine, run: RunSummary | null): string 
   if (!run) return memory.exportMarkdown();
   const ending = ENDINGS[run.ending];
   return memory.exportMarkdown([
-    `**Kết cục:** ${ending.title} (${ending.subtitle})${run.survived ? "" : ", gục ngã khi không còn gì để đốt"}`,
+    tr`**Kết cục:** ${ending.title} (${ending.subtitle})${run.survived ? "" : ", gục ngã khi không còn gì để đốt"}`,
     "",
-    `> ${run.text}`,
+    tr`> ${run.text}`,
     "",
-    `**Thời gian:** ${formatTime(run.time)} · **Số lần đốt:** ${memory.state.purges} · **Sư phụ:** ${ALLEGIANCE_LABEL[run.mentor]}${run.mentorDefeated ? ", đã ngã xuống" : ""}`,
+    tr`**Thời gian:** ${formatTime(run.time)} · **Số lần đốt:** ${memory.state.purges} · **Sư phụ:** ${ALLEGIANCE_LABEL[run.mentor]}${run.mentorDefeated ? ", đã ngã xuống" : ""}`,
   ]);
 }

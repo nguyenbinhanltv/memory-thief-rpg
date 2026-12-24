@@ -1,4 +1,5 @@
 import type { BladeId } from "./types";
+import type { StickView } from "./engine/Touch";
 import type { MemoryState } from "./engine/MemoryEngine";
 import type { BurnPreview } from "./narrative/consequences";
 import type { RunSummary } from "./narrative/endings";
@@ -79,6 +80,7 @@ export class UiBridge {
   private readonly listeners = new Set<() => void>();
   private readonly hudListeners = new Set<(frame: HudFrame) => void>();
   private readonly perfListeners = new Set<(frame: PerfFrame) => void>();
+  private readonly stickListeners = new Set<(view: StickView | null) => void>();
 
   constructor(initial: UiState) {
     this.current = initial;
@@ -112,12 +114,21 @@ export class UiBridge {
     return () => this.perfListeners.delete(listener);
   }
 
+  onStick(listener: (view: StickView | null) => void): () => void {
+    this.stickListeners.add(listener);
+    return () => this.stickListeners.delete(listener);
+  }
+
   get wantsPerf(): boolean {
     return this.perfListeners.size > 0;
   }
 
   pushHud(frame: HudFrame): void {
     for (const listener of this.hudListeners) listener(frame);
+  }
+
+  pushStick(view: StickView | null): void {
+    for (const listener of this.stickListeners) listener(view);
   }
 
   pushPerf(frame: PerfFrame): void {

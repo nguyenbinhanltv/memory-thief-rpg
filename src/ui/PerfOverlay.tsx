@@ -1,3 +1,4 @@
+import { t, tr } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type { Game } from "../game/Game";
 import { CAMERA_MODES } from "../game/engine/CameraRig";
@@ -29,7 +30,7 @@ export function PerfOverlay({ game }: { game: Game }) {
           `FPS        ${p.fps.toFixed(0).padStart(6)}`,
           `CPU ms max ${p.frameMs.toFixed(1).padStart(6)}`,
           `Draw calls ${String(p.calls).padStart(6)}`,
-          `Tam giác   ${(p.triangles / 1000).toFixed(0).padStart(5)}k`,
+          tr`Tam giác   ${(p.triangles / 1000).toFixed(0).padStart(5)}k`,
           `Geometry   ${String(p.geometries).padStart(6)}`,
           `Texture    ${String(p.textures).padStart(6)}`,
           `Program    ${String(p.programs).padStart(6)}`,
@@ -47,10 +48,10 @@ export function PerfOverlay({ game }: { game: Game }) {
   };
 
   return (
-    <aside className="perf" aria-label="Hiệu năng và gỡ lỗi">
-      <pre ref={out}>Đang đo...</pre>
+    <aside className="perf" aria-label={t("Hiệu năng và gỡ lỗi")}>
+      <pre ref={out}>{t("Đang đo...")}</pre>
       <label>
-        Góc máy
+        {t("Góc máy")}
         <select
           value={camera}
           onChange={(event) => {
@@ -62,22 +63,22 @@ export function PerfOverlay({ game }: { game: Game }) {
         >
           {CAMERA_MODES.map((mode) => (
             <option key={mode} value={mode}>
-              {CAMERA_LABEL[mode]}
+              {t(CAMERA_LABEL[mode])}
             </option>
           ))}
         </select>
       </label>
       <label>
-        uProgress {scrub === null ? "tự chạy" : scrub.toFixed(2)}
+        uProgress {scrub === null ? t("tự chạy") : scrub.toFixed(2)}
         <input type="range" min="0" max="1" step="0.01" value={scrub ?? 0} onChange={(event) => erode(Number(event.target.value))} />
       </label>
       <button type="button" onClick={() => erode(null)} disabled={scrub === null}>
-        Thả uProgress
+        {t("Thả uProgress")}
       </button>
       <div className="perf-burn">
         {(["Combat", "World", "Bond"] as Domain[]).map((domain) => (
           <button type="button" key={domain} onClick={() => game.forcePurge(domain)}>
-            Đốt {DOMAIN_LABEL[domain]}
+            {tr`Đốt ${DOMAIN_LABEL[domain]}`}
           </button>
         ))}
       </div>
