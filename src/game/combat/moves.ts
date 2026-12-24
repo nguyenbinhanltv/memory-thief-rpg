@@ -137,6 +137,9 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
  */
 export const PLEA = { time: 7, deaf: 1.4, master: 2, again: 4.7, welcome: 3 } as const;
 
+/** Seconds until the one who was given a name gets up from his knees: the master has greeted him by then. */
+export const STANDS_UP = 3.6;
+
 /**
  * The boss cannot hold a name for long. After this much damage he melts away, comes back far off and reads
  * himself aloud: `gone` and `time` in seconds, `heal` what a finished reading gives back, `reach` how far he

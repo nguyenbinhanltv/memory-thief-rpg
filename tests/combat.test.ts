@@ -4,7 +4,7 @@ import { EXTRACT_WINDOW } from "../src/game/combat/EnemyAI";
 import { ASH, ENEMIES, inShape, PARRY_LEAD, PLEA, RECITE, STOLEN_CARDS } from "../src/game/combat/moves";
 import { CameraRig } from "../src/game/engine/CameraRig";
 import { Emitter } from "../src/game/engine/Emitter";
-import { EULOGY } from "../src/game/engine/Encounter";
+import { EULOGY, FAREWELL, WAY } from "../src/game/engine/Encounter";
 import { FIXED_STEP, GameLoop } from "../src/game/engine/GameLoop";
 import { bossSays } from "../src/game/narrative/bossVoice";
 import { previewBurn } from "../src/game/narrative/consequences";
@@ -1335,18 +1335,158 @@ describe("Story timing", () => {
     for (let t = 0; t < seconds; t += FIXED_STEP) run.encounter.update(FIXED_STEP);
   };
 
-  it("holds the ending while the player talks, then closes shortly after", () => {
+  /** The boss is dead, the silence is over, and the ronin stands in the middle of the courtyard. */
+  const won = (before: (run: ReturnType<typeof createRun>) => void = () => {}) => {
     const run = createRun();
+    run.combat.player.pos.x = 0;
+    run.combat.player.pos.z = 0;
     run.encounter.startBoss();
     run.encounter.boss!.hit(1e6, 0, 0);
+    before(run);
     wait(run, EULOGY + 0.1);
     expect(run.encounter.stage).toBe("aftermath");
-    run.npc.talk();
+    return run;
+  };
+  const go = (run: ReturnType<typeof createRun>, x: number, z: number) => Object.assign(run.combat.player.pos, { x, z });
+
+  it("ends when the ronin walks out of it, and not because he talked", () => {
+    const run = won();
+    const { encounter, npc } = run;
+    // His word for the dead is heard first.
+    expect(encounter.way).toBe(false);
+    wait(run, 3.4);
+    expect(encounter.way).toBe(true);
+    npc.talk();
     wait(run, 30);
+    npc.closeTalk();
+    wait(run, 5);
+    expect(encounter.stage).toBe("aftermath");
+    // Not beside the way, and not for a moment only.
+    go(run, 4, -7.8);
+    wait(run, 1);
+    go(run, 0, -8);
+    wait(run, 0.3);
+    go(run, 0, -6);
+    wait(run, 0.3);
+    expect(encounter.stage).toBe("aftermath");
+    go(run, 0, -8);
+    // In a talk nobody leaves.
+    npc.talk();
+    wait(run, 3);
+    expect(encounter.stage).toBe("aftermath");
+    npc.closeTalk();
+    wait(run, 0.7);
+    expect(encounter.stage).toBe("ended");
+  });
+
+  it("closes by itself for somebody who goes nowhere", () => {
+    const run = won();
+    wait(run, FAREWELL - 1);
     expect(run.encounter.stage).toBe("aftermath");
-    run.npc.closeTalk();
-    wait(run, 2);
+    wait(run, 1.2);
     expect(run.encounter.stage).toBe("ended");
+  });
+
+  it("does not throw out a ronin who won in front of the gate", () => {
+    // He is given time to see where he stands.
+    const stays = won((run) => go(run, 0.5, -8));
+    wait(stays, 3.4);
+    expect(stays.encounter.way).toBe(true);
+    wait(stays, WAY.linger - 0.6);
+    expect(stays.encounter.stage).toBe("aftermath");
+    wait(stays, 0.8);
+    expect(stays.encounter.stage).toBe("ended");
+    // Or he comes back.
+    const run = won((run) => go(run, 0.5, -8));
+    wait(run, 3.6);
+    go(run, 0.5, -6);
+    wait(run, 0.1);
+    go(run, 0.5, -8);
+    wait(run, 0.7);
+    expect(run.encounter.stage).toBe("ended");
+  });
+
+  it("keeps the way shut while somebody still has to decide, or still stands", () => {
+    const run = won();
+    wait(run, 3.4);
+    const way = vi.fn();
+    run.encounter.events.on("way", way);
+    run.memory.purge("ten-su-phu");
+    expect(run.npc.state.turning).not.toBeNull();
+    go(run, 0, -8);
+    wait(run, 3);
+    expect(way.mock.calls).toEqual([[false]]);
+    wait(run, 12);
+    expect(run.encounter.mentorFoe?.alive).toBe(true);
+    expect(run.encounter.stage).toBe("aftermath");
+    run.encounter.mentorFoe!.hit(1e6, 0, 0);
+    wait(run, 4.5);
+    expect(run.encounter.way).toBe(true);
+    // He had been standing there all the time.
+    expect(run.encounter.stage).toBe("aftermath");
+  });
+
+  it("has the master wait there with one more word, and the other pupil behind him", () => {
+    const word = (before: (run: ReturnType<typeof createRun>) => void, after = (_: ReturnType<typeof createRun>) => {}) => {
+      const run = won(before);
+      const said: string[] = [];
+      run.npc.events.on("line", (line) => said.push(line.id));
+      after(run);
+      wait(run, 6);
+      Object.assign(run.encounter.mentorAt, WAY.ahead);
+      go(run, 0, -8);
+      // The word is heard to its end, although he already stands in the gate.
+      wait(run, 1.5);
+      expect(run.encounter.stage).toBe("aftermath");
+      wait(run, 2);
+      expect(run.encounter.stage).toBe("ended");
+      return said.filter((id) => id.startsWith("way-")).join();
+    };
+    expect(word(() => {})).toBe("way-ally");
+    expect(word(({ memory }) => ["hoang-hon", "den-long"].forEach((id) => memory.purge(id)))).toBe("way-dark");
+    expect(word(() => {}, ({ npc }) => npc.recognise())).toBe("way-known");
+
+    const run = createRun();
+    const boss = run.combat.spawn("boss", { x: 2, z: 2 });
+    run.encounter.boss = boss;
+    run.encounter.stage = "boss";
+    boss.beg();
+    run.npc.receive();
+    boss.receive();
+    const said: string[] = [];
+    run.npc.events.on("line", (line) => said.push(line.id));
+    const both = (seconds: number) => {
+      for (let t = 0; t < seconds; t += FIXED_STEP) {
+        run.combat.update(FIXED_STEP, still);
+        run.encounter.update(FIXED_STEP);
+      }
+    };
+    run.npc.plea = "given";
+    both(4);
+    expect(boss.pos.x).toBeCloseTo(2, 1);
+    both(10);
+    expect(Math.hypot(boss.pos.x - WAY.behind.x, boss.pos.z - WAY.behind.z)).toBeLessThan(0.5);
+    Object.assign(run.encounter.mentorAt, WAY.ahead);
+    go(run, 0, -5);
+    both(0.1);
+    expect(said.at(-1)).toBe("way-given");
+  });
+
+  it("is reached on foot in every ending, and soon", () => {
+    const seen: Record<string, number> = {};
+    let slowest = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const burn = (ids: string[]) => (seed % 3 ? ids[seed % ids.length]! : (ids.find((id) => id === "ten-su-phu" || id === "loi-the") ?? ids[0]!));
+      let open = 0;
+      const run = play(seed, { parry: (seed % 10) / 10, extract: seed % 2 === 0, plea: seed % 4 ? "wait" : "give", burn }, 900, ({ encounter }) => {
+        encounter.events.on("way", (way) => way && (open = encounter.time));
+      });
+      expect(run.summary, `seed ${seed}`).not.toBeNull();
+      seen[run.summary!.ending] = (seen[run.summary!.ending] ?? 0) + 1;
+      if (run.summary!.survived) slowest = Math.max(slowest, run.summary!.time - open);
+    }
+    expect(Object.keys(seen).length, JSON.stringify(seen)).toBeGreaterThanOrEqual(4);
+    expect(slowest).toBeLessThan(9);
   });
 
   it("lets the master see his lesson in the wrong hands, once", () => {

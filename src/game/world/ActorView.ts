@@ -5,7 +5,7 @@ import type { BaseId, Clip, Pose } from "../anim/clips";
 import { Cloth } from "../anim/Cloth";
 import { Puppet } from "../anim/Puppet";
 import type { EnemyAI } from "../combat/EnemyAI";
-import { angleDelta, ASH } from "../combat/moves";
+import { angleDelta, ASH, STANDS_UP } from "../combat/moves";
 import type { EnemyKind } from "../combat/moves";
 import type { Player } from "../combat/Player";
 import type { DisposalRegistry } from "../engine/DisposalRegistry";
@@ -392,8 +392,6 @@ export class EnemyView extends Actor {
   }
 }
 
-/** Seconds until the one who was given a name gets up from his knees: the master has greeted him by then. */
-export const STANDS_UP = 3.6;
 /** Tablets in his ring, and the seconds two of them take to burn. */
 const NAMES = 11;
 const NAME_BURNS = 1.4;

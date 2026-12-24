@@ -8,6 +8,7 @@ import {
   Fog,
   Group,
   HemisphereLight,
+  MathUtils,
   Mesh,
   Points,
   PointLight,
@@ -195,8 +196,14 @@ void main() {
 }
 `;
 
+/** How many of them line the way down, two by two. */
+const LANE = 36;
+/** Seconds until the last pair of them is there. */
+const LANE_TIME = 6;
+
 const lampVertex = /* glsl */ `
-uniform float uTime, uPixelHeight, uLit;
+#define LANE ${LANE.toFixed(1)}
+uniform float uTime, uPixelHeight, uLit, uLane;
 attribute vec4 aSeed;   // angle, ring, tone, turn in which it goes out
 varying float vLit;
 varying float vTone;
@@ -213,6 +220,18 @@ void main() {
   vLit += 0.9 * smoothstep(0.05, 0.0, abs(uLit - aSeed.w - 0.02)) * step(uLit, 0.985);
   vTone = aSeed.z;
   vFar = smoothstep(46.0, 40.0, r) * smoothstep(13.2, 14.4, r);
+  float id = float(gl_VertexID);
+  if (uLane > 0.0 && id < LANE) {
+    // The way down is open. Pair after pair they are gone where they were, and there on both sides of it.
+    float pair = floor(id * 0.5);
+    float s = clamp(uLane * 1.6 - pair / (LANE * 0.5) * 1.2, 0.0, 0.4) / 0.4;
+    float side = mod(id, 2.0) * 2.0 - 1.0;
+    if (s > 0.5) {
+      p = vec3(side * (1.35 + 0.035 * pair) + 0.10 * sin(uTime * 0.6 + aSeed.x * 40.0), p.y, -15.2 - pair * 1.15);
+      vFar = 1.0;
+    }
+    vFar *= abs(2.0 * s - 1.0);
+  }
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
   gl_PointSize = uPixelHeight * 0.95 * (0.75 + 0.5 * aSeed.z) * vFar / max(1.0, -mv.z);
@@ -262,6 +281,8 @@ export class Arena {
   private readonly mirrorRender: Mesh["onBeforeRender"];
   /** Strength of the festival memory: which of the floating lanterns still burn. */
   private readonly lit = { value: 1 };
+  /** 0..1: the lanterns that line the way down the mountain. */
+  private readonly lane = { value: 0 };
   private readonly uniforms = {
     uInk: inkShared.uInk,
     uTime: inkShared.uTime,
@@ -392,6 +413,12 @@ export class Arena {
   /** A new run: the water shows what is remembered now, without watching it go. */
   reset(pass: WorldMemoryPass): void {
     this.lit.value = pass.current.lantern;
+    this.lane.value = 0;
+  }
+
+  /** How far the way down is lined with lanterns, for checks. */
+  get lined(): number {
+    return this.lane.value;
   }
 
   /** How many of the lights on the pond still burn, 0..1. */
@@ -400,7 +427,8 @@ export class Arena {
   }
 
   /** The lights go out in real time: behind the purge dialog the clock of the world stands still. */
-  update(pass: WorldMemoryPass, time: number, realDt: number): void {
+  update(pass: WorldMemoryPass, time: number, realDt: number, way = false): void {
+    this.lane.value = MathUtils.clamp(this.lane.value + (way ? realDt : -realDt) / LANE_TIME, 0, 1);
     const { ink, lantern, reflection } = pass.current;
     inkShared.uTime.value = time;
     this.uniforms.uFog.value.copy(pass.fogColor);
@@ -442,7 +470,7 @@ export class Arena {
     geometry.setAttribute("aSeed", new Float32BufferAttribute(seed, 4));
     const material = new ShaderMaterial({
       name: "ink-water-lamps",
-      uniforms: { ...this.uniforms, uLit: this.lit },
+      uniforms: { ...this.uniforms, uLit: this.lit, uLane: this.lane },
       vertexShader: lampVertex,
       fragmentShader: lampFragment,
       transparent: true,

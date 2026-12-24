@@ -34,6 +34,8 @@ export interface BotSkill {
   skills?: "never" | "reading";
   /** What it does when the boss asks for a name. Without a habit it goes on hitting, like somebody who has not noticed. */
   plea?: "give" | "wait";
+  /** Goes nowhere when the way down is open, and waits for the story to close by itself. */
+  stays?: boolean;
   /** Memories it throws into the fire by hand as soon as the boss stands there. */
   fires?: string[];
   /** Picks the card to burn from the burnable list. */
@@ -93,6 +95,10 @@ export function play(seed: number, bot: BotSkill, maxSeconds = 600, watch?: (run
       // Whoever saves something for that moment throws the master's two lessons: they are fast enough.
       if (now && bot.skills) for (const i of [1, 0]) combat.useSlot(i);
       else if (now) for (let i = 0; i < 5; i++) if (random() < 0.02) combat.useSlot(i);
+    }
+    if (encounter.way && !bot.stays) {
+      const d = Math.hypot(player.pos.x, player.pos.z + 8.3) || 1;
+      intent = { x: -player.pos.x / d, z: -(player.pos.z + 8.3) / d };
     }
     combat.update(dt, intent);
     encounter.update(dt);

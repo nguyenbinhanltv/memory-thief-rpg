@@ -1,5 +1,5 @@
 import type { SkillId, Vec2 } from "../types";
-import { ASH, angleDelta, BOSS_PHASE_TWO, ENEMIES, MOVES, RECITE } from "./moves";
+import { ASH, angleDelta, BOSS_PHASE_TWO, ENEMIES, MOVES, RECITE, STANDS_UP } from "./moves";
 import type { EnemyDef, EnemyKind, MoveDef, MoveId } from "./moves";
 
 export type EnemyState =
@@ -316,6 +316,21 @@ export class EnemyAI {
   /** Somebody gave him one. He is nobody's enemy any more. */
   receive(): void {
     this.enter("pupil");
+  }
+
+  /** He is nobody's enemy, and there is a lamp to go after. He gets up first. */
+  follow(goal: Vec2, eyes: Vec2, dt: number): void {
+    if (this.state !== "pupil" || this.time < STANDS_UP + 0.6) return;
+    const dx = goal.x - this.pos.x;
+    const dz = goal.z - this.pos.z;
+    const distance = Math.hypot(dx, dz);
+    const walks = distance > 0.15;
+    this.speedNow = walks ? Math.min(1.5, distance * 2) : 0;
+    if (walks) {
+      this.pos.x += (dx / distance) * this.speedNow * dt;
+      this.pos.z += (dz / distance) * this.speedNow * dt;
+    }
+    this.turn(walks ? Math.atan2(dx, dz) : Math.atan2(eyes.x - this.pos.x, eyes.z - this.pos.z), dt, 3);
   }
 
   /** Walk out of the fight without dying. */

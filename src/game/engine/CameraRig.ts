@@ -18,6 +18,8 @@ export interface CameraSubject {
   focusHeight: number;
   /** How close the lens has come to the master's face, 0..1. */
   witness?: number;
+  /** Nobody to look at, but somewhere to go. */
+  toward?: Vec2 | null;
   /** Another living enemy. The picture has to hold both. */
   threat: Vec2 | null;
   mentor: Vec2;
@@ -288,6 +290,13 @@ export class CameraRig {
       this.wantLook.set(player.x + dx * share, 0.95 + s.focusHeight * 0.13, player.z + dz * share);
     } else {
       this.wantLook.set(player.x, 1.42, player.z);
+      if (s.toward) {
+        // Slowly enough to walk by, and not at all once he is nearly there.
+        const [dx, dz] = [s.toward.x - player.x, s.toward.z - player.z];
+        const off = angleDelta(this.yaw, Math.atan2(dx, dz));
+        this.yaw += off * (1 - Math.exp(-dt * (cut ? 1e3 : 0.8)));
+        this.orbit *= Math.exp(-dt * 0.4);
+      }
     }
     if (this.mode === "duel") {
       // Low side view for combat pictures.

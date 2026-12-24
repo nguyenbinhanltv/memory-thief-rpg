@@ -126,6 +126,9 @@ describe("Mentor", () => {
     npc.update(TURN_BEAT + 0.1);
     expect(objectiveFor("boss", npc.state, true, npc.speaker)).toBe("Hạ Kẻ Nuốt Tên và Người cầm đèn");
     expect(objectiveFor("aftermath", npc.state, true, npc.speaker)).toBe("Hạ Người cầm đèn");
+    npc.defeat();
+    expect(objectiveFor("aftermath", npc.state, true, npc.speaker, false, true)).toBe("Qua cổng, xuống núi");
+    expect(objectiveFor("aftermath", setup().npc.state, true, "", false, true)).toBe("Theo đèn ra cổng");
   });
 
   it("answers to his name for as long as he lives, each time from where he stands", () => {

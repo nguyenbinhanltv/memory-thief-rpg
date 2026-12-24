@@ -22,6 +22,7 @@ export type Trigger =
   | "plea"
   | "given"
   | "sign"
+  | "way"
   | "known"
   | "echo"
   | "bossHalf"
@@ -239,6 +240,11 @@ export const DIALOGUE: DialogueLine[] = [
     text: "Nó nhớ ra ta rồi, còn con thì quên. Ta có hai đứa học trò, mà chưa lúc nào đủ cả hai.",
     choices: [{ id: "who", label: "Con từng biết người à?", goto: "given-who" }, SIGN, LEAVE],
   },
+  // At the gate, before the way down
+  { id: "way-ally", trigger: "way", when: { allegiance: "Ally", worldLost: [0, 1] }, priority: 1, text: "Bậc thứ ba hay trơn. Hồi bé con ngã ở đó hoài." },
+  { id: "way-dark", trigger: "way", when: { allegiance: "Ally", worldLost: [2, 9] }, priority: 1, text: "Bậc thứ ba. Trơn đấy." },
+  { id: "way-known", trigger: "way", when: { known: true }, priority: 2, text: "Ta từng nhặt được một đứa bé. Đường còn dài, con muốn nghe không?" },
+  { id: "way-given", trigger: "way", when: { plea: "given" }, priority: 3, text: "Ba người. Lâu lắm ta mới lại đếm tới ba." },
   { id: "given-who", trigger: null, text: "Biết. Con gọi tên ta nghe hay lắm. Thôi, để nó gọi thay một lúc.", choices: [SIGN, LEAVE] },
   { id: "down-refused", trigger: "bossDown", when: { allegiance: "Ally", plea: "refused", worldLost: [0, 1] }, priority: 9, text: "Con giữ tên ta lại. Không sao. Ngày trước nó xin ở lại, ta cũng không cho." },
   { id: "down-waited", trigger: "bossDown", when: { allegiance: "Ally", plea: "waited", worldLost: [0, 1] }, priority: 9, text: "Con chỉ đứng đợi, và nó tự nhớ ra. Ta chưa từng nghĩ tới cách ấy." },

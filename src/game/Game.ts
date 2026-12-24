@@ -6,11 +6,11 @@ import { CombatSystem, RECLAIM_BELOW } from "./combat/CombatSystem";
 import type { DenyReason } from "./combat/CombatSystem";
 import { SPAWN_TIME } from "./combat/EnemyAI";
 import type { EnemyAI } from "./combat/EnemyAI";
-import { angleDelta, ASH, BLADES, ENEMIES, PARRY_LEAD, PLEA, SKILLS, STOLEN_CARDS, SWALLOWED_MOVE } from "./combat/moves";
+import { angleDelta, ASH, BLADES, ENEMIES, PARRY_LEAD, PLEA, SKILLS, STANDS_UP, STOLEN_CARDS, SWALLOWED_MOVE } from "./combat/moves";
 import type { MoveId, SkillDef } from "./combat/moves";
 import { CameraRig } from "./engine/CameraRig";
 import { DisposalRegistry } from "./engine/DisposalRegistry";
-import { Encounter } from "./engine/Encounter";
+import { Encounter, WAY } from "./engine/Encounter";
 import { cappedPixelRatio, GameLoop } from "./engine/GameLoop";
 import { Input } from "./engine/Input";
 import { Resolution } from "./engine/Resolution";
@@ -41,7 +41,7 @@ import type { Tone } from "./vfx/Vfx";
 import { BLANK_WORLD, worldLayers } from "./vfx/worldLayers";
 import type { WorldLayers } from "./vfx/worldLayers";
 import { WorldMemoryPass } from "./vfx/worldMemoryPass";
-import { EnemyView, MentorView, RoninView, STANDS_UP } from "./world/ActorView";
+import { EnemyView, MentorView, RoninView } from "./world/ActorView";
 import { eyeParts } from "./world/Eyes";
 import type { EyeParts } from "./world/Eyes";
 import { LastPicture } from "./world/LastPicture";
@@ -55,6 +55,8 @@ const BARK_TIME = 5.2;
 const PURGE_DELAY = 0.65;
 /** As long as the voice animation in styles.css. */
 const VOICE_TIME = 4.2;
+/** The way down begins under the board. */
+const GATE = { x: 0, z: -13 };
 /** How long the boss waits before he remarks on a fire: the master speaks first. */
 const REMARK = 2.8;
 /** A fall gives time to look at what goes: seconds, and the share of them before the fire. */
@@ -706,7 +708,9 @@ export class Game {
       const settled = this.encounter.stage === "prologue" || this.encounter.stage === "ended" || this.npc.state.hollow;
       const beside = this.encounter.stage === "aftermath" && this.npc.state.allegiance === "Ally";
       const together = this.lastPlace !== null && (this.npc.state.allegiance === "Ally" || this.npc.state.hollow);
-      const goal = together ? this.lastPlace! : settled ? this.encounter.mentorAt : beside ? this.besidePlayer() : this.watchPoint;
+      // The way down is open: he goes ahead with the lamp, unless somebody is talking to him.
+      const ahead = this.npc.inConversation ? this.encounter.mentorAt : WAY.ahead;
+      const goal = together ? this.lastPlace! : settled ? this.encounter.mentorAt : beside ? (this.encounter.way ? ahead : this.besidePlayer()) : this.watchPoint;
       // The one who has forgotten watches the moon, not the ronin.
       const at = this.encounter.mentorAt;
       const look = together && this.npc.state.hollow ? { x: at.x, z: at.z - 5 } : player.pos;
@@ -729,7 +733,7 @@ export class Game {
     this.pass.wound = this.thought !== null && this.roomy ? Math.min(0.3, wound) : wound;
     if (this.thought !== null && !this.offered) this.pondered.set(this.thought, (this.pondered.get(this.thought) ?? 0) + realDt);
     inkShared.uPixelHeight.value = this.height;
-    this.arena.update(this.pass, this.loop.simTime, realDt);
+    this.arena.update(this.pass, this.loop.simTime, realDt, this.encounter.way);
     // On the title after Vô Ngã nobody has written the name back yet.
     const blank = this.ui.get().phase === "title" && this.npc.last === "no-self";
     const lost = blank ? PLAQUE.length : this.memory.lost;
@@ -919,6 +923,7 @@ export class Game {
       focusHeight: focus?.def.height ?? 0,
       threat: threat ? threat.pos : null,
       mentor: this.encounter.mentorAt,
+      toward: this.encounter.way ? GATE : null,
       witness: MathUtils.smoothstep(this.forgetting ?? 0, 0.4, 1.4),
       // Eased out before he can fight, so the lens is back behind the ronin in time.
       reveal: arriving ? MathUtils.clamp(Math.min(arriving.time / 0.3, (SPAWN_TIME - arriving.time) / 0.45), 0, 1) : 0,
@@ -1016,6 +1021,7 @@ export class Game {
     });
 
     encounter.events.on("stage", () => this.tellHud());
+    encounter.events.on("way", () => this.tellHud());
     encounter.events.on("ended", (summary) => {
       const { player } = combat;
       // The last picture needs open ground: no lantern where the master will stand, no pillar at the lens.
@@ -1459,7 +1465,7 @@ export class Game {
   }
 
   private objective(): string {
-    return objectiveFor(this.encounter.stage, this.npc.state, this.talked, this.npc.speaker, this.combat.plea !== null);
+    return objectiveFor(this.encounter.stage, this.npc.state, this.talked, this.npc.speaker, this.combat.plea !== null, this.encounter.way);
   }
 
   private bladeView() {
@@ -1475,7 +1481,7 @@ export class Game {
     const waits = npc.hushed && npc.state.allegiance !== shown.npc.allegiance;
     const state = waits ? shown.npc : npc.state;
     const speaker = waits ? shown.speaker : npc.speaker;
-    ui.set({ npc: state, speaker, objective: objectiveFor(this.encounter.stage, state, this.talked, speaker, this.combat.plea !== null) });
+    ui.set({ npc: state, speaker, objective: objectiveFor(this.encounter.stage, state, this.talked, speaker, this.combat.plea !== null, this.encounter.way) });
   }
 
   private syncUi(): void {

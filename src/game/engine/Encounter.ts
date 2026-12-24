@@ -10,6 +10,8 @@ import type { MemoryEngine } from "./MemoryEngine";
 
 export interface EncounterEvents {
   stage: Stage;
+  /** The gate stands open, or somebody has a reason to stay after all. */
+  way: boolean;
   ended: RunSummary;
 }
 
@@ -20,8 +22,13 @@ export interface SpawnPoints {
   grunts: [Vec2, Vec2];
 }
 
-/** Seconds between the last blow and the ending screen. */
-export const FAREWELL = 9;
+/** Seconds a player who goes nowhere is left alone with what is left. Then the story closes without him. */
+export const FAREWELL = 25;
+/**
+ * The way down: between the two northern stone lanterns, where the stone ends in front of the gate. `stand`: seconds
+ * somebody has to mean it, `linger`: and somebody who was already standing there when it opened. `ahead`: where the master waits with his lamp, `behind`: his other pupil.
+ */
+export const WAY = { z: -7.6, half: 2.6, stand: 0.5, linger: 4, ahead: { x: 1.3, z: -6.9 }, behind: { x: -2.3, z: -5.7 }, near: 3.5 } as const;
 /** Nobody speaks for this long after the boss's last words. */
 export const EULOGY = 3.6;
 /** The master waits this long after the last soldier, and the boss a while longer. */
@@ -55,6 +62,13 @@ export class Encounter {
   private eulogy = 0;
   /** He had something else to say first. His word for the dead is still to come. */
   private owed = false;
+  /** Nothing holds the ronin here any more: whoever walks to the gate goes down the mountain. */
+  way = false;
+  /** He was not standing there already when it opened, or he has left the spot since. */
+  private free = false;
+  private stood = 0;
+  /** The master has had his word at the gate. */
+  private led = false;
   /** Seconds the boss has been asking for a name. */
   private asked = 0;
   /** Seconds until the master greets the pupil who has come back. */
@@ -180,16 +194,51 @@ export class Encounter {
           this.owed = false;
           this.npc.bark("bossDown");
         }
-        // A Stranger who is still deciding holds the story open, and so does an enemy who still stands.
-        if (this.npc.state.turning !== null || (this.npc.state.allegiance === "Hostile" && !this.npc.state.defeated)) this.rest = 0;
-        // A question left open by a second tap of `E` leaves time to ask for it again.
-        else if (this.npc.asking) this.rest = Math.min(this.rest, FAREWELL - 4);
-        // Time to walk over and talk. After a talk the story closes shortly.
-        else if (this.npc.inConversation) this.rest = Math.max(this.rest, FAREWELL - 1.5);
-        else if ((this.rest += calm) > (this.npc.state.defeated ? FAREWELL - 4 : FAREWELL) && !this.combat.burning) this.finish(true);
+        this.goDown(dt, calm, quiet);
         break;
     }
     if (this.stage === "boss") this.mentorDown();
+  }
+
+  /** Nobody is thrown out of the story. It ends where the ronin walks out of it. */
+  private goDown(dt: number, calm: number, quiet: boolean): void {
+    const { state } = this.npc;
+    // A Stranger who is still deciding holds the story open, and so does an enemy who still stands.
+    if (!quiet || state.turning !== null || (state.allegiance === "Hostile" && !state.defeated)) {
+      this.rest = 0;
+      return this.open(false);
+    }
+    const { pos } = this.combat.player;
+    const there = pos.z < WAY.z && Math.abs(pos.x) < WAY.half;
+    if (!this.way && this.welcome <= 0 && !this.owed && this.sinceLine > HEARD) {
+      this.free = !there;
+      this.open(true);
+    }
+    if (!there) this.free = true;
+    if (this.way) this.lead(dt, pos);
+    this.stood = there && this.way && calm > 0 ? this.stood + dt : 0;
+    // A question left open by a second tap of `E` leaves time to ask for it again.
+    if (this.npc.asking) this.rest = Math.min(this.rest, FAREWELL - 4);
+    this.rest += calm;
+    // What he says at the gate is short, and it is the last thing he says up here.
+    const heard = !this.led || this.sinceLine > HEARD - 0.8;
+    if (((this.stood > (this.free ? WAY.stand : WAY.linger) && heard) || this.rest > FAREWELL) && !this.combat.burning && calm > 0) this.finish(true);
+  }
+
+  /** The master goes ahead with the lamp, and his other pupil comes after. */
+  private lead(dt: number, pos: Vec2): void {
+    const { mentorAt, npc, boss } = this;
+    if (boss?.state === "pupil" && !npc.inConversation) boss.follow(WAY.behind, pos, dt);
+    if (this.led || npc.inConversation || npc.state.allegiance !== "Ally" || npc.state.defeated) return;
+    if (Math.hypot(mentorAt.x - WAY.ahead.x, mentorAt.z - WAY.ahead.z) > 0.6 || Math.hypot(mentorAt.x - pos.x, mentorAt.z - pos.z) > WAY.near) return;
+    this.led = true;
+    npc.bark("way");
+  }
+
+  private open(way: boolean): void {
+    if (way === this.way) return;
+    this.way = way;
+    this.events.emit("way", way);
   }
 
   begin(): void {
@@ -230,6 +279,8 @@ export class Encounter {
     this.eulogy = 0;
     this.owed = false;
     this.asked = this.welcome = 0;
+    this.way = this.free = this.led = false;
+    this.stood = 0;
     this.sinceLine = 99;
     this.straggler = null;
     this.lessonLost = false;
