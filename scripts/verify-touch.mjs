@@ -1,0 +1,313 @@
+// The built game under real fingers, and inside the frame of the site that shows it.
+//   pnpm build && node scripts/verify-touch.mjs
+// Fingers come from the DevTools protocol, so the browser decides itself what becomes a pointer event or a click.
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { openGame, reporter, root } from "./browser.mjs";
+
+const out = join(root, "artifacts/verify-touch");
+mkdirSync(out, { recursive: true });
+const { check, finish } = reporter();
+const problems = [];
+
+/** Every visible part of the interface: is it on the screen, whole, apart from the others, and big enough for a thumb? */
+function inspect() {
+  const found = [];
+  const seen = (node) => {
+    const box = node.getBoundingClientRect();
+    return box.width > 0 && box.height > 0 && getComputedStyle(node).visibility !== "hidden" && !node.closest("[inert]");
+  };
+  const name = (node) => `${node.className || node.tagName} "${node.textContent.slice(0, 24)}"`;
+  for (const node of document.querySelectorAll("button, p, h1, h2, span, dd, dt, li, blockquote")) {
+    if (!seen(node) || node.closest(".drawer ol, .rotate")) continue;
+    const box = node.getBoundingClientRect();
+    if (box.left < -1 || box.top < -1 || box.right > innerWidth + 1 || box.bottom > innerHeight + 1) found.push(`off the screen: ${name(node)}`);
+    if (node.matches(".card-name, .objective, .support, p, button:not(.pad)") && node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).display !== "inline") found.push(`cut: ${name(node)}`);
+    if (node.matches("button") && (box.width < 43.5 || box.height < 43.5)) found.push(`small: ${name(node)} ${box.width.toFixed(0)}x${box.height.toFixed(0)}`);
+  }
+  // Round buttons sit in the corners of each other's boxes: compare the discs, not the boxes.
+  const parts = [...document.querySelectorAll(".hud:not([data-dim]) :is(.status, .quiet, .foe, .dialogue, .topbar, .cards, .deck-side, .pad, .stick, .talk-prompt, .cue, .toast)")].filter(seen);
+  parts.forEach((one, i) => {
+    for (const two of parts.slice(i + 1)) {
+      if (one.contains(two) || two.contains(one)) continue;
+      const a = one.getBoundingClientRect();
+      const b = two.getBoundingClientRect();
+      const wide = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+      const high = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      const discs = one.matches(".pad") && two.matches(".pad");
+      const apart = Math.hypot(a.x + a.width / 2 - b.x - b.width / 2, a.y + a.height / 2 - b.y - b.height / 2) - (a.width + b.width) / 2;
+      if (discs ? apart < 0 : wide > 1 && high > 1) found.push(`overlap: ${one.className} and ${two.className}`);
+    }
+  });
+  return found;
+}
+
+/** The first minutes in five pictures. `look` is called on each. */
+async function tour(frame, look) {
+  const run = (fn) => frame.evaluate(fn);
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.hold();
+    m.restart();
+    m.step(70);
+  });
+  await look("start");
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.place(-1.7, 2.5, -2.2);
+    m.step(12);
+    m.talk();
+    m.step(60);
+  });
+  await look("talk");
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.choose("leave");
+    // A held clock keeps the camera of the conversation.
+    m.setCamera("follow");
+    m.place(0, 0.4, Math.PI);
+    m.begin();
+    m.step(100);
+    m.force("g_lunge");
+    for (let i = 0; i < 200 && !(m.snapshot().enemies[0].strikeIn < 0.13 && m.snapshot().enemies[0].strikeIn !== null); i++) m.advance(1);
+    m.parry();
+    for (let i = 0; i < 30 && !m.snapshot().extract; i++) m.advance(1);
+    m.step(4);
+  });
+  await look("steal");
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.extract();
+    m.step(230);
+    m.lethal();
+    m.step(60);
+  });
+  await look("burn");
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.confirmPurge("hoang-hon");
+    m.step(200);
+    m.boss();
+    m.step(120);
+  });
+  await look("boss");
+}
+
+try {
+  // ---------------------------------------------------------------- a phone
+  const phone = await openGame({ width: 844, height: 390, touch: true });
+  problems.push(...phone.problems);
+  try {
+    const { page } = phone;
+    const run = (fn, arg) => page.evaluate(fn, arg);
+    const state = () => run(() => window.__MEMORY_THIEF__.snapshot());
+    const step = (ticks) => run((n) => window.__MEMORY_THIEF__.step(n), ticks);
+    const cdp = await page.context().newCDPSession(page);
+    const down = new Map();
+    // A touchEnd names the fingers that go up, the other two events all that are down.
+    const send = (type, ids = [...down.keys()]) =>
+      cdp.send("Input.dispatchTouchEvent", { type, touchPoints: ids.map((id) => ({ id, x: down.get(id)[0], y: down.get(id)[1] })) });
+    const finger = {
+      down: (id, x, y) => (down.set(id, [x, y]), send("touchStart")),
+      move: (id, x, y) => (down.set(id, [x, y]), send("touchMove")),
+      up: (id) => send("touchEnd", [id]).then(() => down.delete(id)),
+    };
+    const tap = async (id, selector) => {
+      const box = await page.locator(selector).boundingBox();
+      await finger.down(id, box.x + box.width / 2, box.y + box.height / 2);
+      await finger.up(id);
+    };
+
+    await page.getByRole("button", { name: "Play", exact: true }).tap();
+    await run(() => window.__MEMORY_THIEF__.hold());
+    await step(30);
+
+    // The thumb and the key walk to the same place.
+    const walk = async (press, release) => {
+      await run(() => {
+        const m = window.__MEMORY_THIEF__;
+        m.setCamera("follow");
+        m.place(0, 3, Math.PI);
+        m.step(1);
+      });
+      await press();
+      await step(40);
+      const { player } = await state();
+      await release();
+      await step(20);
+      return player;
+    };
+    const byKey = await walk(
+      () => page.keyboard.down("KeyW"),
+      () => page.keyboard.up("KeyW"),
+    );
+    const byThumb = await walk(
+      async () => {
+        await finger.down(1, 150, 250);
+        await finger.move(1, 150, 190);
+      },
+      () => finger.up(1),
+    );
+    check("a full push of the stick walks where W walks", byKey.z < 1.8 && Math.hypot(byKey.x - byThumb.x, byKey.z - byThumb.z) < 0.05, `z ${byKey.z.toFixed(2)} and ${byThumb.z.toFixed(2)}`);
+
+    // Two thumbs at once: the reason the buttons act on touch down. Each time from the same spot, far from the gate.
+    const back = () => run(() => window.__MEMORY_THIEF__.place(0, 3, Math.PI));
+    await back();
+    await finger.down(1, 150, 250);
+    await finger.move(1, 150, 190);
+    const stick = await page.locator(".stick").boundingBox();
+    check("the stick stands where the thumb landed", Math.abs(stick.x + stick.width / 2 - 150) < 2 && Math.abs(stick.y + stick.height / 2 - 250) < 2);
+    const acts = {};
+    for (const [pad, expected] of [["strike", "attack"], ["parry", "parry"], ["dodge", "dodge"]]) {
+      await step(60);
+      await back();
+      await tap(2, `.pad.${pad}`);
+      await step(2);
+      const { player, stage } = await state();
+      acts[pad] = player.state === expected ? "yes" : `${player.state} in ${stage}`;
+    }
+    check("strike, parry and dodge work while the other thumb walks", Object.values(acts).every((v) => v === "yes"), JSON.stringify(acts));
+    await finger.up(1);
+
+    // The camera, with nobody to look at.
+    await run(() => {
+      window.__MEMORY_THIEF__.restart();
+      window.__MEMORY_THIEF__.step(60);
+    });
+    const angle = () => run(() => window.__MEMORY_THIEF__.snapshot().view);
+    const before = await angle();
+    await finger.down(1, 560, 150);
+    for (let x = 550; x >= 460; x -= 15) await finger.move(1, x, 150);
+    await finger.up(1);
+    await step(30);
+    const turned = await angle();
+    check("a drag on the right half turns the camera", Math.abs(turned.heading - before.heading) > 0.4, `${before.heading.toFixed(2)} -> ${turned.heading.toFixed(2)}`);
+    await finger.down(1, 540, 150);
+    await finger.down(2, 600, 150);
+    for (let i = 1; i <= 6; i++) await finger.move(2, 600 + i * 12, 150);
+    await finger.up(2);
+    await finger.up(1);
+    await step(30);
+    const zoomed = await angle();
+    check("a pinch zooms in", zoomed.zoom < turned.zoom - 0.1, `${turned.zoom.toFixed(2)} -> ${zoomed.zoom.toFixed(2)}`);
+
+    // Skill, steal, blade, log, pause.
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.restart();
+      m.setCamera("follow");
+      m.place(0, 0.4, Math.PI);
+      m.begin();
+      m.step(100);
+    });
+    await tap(1, ".lower .cards li:nth-child(1) button");
+    await step(2);
+    check("a tap on a memory uses its skill", (await state()).player.state === "skill");
+    await step(90);
+    await run(() => {
+      const m = window.__MEMORY_THIEF__;
+      m.force("g_lunge");
+      for (let i = 0; i < 200 && !(m.snapshot().enemies[0].strikeIn < 0.13 && m.snapshot().enemies[0].strikeIn !== null); i++) m.advance(1);
+    });
+    await tap(1, ".pad.parry");
+    for (let i = 0; i < 30 && !(await state()).extract; i++) await run(() => window.__MEMORY_THIEF__.advance(1));
+    await step(2);
+    await tap(1, ".pad.steal");
+    await step(30);
+    const stolen = await state();
+    check("parry and steal by thumb", stolen.deck.some((c) => c.id === "manh-thich-hon"));
+    await tap(1, ".pad.blade");
+    await step(2);
+    check("the blade button changes the blade", (await state()).player.blade !== stolen.player.blade, `${stolen.player.blade} -> ${(await state()).player.blade}`);
+    await page.getByRole("button", { name: "Memory log" }).tap();
+    check("the log opens", await page.locator(".drawer").isVisible());
+    await page.waitForTimeout(400);
+    check("the log fits", (await run(inspect)).length === 0, (await run(inspect)).join(" | "));
+    await page.locator(".drawer").getByRole("button", { name: "Close" }).tap();
+    await page.getByRole("button", { name: "Pause" }).tap();
+    check("the pause button pauses", (await state()).phase === "paused");
+    await page.getByRole("button", { name: "Continue" }).tap();
+
+    // Upright.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator(".rotate").waitFor();
+    check("held upright, the game pauses and asks for a turn", (await state()).phase === "paused");
+    await page.screenshot({ path: join(out, "upright.png") });
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.locator(".rotate").waitFor({ state: "detached" });
+    check("turned again, the request goes away", await page.getByRole("button", { name: "Continue" }).isVisible());
+    await page.getByRole("button", { name: "Continue" }).tap();
+
+    // The three sizes of the brief, the first two under fingers.
+    for (const [width, height] of [[844, 390], [667, 375], [1024, 768]]) {
+      await page.setViewportSize({ width, height });
+      const wrong = [];
+      await tour(page, async (name) => {
+        await page.waitForTimeout(500);
+        await page.screenshot({ path: join(out, `${width}x${height}-${name}.png`) });
+        wrong.push(...(await run(inspect)).map((text) => `${name}: ${text}`));
+      });
+      check(`${width}x${height}: nothing overlaps, is cut or is too small to touch`, wrong.length === 0, wrong.slice(0, 5).join(" | "));
+    }
+  } finally {
+    problems.push(...phone.problems.filter((p) => !problems.includes(p)));
+    await phone.close();
+  }
+
+  // ---------------------------------------------------------------- inside the site
+  const SITE = "https://alandev.io.vn/";
+  const site = await openGame({
+    width: 1440,
+    height: 860,
+    // A stand-in for the site: the route answers, so nothing goes over the network.
+    visit: async (page, url) => {
+      const html = `<!doctype html><title>site</title><style>body{margin:0}input{position:fixed;bottom:0}iframe{display:block;border:0;width:100vw;height:90vh}</style><input id="field"><iframe src="${url}"></iframe><script>window.heard=[];addEventListener("message",(e)=>heard.push([e.data,e.origin]))</script>`;
+      // Chrome asks before a public page may reach this machine. In production both addresses are public.
+      await page.context().grantPermissions(["local-network-access"], { origin: SITE });
+      await page.route(`${SITE}**`, (route) => route.fulfill({ contentType: "text/html", body: html }));
+      const answer = await page.goto(SITE);
+      await page.waitForLoadState("load");
+      return answer;
+    },
+  });
+  try {
+    const { page, frame, url } = site;
+    const phase = () => frame.evaluate(() => window.__MEMORY_THIEF__.snapshot().phase);
+    const heard = () => page.evaluate(() => window.heard);
+    const escape = async () => {
+      await page.keyboard.press("Escape");
+      await page.waitForTimeout(150);
+    };
+    check("the policy lets the site show the game in a frame", (await phase()) === "title");
+    await page.locator("#field").focus();
+    await frame.locator("canvas").click({ position: { x: 1200, y: 600 }, force: true });
+    check("one click gives the game the keyboard", await frame.evaluate(() => document.hasFocus()));
+    await escape();
+    check("Escape on the title asks the site to close the game", (await heard()).length === 1 && (await heard())[0][0] === "leave-game" && `${(await heard())[0][1]}/` === url, JSON.stringify(await heard()));
+
+    await frame.getByRole("button", { name: "Play", exact: true }).click();
+    await escape();
+    check("Escape in play only pauses", (await phase()) === "paused" && (await heard()).length === 1);
+    await escape();
+    check("Escape on the pause screen asks the site to close the game", (await heard()).length === 2);
+    await frame.getByRole("button", { name: "Continue" }).click();
+    check("the game can go on instead", (await phase()) === "playing");
+
+    const wrong = [];
+    await page.locator("iframe").evaluate((node) => ((node.style.height = "100vh"), document.querySelector("input").remove()));
+    await tour(frame, async (name) => {
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: join(out, `1440x860-${name}.png`) });
+      wrong.push(...(await frame.evaluate(inspect)).filter((text) => !text.startsWith("small")).map((text) => `${name}: ${text}`));
+    });
+    check("1440x860: nothing overlaps or is cut", wrong.length === 0, wrong.slice(0, 5).join(" | "));
+  } finally {
+    problems.push(...site.problems);
+    await site.close();
+  }
+} catch (error) {
+  check("the script ran to the end", false, error.stack);
+}
+
+check("no console errors, page errors, failed requests or policy violations", problems.length === 0, problems.slice(0, 5).join(" | "));
+finish(join(out, "report.json"), problems);

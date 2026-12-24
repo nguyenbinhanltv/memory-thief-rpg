@@ -285,7 +285,7 @@ export class Arena {
     scene.fog = this.fog;
   }
 
-  /** True while the mirror pass runs. Purging Hồ Soi Trăng switches it off. */
+  /** True while the mirror pass runs. Burning the Moonlit Pond switches it off. */
   get reflecting(): boolean {
     return this.pond.onBeforeRender === this.mirrorRender;
   }

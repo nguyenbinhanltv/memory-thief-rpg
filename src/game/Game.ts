@@ -12,6 +12,7 @@ import type { Command } from "./engine/Input";
 import { MemoryEngine } from "./engine/MemoryEngine";
 import type { MemoryCard } from "./engine/MemoryEngine";
 import { createRandom } from "./engine/random";
+import { framed, leaveFrame } from "./frame";
 import { previewBurn } from "./narrative/consequences";
 import { exportRun } from "./narrative/endings";
 import { NPCSystem } from "./narrative/NPCSystem";
@@ -29,6 +30,8 @@ import { Assets } from "./world/Assets";
 
 const TALK_RANGE = 2.6;
 const BARK_TIME = 5.2;
+/** As long as the animation of `.toast`. */
+const TOAST_TIME = 2.8;
 const PURGE_DELAY = 0.65;
 const BURN_TIME = 1.5;
 const HUD_INTERVAL = 1 / 20;
@@ -44,12 +47,14 @@ const SKILL_TONE: Record<SkillId, Tone> = {
 };
 
 const OBJECTIVES: Record<Stage, string> = {
-  prologue: "Nói chuyện với Sư phụ, rồi bước vào giữa sân",
-  wave: "Hạ những kẻ Vô Danh",
-  boss: "Hạ Kẻ Nuốt Tên",
-  aftermath: "Lắng nghe điều còn lại",
+  prologue: "Talk to your master, or walk to the gate to start the fight",
+  wave: "Defeat the Nameless",
+  boss: "Defeat the Name Eater",
+  aftermath: "Listen to what is left",
   ended: "",
 };
+
+const stealHint = (left: number) => (left ? `${left} ${left === 1 ? "move" : "moves"} left to steal` : "Nothing left to steal");
 
 export interface GameOptions {
   seed?: number;
@@ -89,12 +94,14 @@ export class Game {
   private quality = 1;
   private key = 0;
   private barkLeft = 0;
+  private toastLeft = 0;
   private purgeIn = 0;
   private purgeCause = "";
   private slowLeft = 0;
   private hudClock = 0;
   private perf = { time: 0, frames: 0, worst: 0 };
   private slowSpans = 0;
+  private wounded = false;
   private readonly scratch = new Vector3();
   private readonly chest = new Vector3();
 
@@ -127,8 +134,10 @@ export class Game {
 
     this.input = new Input(this.renderer.domElement, {
       command: (command) => this.command(command),
+      wants: (command) => this.wants(command),
       orbit: (radians) => this.rig.turn(radians),
       zoom: (factor) => this.rig.dolly(factor),
+      stick: (view) => this.ui.pushStick(view),
     });
     const observer = new ResizeObserver(() => this.resize());
     observer.observe(host);
@@ -151,7 +160,7 @@ export class Game {
       const assets = await Assets.load(this.registry, (progress) => {
         if (!this.disposed) this.ui.set({ progress });
       });
-      await Promise.all(["700 40px Phudu", "400 20px 'Be Vietnam Pro'"].map((font) => document.fonts.load(font, "Ký ức")));
+      await Promise.all(["700 40px Phudu", "400 20px 'Be Vietnam Pro'"].map((font) => document.fonts.load(font, "Memory")));
       if (this.disposed) return this.registry.disposeAll();
       this.assets = assets;
       this.build();
@@ -179,7 +188,7 @@ export class Game {
     this.arena = new Arena(this.scene, this.assets, this.materials, this.registry);
     const at = (name: string): Vec2 => {
       const p = this.arena.sockets.get(name);
-      if (!p) throw new Error(`Sân đấu thiếu điểm "${name}".`);
+      if (!p) throw new Error(`The courtyard has no point "${name}".`);
       return { x: p.x, z: p.z };
     };
     Object.assign(this.spawnPlayer, at("spawn_player"));
@@ -221,7 +230,8 @@ export class Game {
     this.rig.reset();
     this.combat.reset(this.spawnPlayer, Math.PI);
     this.encounter.reset();
-    this.purgeIn = this.slowLeft = this.barkLeft = 0;
+    this.purgeIn = this.slowLeft = this.barkLeft = this.toastLeft = 0;
+    this.wounded = false;
     this.pass.setTarget(worldLayers(this.memory), true);
     this.pass.wound = 0;
     this.pass.focus = 0;
@@ -240,14 +250,30 @@ export class Game {
     if (phase === "playing") this.npc.bark("start");
   }
 
-  command(command: Command): void {
+  /** A button on the screen: the same way in as a key. */
+  press(command: Command): void {
+    this.input.press(command);
+  }
+
+  private wants(command: Command | "move"): boolean {
+    const { phase } = this.ui.get();
+    if (command === "perf") return true;
+    if (command === "log") return phase === "playing" || phase === "paused";
+    if (command === "pause") return phase === "playing" || phase === "paused" || (framed && phase !== "purge");
+    return phase === "playing";
+  }
+
+  private command(command: Command): void {
     const { phase, line } = this.ui.get();
     if (command === "perf") return this.ui.set({ perfOpen: !this.ui.get().perfOpen });
     if (command === "log" && (phase === "playing" || phase === "paused")) return this.toggleLog();
     if (command === "pause") {
       if (this.ui.get().logOpen) return this.toggleLog();
       if (this.npc.inConversation) return this.npc.closeTalk();
-      if (phase === "playing" || phase === "paused") this.setPaused(phase === "playing");
+      if (phase === "playing") return this.setPaused(true);
+      // Nothing is running: inside the site's frame, the next step back is out of the game.
+      if (framed && phase !== "purge") return leaveFrame();
+      if (phase === "paused") this.setPaused(false);
       return;
     }
     if (phase !== "playing" || this.purgeIn > 0) return;
@@ -303,7 +329,7 @@ export class Game {
   }
 
   togglePin(id: string): void {
-    if (!this.memory.togglePin(id) && this.memory.state.anchors < 1) this.toast("Neo Thế Giới đã dùng rồi");
+    if (!this.memory.togglePin(id) && this.memory.state.anchors < 1) this.toast("Your anchor is already spent");
   }
 
   exportLog(): string {
@@ -394,10 +420,12 @@ export class Game {
   }
 
   private timers(realDt: number): void {
+    const reading = this.toastLeft > 0;
+    if (reading && (this.toastLeft -= realDt) <= 0) this.ui.set({ toast: null });
     if (this.loop.paused) return;
     if (this.purgeIn > 0 && (this.purgeIn -= realDt) <= 0) this.openPurge();
     if (this.slowLeft > 0 && (this.slowLeft -= realDt) <= 0) this.loop.timeScale = 1;
-    if (this.barkLeft > 0 && (this.barkLeft -= realDt) <= 0 && this.ui.get().line?.mode === "bark") this.ui.set({ line: null });
+    if (!reading && this.barkLeft > 0 && (this.barkLeft -= realDt) <= 0 && this.ui.get().line?.mode === "bark") this.ui.set({ line: null });
   }
 
   private subject() {
@@ -505,6 +533,9 @@ export class Game {
       this.loop.hitStop(60);
       this.rig.shake(0.6);
       this.ronin.hitFlash("#b03024");
+      // Said once, at the moment a new player looks for the bar.
+      if (!this.wounded) this.toast("No health bar: the ink closing in is your wound");
+      this.wounded = true;
       vfx.splat(this.chest.clone(), 1, "cinnabar", 0.45);
       vfx.spray(this.chest, 18, "cinnabar", 4);
     });
@@ -532,12 +563,12 @@ export class Game {
       vfx.spray(at, 110, tone, 4.6, { homing: true, size: 1.25 });
       vfx.streak(at, Math.atan2(this.chest.x - at.x, this.chest.z - at.z), at.distanceTo(this.chest), 0.55, tone, 0.7);
       ui.set({ extract: null, blade: this.bladeView() });
-      this.toast(`Đã đoạt: ${move.name}`);
+      this.toast(`Stolen: ${move.name}`);
       npc.bark("steal");
     });
     c.on("extractFailed", () => {
       ui.set({ extract: null });
-      this.toast("Kẻ này không còn đòn nào để đoạt");
+      this.toast("This one has nothing left to steal");
     });
     c.on("lethal", ({ cause }) => {
       this.purgeCause = cause;
@@ -588,7 +619,7 @@ export class Game {
         break;
       case "goi_ten": {
         if (!answered) {
-          this.toast("Không ai thưa");
+          this.toast("No one answers");
           break;
         }
         const lamp = this.mentor.world("lantern_socket");
@@ -681,6 +712,7 @@ export class Game {
   }
 
   private toast(text: string): void {
+    this.toastLeft = TOAST_TIME;
     this.ui.set({ toast: { key: ++this.key, text } });
   }
 
@@ -708,7 +740,7 @@ export class Game {
     }
     const letters = foe.def.name.replaceAll(" ", "").length;
     const erased = Math.min(letters, Math.floor((1 - foe.hp / foe.def.hp) * (letters + 0.999)));
-    const hint = foe.def.kind === "boss" ? `Còn ${foe.fragments().length} đòn có thể đoạt` : "Người từng dạy ngươi cầm kiếm";
+    const hint = foe.def.kind === "boss" ? stealHint(foe.fragments().length) : "He taught you to hold a sword";
     if (state.foe?.name !== foe.def.name || state.foe.erased !== erased || state.foe.hint !== hint) {
       ui.set({ foe: { name: foe.def.name, erased, hint } });
     }

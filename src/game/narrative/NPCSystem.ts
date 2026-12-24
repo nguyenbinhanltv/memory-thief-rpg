@@ -81,10 +81,10 @@ export class NPCSystem {
   /** Who the player believes is speaking: the name decays with the Bond card. */
   get speaker(): string {
     const strength = this.memory.bondStrength("name");
-    if (strength >= 1) return "Sư phụ Vô Trần";
-    if (strength > 0.5) return "Sư phụ Vô T...";
-    if (strength > 0) return "Sư phụ ...";
-    return "Người cầm đèn";
+    if (strength >= 1) return "Master Evenfall";
+    if (strength > 0.5) return "Master Even...";
+    if (strength > 0) return "Master ...";
+    return "The lantern bearer";
   }
 
   get worldLost(): number {
@@ -143,19 +143,19 @@ export class NPCSystem {
   /** What burning a card would do to the Mentor. Shown before the player confirms. */
   preview(domain: Domain): string[] {
     const { allegiance, hints, buff } = this.current;
-    if (this.current.defeated) return ["Người ấy không còn ở đây để nhớ hay quên."];
+    if (this.current.defeated) return ["He is gone. There is no one left to remember or forget."];
     if (domain === "Bond") {
-      if (allegiance === "Hostile") return ["Người đã rút đèn. Không còn gì để mất thêm."];
-      if (allegiance === "Stranger") return ["Người lạ → Thù địch ngay lập tức."];
+      if (allegiance === "Hostile") return ["He has already turned on you. There is nothing more to lose."];
+      if (allegiance === "Stranger") return ["He turns Hostile at once."];
       return [
-        "Đồng minh → Người lạ, rồi thành Thù địch.",
-        ...(buff ? ["Mất trợ lực: sát thương +20%, giảm đòn 20%."] : []),
-        ...(hints ? ["Mất lời nhắc đỡ đòn."] : []),
+        "He becomes a Stranger, and soon after, Hostile.",
+        ...(buff ? ["You lose his help: 20% more damage dealt, 20% less taken."] : []),
+        ...(hints ? ["He no longer calls out when to parry."] : []),
       ];
     }
-    if (allegiance !== "Ally") return ["Người ấy không quan tâm."];
-    if (domain === "Combat") return hints ? ["Sư phụ thất vọng: mất lời nhắc đỡ đòn."] : ["Sư phụ thở dài, không nhắc nữa."];
-    return ["Sư phụ nói ít đi, giọng tối hơn."];
+    if (allegiance !== "Ally") return ["He does not care."];
+    if (domain === "Combat") return hints ? ["He is disappointed, and no longer calls out when to parry."] : ["He sighs and says nothing."];
+    return ["He speaks less, and his voice grows darker."];
   }
 
   reset(): void {

@@ -4,32 +4,33 @@ import { formatTime } from "../game/engine/MemoryEngine";
 import type { LogKind, MemoryState } from "../game/engine/MemoryEngine";
 import { DOMAIN_LABEL } from "../game/types";
 
-const KIND: Record<LogKind, string> = { stolen: "Đoạt", purged: "Đốt", decayed: "Phai", anchored: "Neo", released: "Gỡ" };
+const KIND: Record<LogKind, string> = { stolen: "Stolen", purged: "Burned", decayed: "Weakened", anchored: "Anchored", released: "Released" };
 
 export function downloadLog(game: Game): void {
   const url = URL.createObjectURL(new Blob([game.exportLog()], { type: "text/markdown;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url;
-  link.download = "so-ky-uc.md";
+  link.download = "memory-log.md";
   link.click();
-  URL.revokeObjectURL(url);
+  // Not at once: some phones read the file only after they have asked where to put it.
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
 export function MemoryLog({ game, memory }: { game: Game; memory: MemoryState }) {
   const close = useRef<HTMLButtonElement>(null);
-  const [copied, setCopied] = useState(false);
+  const [copy, setCopy] = useState("Copy the text");
   useEffect(() => close.current?.focus(), []);
 
   return (
-    <aside className="drawer" aria-label="Sổ ký ức">
+    <aside className="drawer" aria-label="Memory log">
       <header>
-        <h1>Sổ ký ức</h1>
+        <h1>Memory log</h1>
         <button type="button" ref={close} onClick={() => game.toggleLog()}>
-          Đóng <kbd>L</kbd>
+          Close <kbd>L</kbd>
         </button>
       </header>
       {memory.log.length === 0 ? (
-        <p className="empty">Chưa mất gì, cũng chưa lấy gì. Mỗi đòn đoạt được và mỗi ký ức đốt đi sẽ tự ghi vào đây.</p>
+        <p className="empty">Nothing lost, nothing taken. Every move you steal and every memory you burn is written down here.</p>
       ) : (
         <ol>
           {memory.log.map((entry) => (
@@ -46,15 +47,19 @@ export function MemoryLog({ game, memory }: { game: Game; memory: MemoryState })
       )}
       <footer>
         <button type="button" onClick={() => downloadLog(game)}>
-          Tải tệp Markdown
+          Save as a file
         </button>
         <button
           type="button"
           onClick={() => {
-            void navigator.clipboard.writeText(game.exportLog()).then(() => setCopied(true));
+            // Inside a frame the browser may refuse.
+            navigator.clipboard.writeText(game.exportLog()).then(
+              () => setCopy("Copied"),
+              () => setCopy("Copying is blocked here"),
+            );
           }}
         >
-          {copied ? "Đã chép" : "Chép Markdown"}
+          {copy}
         </button>
       </footer>
     </aside>

@@ -1,36 +1,125 @@
-import { useEffect, useRef } from "react";
+import { useState } from "react";
 import type { Game } from "../game/Game";
 import type { UiState } from "../game/UiBridge";
-import { AllegianceBadge } from "./DialogueBox";
+import { AllegianceBadge, DialogueBox } from "./DialogueBox";
+import { TimeRing, useExtractWindow } from "./ExtractRing";
+import { Anchor, Blade, QuietMemories, SkillMemories } from "./MemoryDeck";
+import { press } from "./press";
+import { TouchControls } from "./TouchControls";
+import { useMedia } from "./useMedia";
 
-export function StatusPanel({ state }: { state: UiState }) {
-  const { npc, speaker, objective } = state;
+interface HudProps {
+  game: Game;
+  state: UiState;
+  touch: boolean;
+  /** Behind the purge dialog. */
+  hidden: boolean;
+}
+
+export function PlayHud({ game, state, touch, hidden }: HudProps) {
+  const short = useMedia("(max-height: 560px)");
+  const [anchoring, setAnchoring] = useState(false);
+  const { memory, line } = state;
+  const talking = line?.mode === "talk";
+  // Thumbs need the lower corners, and a low screen has no room above the deck.
+  const compact = touch || short;
+  const deck = {
+    game,
+    memory,
+    anchoring: anchoring && !hidden,
+    onAnchor: (id: string) => {
+      game.togglePin(id);
+      setAnchoring(false);
+    },
+  };
+  const anchor = <Anchor {...deck} onToggle={() => setAnchoring((on) => !on)} />;
+
+  return (
+    <div className="hud" inert={hidden} data-dim={hidden || undefined} data-compact={compact || undefined}>
+      <div className="corner">
+        {/* A conversation needs the room, and says who speaks by itself. */}
+        {!(compact && talking) && <StatusPanel state={state} />}
+        {compact && !talking && (
+          <div className="quiet">
+            <QuietMemories {...deck} />
+            {anchor}
+          </div>
+        )}
+      </div>
+      <div className="headline">
+        <FoeName foe={state.foe} />
+        {/* Not both at once over the fight: what the Mentor says waits for the short word to go. */}
+        {compact && line && !talking && !state.toast && <DialogueBox game={game} line={line} />}
+        {state.toast && <Toast key={state.toast.key} text={state.toast.text} />}
+      </div>
+      <TopBar game={game} />
+      {state.parryCue !== null && !state.extract && <ParryCue key={state.parryCue} />}
+      {state.extract && <ExtractPrompt key={state.extract.key} game={game} extract={state.extract} />}
+      <div className="lower">
+        {state.canTalk && !line && !touch && (
+          <p className="talk-prompt">
+            <kbd>E</kbd> Talk to {state.speaker}
+          </p>
+        )}
+        {line && (talking || !compact) && <DialogueBox game={game} line={line} />}
+        {!talking && (
+          <section className="deck" aria-label="Your memories">
+            {!compact && (
+              <div className="deck-group">
+                <h2>Quiet memories</h2>
+                <QuietMemories {...deck} />
+              </div>
+            )}
+            <div className="deck-group">
+              {!compact && <h2>Skill memories</h2>}
+              <SkillMemories {...deck} />
+            </div>
+            {!compact && (
+              <div className="deck-side">
+                {anchor}
+                <Blade game={game} blade={state.blade} />
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+      {touch && !talking && <TouchControls game={game} state={state} />}
+    </div>
+  );
+}
+
+function StatusPanel({ state }: { state: UiState }) {
+  const { npc, speaker, objective, memory } = state;
+  const lives = [...memory.active, ...memory.passive].filter((card) => card && card.decay !== "Voided").length;
   return (
     <div className="status">
       <p className="objective">{objective}</p>
+      <p className="lives" data-few={lives < 3 || undefined}>
+        {lives === 0 ? "Nothing left to burn" : `${lives} ${lives === 1 ? "memory" : "memories"} left to burn`}
+      </p>
       <p className="mentor">
         {speaker} <AllegianceBadge value={npc.allegiance} />
       </p>
       <p className="support">
         {npc.defeated
-          ? "Đã ngã xuống"
+          ? "He has fallen."
           : npc.buff
-            ? `Trợ lực: sát thương +20%, giảm đòn 20%${npc.hints ? ", nhắc đỡ đòn" : ""}`
+            ? "He helps you: hit 20% harder, take 20% less."
             : npc.allegiance === "Stranger"
-              ? "Không còn trợ lực. Người ấy đang nhìn thanh kiếm của ngươi."
-              : "Không còn trợ lực"}
+              ? "He no longer helps you. He is looking at your sword."
+              : "He no longer helps you."}
       </p>
     </div>
   );
 }
 
-/** The boss has no health bar: its name is unwritten letter by letter. */
-export function FoeName({ foe }: { foe: UiState["foe"] }) {
+/** The boss has no health bar either: its name is unwritten letter by letter. */
+function FoeName({ foe }: { foe: UiState["foe"] }) {
   if (!foe) return null;
   let index = -1;
   const total = foe.name.replaceAll(" ", "").length;
   return (
-    <div className="foe" role="status" aria-label={`${foe.name}, đã xóa ${foe.erased} trên ${total} chữ`}>
+    <div className="foe" role="status" aria-label={`${foe.name}, ${foe.erased} of ${total} letters erased`}>
       <p className="foe-name" aria-hidden="true">
         {foe.name.split(" ").map((word, w) => (
           <span className="word" key={w}>
@@ -51,50 +140,39 @@ export function FoeName({ foe }: { foe: UiState["foe"] }) {
   );
 }
 
-export function TopBar({ game }: { game: Game }) {
-  const act = (run: () => void) => (event: React.MouseEvent<HTMLButtonElement>) => {
-    event.currentTarget.blur();
-    run();
-  };
+function TopBar({ game }: { game: Game }) {
   return (
-    <nav className="topbar" aria-label="Công cụ">
-      <button type="button" onClick={act(() => game.toggleLog())}>
-        Sổ ký ức <kbd>L</kbd>
+    <nav className="topbar" aria-label="Menu">
+      <button type="button" {...press(() => game.press("log"))}>
+        Memory log <kbd>L</kbd>
       </button>
-      <button type="button" onClick={act(() => game.togglePerf())}>
-        Hiệu năng <kbd>`</kbd>
-      </button>
-      <button type="button" onClick={act(() => game.setPaused(true))}>
-        Tạm dừng <kbd>Esc</kbd>
+      <button type="button" {...press(() => game.press("pause"))}>
+        Pause <kbd>Esc</kbd>
       </button>
     </nav>
   );
 }
 
-export function ParryCue() {
+function ParryCue() {
   return (
     <p className="cue parry-cue" role="status">
-      <kbd>K</kbd> Đỡ!
+      <kbd>K</kbd> Parry!
     </p>
   );
 }
 
-export function ExtractPrompt({ game, extract }: { game: Game; extract: NonNullable<UiState["extract"]> }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => game.ui.onHud((frame) => ref.current?.style.setProperty("--left", frame.extract.toFixed(3))), [game]);
+function ExtractPrompt({ game, extract }: { game: Game; extract: NonNullable<UiState["extract"]> }) {
+  const ref = useExtractWindow<HTMLDivElement>(game);
   return (
     <div className="cue extract" role="status" ref={ref} data-empty={!extract.available || undefined}>
-      <svg viewBox="0 0 64 64" aria-hidden="true">
-        <circle cx="32" cy="32" r="28" className="track" />
-        <circle cx="32" cy="32" r="28" className="time" pathLength="1" />
-      </svg>
+      <TimeRing />
       <kbd>E</kbd>
-      <p>{extract.available ? `Đoạt ${extract.move}` : "Không còn đòn để đoạt"}</p>
+      <p>{extract.available ? `Steal ${extract.move}` : "Nothing left to steal"}</p>
     </div>
   );
 }
 
-export function Toast({ text }: { text: string }) {
+function Toast({ text }: { text: string }) {
   return (
     <p className="toast" role="status">
       {text}

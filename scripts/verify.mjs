@@ -2,21 +2,16 @@
 //   pnpm build && pnpm verify
 // Writes artifacts/verify/*.png and report.json. Exits 1 on the first failed expectation or on any
 // console error, page error or failed request.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { openGame, root } from "./browser.mjs";
+import { openGame, policy, reporter, root } from "./browser.mjs";
 
 const out = join(root, "artifacts/verify");
 mkdirSync(out, { recursive: true });
 
 const game = await openGame();
 const { page, problems } = game;
-const results = [];
-
-const check = (name, ok, detail = "") => {
-  results.push({ name, ok: Boolean(ok), detail });
-  console.log(`${ok ? "  ok  " : " FAIL "} ${name}${detail === "" ? "" : `  (${detail})`}`);
-};
+const { check, finish } = reporter();
 const run = (fn, arg) => page.evaluate(fn, arg);
 const state = () => run(() => window.__MEMORY_THIEF__.snapshot());
 const step = (ticks) => run((n) => window.__MEMORY_THIEF__.step(n), ticks);
@@ -26,9 +21,10 @@ async function shot(name) {
   // Let CSS transitions finish: they run on real time, the held simulation does not.
   await page.waitForTimeout(1400);
   await page.screenshot({ path: join(out, `${name}.png`) });
-  await page.addStyleTag({ content: ".hud{visibility:hidden}" }).then((tag) => tag.evaluate((n) => (n.id = "no-hud")));
+  const hud = (visibility) => run((v) => document.querySelectorAll(".hud").forEach((node) => (node.style.visibility = v)), visibility);
+  await hud("hidden");
   const png = (await page.screenshot()).toString("base64");
-  await run(() => document.getElementById("no-hud").remove());
+  await hud("");
   return run(async (data) => {
     const image = new Image();
     image.src = `data:image/png;base64,${data}`;
@@ -97,8 +93,11 @@ async function playToEnding(prefer) {
 }
 
 try {
+  const sent = policy();
+  check("the page comes with the production headers", sent.length === 4 && sent.every(([name, value]) => game.headers[name.toLowerCase()] === value), sent.map(([name]) => name).join(", "));
+
   // ---------------------------------------------------------------- real time and real keys
-  await page.getByRole("button", { name: "Bước vào sân" }).click();
+  await page.getByRole("button", { name: "Play", exact: true }).click();
   await page.waitForTimeout(500);
   const live0 = await state();
   await page.keyboard.down("KeyW");
@@ -124,7 +123,7 @@ try {
   check("intact: Mentor is an Ally with hints and a buff", intact.npc.allegiance === "Ally" && intact.npc.hints && intact.npc.buff);
   check("intact: deck has 5 active and 3 passive slots", (await page.locator(".deck ol").nth(1).locator("li").count()) === 5 && (await page.locator(".deck ol").nth(0).locator("li").count()) === 3);
   check("intact: pond reflects", intact.world.reflecting && intact.world.reflection === 1);
-  check("intact: dialogue box shows the Ally badge", (await page.locator(".dialogue .badge").textContent()) === "Đồng minh");
+  check("intact: dialogue box shows the Ally badge", (await page.locator(".dialogue .badge").textContent()) === "Ally");
 
   await run(() => {
     const m = window.__MEMORY_THIEF__;
@@ -188,10 +187,14 @@ try {
   const ticksBefore = (await state()).tick;
   await step(30);
   check("the purge dialog pauses the simulation", (await state()).tick === ticksBefore);
+  // A browser closes a dialog on the second Escape, whatever the page says.
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
+  await page.waitForTimeout(100);
+  check("Escape does not get around the choice", await run(() => document.querySelector("dialog.purge").open && window.__MEMORY_THIEF__.snapshot().phase === "purge"));
   await page.locator('dialog.purge input[value="hoang-hon"]').check({ force: true });
   await shot("purge-choice");
   const price = await page.locator("dialog.purge .price").innerText();
-  check("the dialog names the price", price.includes("Tà Dương") && price.includes("mất màu") && price.includes("nói ít đi") && price.includes("Hồ Soi Trăng"));
+  check("the dialog names the price", price.includes("Long Dusk") && price.includes("loses its colour") && price.includes("speaks less") && price.includes("Moonlit Pond"));
   await page.locator("dialog.purge button[type=submit]").click();
   await step(40);
   await shot("memory-burning");
@@ -228,7 +231,7 @@ try {
   const stranger = await state();
   await shot("bond-stranger");
   check("bond: Ally -> Stranger at once, buff and hints revoked", stranger.npc.allegiance === "Stranger" && !stranger.npc.buff && !stranger.npc.hints);
-  check("bond: his name is gone", stranger.npc.speaker === "Người cầm đèn" && (await page.locator(".dialogue h2").textContent()) === "Người cầm đèn");
+  check("bond: his name is gone", stranger.npc.speaker === "The lantern bearer" && (await page.locator(".dialogue h2").textContent()) === "The lantern bearer");
   await until((s) => s.npc.allegiance === "Hostile", 700);
   check("bond: Stranger -> Hostile", (await state()).npc.allegiance === "Hostile");
   await run(() => {
@@ -241,14 +244,14 @@ try {
   const hostile = await state();
   await shot("bond-purged");
   check("bond: the Mentor joins the boss fight", hostile.npc.engaged && hostile.enemies.some((e) => e.kind === "mentor") && hostile.enemies.some((e) => e.kind === "boss"));
-  check("bond: dialogue shows the Hostile badge", (await page.locator(".dialogue .badge").textContent()) === "Thù địch", hostile.npc.line);
+  check("bond: dialogue shows the Hostile badge", (await page.locator(".dialogue .badge").textContent()) === "Hostile", hostile.npc.line);
 
   // ---------------------------------------------------------------- log
   await page.keyboard.press("KeyL");
   await shot("memory-log");
   check("the log drawer records burned memories", (await page.locator(".drawer li").count()) === hostile.log.length && hostile.log.length === 2);
   const markdown = await run(() => window.__MEMORY_THIEF__.exportLog());
-  check("the log exports as Markdown", markdown.startsWith("# Kẻ Đánh Cắp Ký Ức") && markdown.includes("**Đốt** Tên Sư Phụ"));
+  check("the log exports as Markdown", markdown.startsWith("# Memory Thief") && markdown.includes("**Burned** Master's Name"));
   await page.keyboard.press("KeyL");
 
   // ---------------------------------------------------------------- whole runs, both named endings
@@ -263,7 +266,7 @@ try {
   await shot("ending-remembered");
   check("a run ends in Remembered Self when the Bonds are kept", won.summary.ending === "remembered" && won.summary.survived, `${won.summary.time.toFixed(0)} s, ${won.purges} purges`);
 
-  await page.getByRole("button", { name: "Chơi lại" }).click();
+  await page.getByRole("button", { name: "Play again" }).click();
   await run(() => {
     const m = window.__MEMORY_THIEF__;
     for (const id of ["hoang-hon", "ho-soi-trang", "den-long"]) m.forcePurge("World", id);
@@ -273,7 +276,7 @@ try {
   const empty = await playToEnding([]);
   await step(200);
   await shot("ending-no-self");
-  check("burning every World and Bond memory ends in No-Self", empty.summary.ending === "no-self", `mentor ${empty.summary.mentor}, defeated ${empty.summary.mentorDefeated}`);
+  check("burning every World and Bond memory ends in No Self", empty.summary.ending === "no-self", `mentor ${empty.summary.mentor}, defeated ${empty.summary.mentorDefeated}`);
 
   // ---------------------------------------------------------------- resources
   const counts = [];
@@ -298,8 +301,5 @@ try {
   await game.close();
 }
 
-check("no console errors, page errors or failed requests", problems.length === 0, problems.slice(0, 5).join(" | "));
-const failed = results.filter((r) => !r.ok);
-writeFileSync(join(out, "report.json"), `${JSON.stringify({ passed: results.length - failed.length, failed: failed.length, results, problems }, null, 2)}\n`);
-console.log(`\n${results.length - failed.length}/${results.length} checks passed. Screenshots: artifacts/verify`);
-process.exit(failed.length ? 1 : 0);
+check("no console errors, page errors, failed requests or policy violations", problems.length === 0, problems.slice(0, 5).join(" | "));
+finish(join(out, "report.json"), problems);
