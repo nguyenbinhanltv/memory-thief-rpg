@@ -626,6 +626,20 @@ export class CombatSystem {
         }
         this.later.push({ left: 0.42, run: () => sweep(4) });
         break;
+      case "nhat_thiem": {
+        const struck = new Set(this.enemies.filter((e) => inShape(origin, yaw, skill.shape, e.pos, e.def.radius)));
+        sweep(4);
+        // The dash carries the edge: whoever only the end of it reaches is cut there.
+        this.later.push({
+          left: skill.active,
+          run: () => {
+            for (const e of [...this.enemies]) {
+              if (!struck.has(e) && inShape(player.pos, yaw, skill.shape, e.pos, e.def.radius)) this.damageEnemy(e, damage, 4, true);
+            }
+          },
+        });
+        break;
+      }
       default:
         sweep(skill.id === "thich_hon" ? 7 : 4);
     }

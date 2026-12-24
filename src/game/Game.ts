@@ -53,6 +53,8 @@ const PURGE_DELAY = 0.65;
 /** As long as the voice animation in styles.css. */
 const VOICE_TIME = 4.2;
 /** A fall gives time to look at what goes: seconds, and the share of them before the fire. */
+/** The world while the ronin goes down. */
+const FALLING = 0.12;
 /** How much of a loss is shown while it is only a thought. The rest belongs to the fire. */
 const THOUGHT: Record<keyof WorldLayers, number> = { saturation: 0.7, ink: 0.7, sky: 0.7, lantern: 0.94, reflection: 0.9 };
 const BURN = { life: 2.4, hold: 0.36 };
@@ -595,7 +597,7 @@ export class Game {
     this.rig.turn(this.input.turning * realDt * 1.9);
     // `F` can go down or stay down across a talk, a pause or a fall. Never burn without showing the price. Here and
     // not in a tick: slow motion runs only five of those a second.
-    const arming = this.input.burning && !this.npc.inConversation && this.ui.get().phase === "playing";
+    const arming = this.input.burning && this.forgetting === null && !this.npc.inConversation && this.ui.get().phase === "playing";
     if (arming !== (this.ui.get().arming !== null)) this.arm(arming);
     const { vfx } = this;
     const { player } = this.combat;
@@ -694,10 +696,12 @@ export class Game {
 
   private timers(realDt: number): void {
     if (this.loop.paused) return;
-    if (this.purgeIn > 0 && (this.purgeIn -= realDt) <= 0) this.openPurge();
+    // He finishes forgetting first. A fall and the boss's words wait for him.
+    const watching = this.forgetting !== null;
+    if (!watching && this.purgeIn > 0 && (this.purgeIn -= realDt) <= 0) this.openPurge();
     if (this.slowLeft > 0 && (this.slowLeft -= realDt) <= 0) this.loop.timeScale = 1;
     this.beatLeft = Math.max(0, this.beatLeft - realDt);
-    if (this.voiceLeft > 0 && (this.voiceLeft -= realDt) <= 0) this.ui.set({ voice: null });
+    if (!watching && this.voiceLeft > 0 && (this.voiceLeft -= realDt) <= 0) this.ui.set({ voice: null });
     if (this.barkLeft > 0 && (this.barkLeft -= realDt) <= 0 && this.ui.get().line?.mode === "bark") this.ui.set({ line: null });
   }
 
@@ -750,9 +754,17 @@ export class Game {
     this.forgetting = null;
     this.ronin.aside = false;
     for (const view of this.cleared.splice(0)) view.root.visible = true;
-    this.loop.timeScale = 1;
+    this.loop.timeScale = this.purgeIn > 0 ? FALLING : 1;
     this.rig.mode = "follow";
     this.ui.set({ witness: false });
+    // What the picture left out comes back with its whole time: the boss's words, and a window that is still open.
+    const { voice } = this.ui.get();
+    if (voice) {
+      this.voiceLeft = VOICE_TIME;
+      this.ui.set({ voice: { ...voice, key: ++this.key } });
+    }
+    const open = this.combat.extractState;
+    if (open) this.ui.set({ extract: { key: ++this.key, ...this.offer(open.enemy) } });
   }
 
   private subject() {
@@ -840,6 +852,8 @@ export class Game {
 
     npc.events.on("change", (state) => ui.set({ npc: state, speaker: npc.speaker, objective: this.objective() }));
     npc.events.on("line", (line) => {
+      // While he forgets only his question counts. What he thinks of an anchor set behind the pause menu does not.
+      if (this.forgetting !== null && !line.id.startsWith("turn-")) return;
       if (line.mode === "talk") this.talked = true;
       ui.set({ objective: this.objective() });
       if (this.forgetting !== null && this.forgetting < WITNESS.word) {
@@ -1093,7 +1107,7 @@ export class Game {
     c.on("lethal", ({ cause }) => {
       this.purgeCause = cause;
       this.purgeIn = PURGE_DELAY;
-      this.loop.timeScale = 0.12;
+      if (this.forgetting === null) this.loop.timeScale = FALLING;
       this.npc.closeTalk();
     });
     // Last, so that the picture has decided when a line is said.
@@ -1139,7 +1153,7 @@ export class Game {
 
   /** Show what each memory would cost before the hand that holds `F` spends one. */
   private arm(on: boolean): void {
-    if (!on || this.ui.get().phase !== "playing" || this.npc.inConversation) {
+    if (!on || this.forgetting !== null || this.ui.get().phase !== "playing" || this.npc.inConversation) {
       if (this.ui.get().arming) this.ui.set({ arming: null });
       return;
     }

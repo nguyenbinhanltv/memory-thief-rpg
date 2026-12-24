@@ -51,6 +51,7 @@ export function wireSound(sound: Soundscape, { combat, memory, npc, encounter }:
   memory.events.on("purge", ({ willing }) => willing || sound.play("burn"));
   npc.events.on("close", () => sound.silence());
   npc.events.on("line", ({ id, text, mode, allegiance }) => {
+    if (forgetting() && !id.startsWith("turn-")) return;
     // Whoever has forgotten his name hears a stranger: the words are there, the melody is not.
     const range = allegiance === "Ally" ? 1 : 0.3 + 0.7 * memory.bondStrength("name");
     // One after the other: the call, the pupil who heard it too, the master. And over the dead, the one note first.

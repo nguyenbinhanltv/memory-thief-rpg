@@ -810,7 +810,8 @@ try {
     await step(30);
     const first = await state();
     await step(60);
-    return { start, first, second: await state() };
+    await page.waitForTimeout(80);
+    return { start, first, second: await state(), asked: await page.locator("#spoken").innerText().catch(() => "") };
   };
   const byFall = async () => {
     await run(() => window.__MEMORY_THIEF__.lethal());
@@ -822,18 +823,19 @@ try {
     await step(2);
     await page.keyboard.press("Digit4");
     await until((s) => s.camera === "witness", 120);
-    await page.keyboard.up("KeyF");
+    // F stays down all the while: the prices of other cards must not take the place of his question.
   };
   const inside = ({ x, y }) => Math.abs(x) < 0.9 && Math.abs(y) < 0.9;
   for (const [how, place, burn] of [["a fall", [0.5, 0.5, true], byFall], ["a burn by choice, close to him", [-2, 1.6, false], byHand]]) {
-    const { start, first, second } = await forgets(place, burn);
+    const { start, first, second, asked } = await forgets(place, burn);
     await shot(how === "a fall" ? "forgets" : "forgets-close");
     const still = JSON.stringify([start.enemies.map((e) => [e.x, e.z]), start.player.composure, start.tick]) === JSON.stringify([second.enemies.map((e) => [e.x, e.z]), second.player.composure, second.tick]);
     check(
       `he forgets after ${how}: first the lamp, then the eyes, then the question, and nothing else moves`,
-      first.camera === "witness" && first.npc.line === null && first.face.eyes === 0 && inside(first.face) && second.npc.line === "turn-stranger-name" && second.face.eyes === 1 && inside(second.face) && still,
+      first.camera === "witness" && first.npc.line === null && first.face.eyes === 0 && inside(first.face) && second.npc.line === "turn-stranger-name" && asked.endsWith("Ngươi là ai?") && second.face.eyes === 1 && inside(second.face) && still,
       `${first.npc.line} ${first.face.eyes} -> ${second.npc.line} ${second.face.eyes}, still ${still}`,
     );
+    await page.keyboard.up("KeyF");
     await step(90);
     const gone = await state();
     check(`and the world goes on after ${how}`, gone.camera === "follow" && gone.timeScale === 1 && gone.last.ronin && gone.tick > second.tick && gone.npc.allegiance === "Stranger");
@@ -843,13 +845,48 @@ try {
   await page.keyboard.press("Escape");
   await step(200);
   const waits = await state();
+  // The dialog has just advised to set the anchor here. His remark about it must not take the place of the question.
+  await page.locator(".carried li", { hasText: "Nguyệt Luân" }).getByRole("button").click();
   await page.keyboard.press("Escape");
   await step(4);
   const resumes = await state();
+  check("an anchor set while he forgets does not change what he asks", resumes.npc.line === "turn-stranger-name" && resumes.deck.find((c) => c.id === "nguyet-luan").pinned, resumes.npc.line);
   await run(() => window.__MEMORY_THIEF__.restart());
   await step(30);
   const anew = await state();
   check("his forgetting waits behind the pause menu, and does not follow into a new run", waits.phase === "paused" && resumes.camera === "witness" && anew.camera === "follow" && anew.timeScale === 1 && anew.face.eyes === 0 && anew.npc.allegiance === "Ally", `${waits.phase}, ${resumes.camera}, ${anew.camera} ${anew.face.eyes}`);
+
+  // He forgets in the middle of an open window: the window waits, and so does its prompt.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.step(30);
+    m.boss();
+    m.step(150);
+    const { x, z } = m.snapshot().enemies[0];
+    m.place(x, z + 2, Math.PI);
+    m.rest();
+    // The first call makes him stop for a moment. That happens only once.
+    m.skill(3);
+    m.step(150);
+    const at = m.snapshot().enemies[0];
+    m.place(at.x, at.z + 2, Math.PI);
+    m.rest();
+    m.force("b_slam");
+  });
+  await until((s) => s.enemies[0].strikeIn !== null && s.enemies[0].strikeIn < 0.66, 300);
+  await page.keyboard.down("KeyF");
+  await step(1);
+  await page.keyboard.press("Digit4");
+  await page.keyboard.up("KeyF");
+  await until((s) => s.enemies[0].strikeIn !== null && s.enemies[0].strikeIn < 0.12, 60);
+  await page.keyboard.press("KeyK");
+  await until((s) => s.camera === "witness", 120);
+  const openThen = (await state()).extract;
+  await step(170);
+  await page.waitForTimeout(80);
+  const openNow = await state();
+  check("an open window outlasts his forgetting, with its prompt", openThen !== null && openNow.camera === "follow" && openNow.extract !== null && (await page.locator(".extract").count()) === 1, `${openThen?.left.toFixed(2)} s then, ${openNow.extract?.left.toFixed(2)} s now`);
 
   // ---------------------------------------------------------------- the words on a card
   await run(() => {

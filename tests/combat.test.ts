@@ -1403,13 +1403,12 @@ describe("Reading his own name", () => {
         enemy.hit(RECITE.after, 0, 0);
         until(run, () => enemy.state === "recite" || enemy.state === "approach", 3);
         combat.composure = 100;
-        // Out of reach the memory goes to whoever stands in front of him, as always.
-        const near = Math.hypot(enemy.pos.x - pos.x, enemy.pos.z - pos.z) < 9;
+        // As far away as he can get.
+        expect(Math.hypot(enemy.pos.x - pos.x, enemy.pos.z - pos.z)).toBeGreaterThan(8);
         combat.useSlot(slot);
         until(run, () => enemy.state !== "recite", 3);
-        if (!near) cut += 1;
       }
-      expect(cut, `slot ${slot}`).toBeGreaterThanOrEqual(17);
+      expect(cut, `slot ${slot}`).toBe(20);
     }
   });
 
