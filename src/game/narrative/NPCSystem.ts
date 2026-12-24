@@ -183,7 +183,7 @@ export class NPCSystem {
   bark(trigger: Trigger): boolean {
     if (this.current.defeated && trigger !== "defeated") return false;
     if (this.hushed) {
-      if (trigger === "purge" || trigger === "turnStranger" || trigger === "turnHostile") this.held = trigger;
+      if (trigger === "purge" || trigger === "turnStranger" || trigger === "turnHostile" || trigger === "defeated") this.held = trigger;
       return false;
     }
     const line = this.pick(trigger);

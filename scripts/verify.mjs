@@ -211,6 +211,21 @@ try {
   await page.waitForTimeout(250);
   check("a hidden tab is silent, and stays so until the game goes on", away === "suspended" && seen.sound === "suspended" && (await state()).sound === "running", `${away}, ${seen.phase} ${seen.sound}`);
 
+  // The master speaks for as long as his box is open.
+  await run(() => {
+    const m = window.__MEMORY_THIEF__;
+    m.restart();
+    m.place(-2.2, 2.4);
+  });
+  await page.waitForTimeout(300);
+  await page.keyboard.press("KeyE");
+  await page.waitForTimeout(400);
+  const talks = await state();
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(80);
+  const quiet0 = await state();
+  check("the master's voice stops when his box closes", talks.npc.line === "ally-greet" && talks.speaking && !quiet0.speaking, `${talks.npc.line} ${talks.speaking} -> ${quiet0.speaking}`);
+
   // ---------------------------------------------------------------- pause, resize
   await page.keyboard.press("Escape");
   await page.waitForTimeout(250);
@@ -1165,6 +1180,11 @@ try {
     });
     await small.page.waitForTimeout(150);
     faults.push(...(await clash([".extract", ".foe"], [".extract", ".toast"], [".extract", ".deck ol"], [".extract p", ".deck-side"])));
+    await small.page.keyboard.down("KeyF");
+    await on(() => window.__MEMORY_THIEF__.step(2));
+    await small.page.waitForTimeout(80);
+    if (await on(() => { const p = document.querySelector(".prices"); return !p || p.scrollHeight > p.clientHeight + 1 || p.getBoundingClientRect().top < 0; })) faults.push("prices cut off");
+    await small.page.keyboard.up("KeyF");
     await small.page.keyboard.press("Escape");
     await small.page.waitForTimeout(150);
     if (await hidden()) faults.push("pause cut off");

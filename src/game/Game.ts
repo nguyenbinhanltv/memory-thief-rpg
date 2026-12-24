@@ -1,6 +1,6 @@
 import { MathUtils, NoToneMapping, PCFShadowMap, Scene, Vector3, WebGLRenderer } from "three";
 import { Soundscape } from "./audio/Soundscape";
-import { THROATS } from "./audio/speech";
+import { CALL, THROATS } from "./audio/speech";
 import { wireSound } from "./audio/wireSound";
 import { CombatSystem, RECLAIM_BELOW } from "./combat/CombatSystem";
 import type { DenyReason } from "./combat/CombatSystem";
@@ -441,6 +441,10 @@ export class Game {
     return { x, z };
   }
 
+  get someoneTalks(): boolean {
+    return this.sound.talking;
+  }
+
   get soundState(): string {
     return this.sound.state;
   }
@@ -805,7 +809,7 @@ export class Game {
       this.enemyViews.get(enemy)?.hitFlash("#ffd48a", 1, 3.2);
       ui.set({ extract: { key: ++this.key, ...this.offer(enemy) } });
     });
-    c.on("extract", ({ enemy, move, skill, kept }) => {
+    c.on("extract", ({ enemy, move, skill, kept, ash }) => {
       this.loop.hitStop(60);
       this.rig.punch(0.7);
       const at = this.point(enemy, enemy.def.height * 0.6);
@@ -823,7 +827,8 @@ export class Game {
             ? "Nó mất đòn. Ngươi đã đốt ký ức này quá nhiều lần để còn nhớ được"
             : "Nó đã mất đòn, nhưng ngươi không còn chỗ để nhớ",
       );
-      if (kept) npc.bark("steal");
+      // What he says about the fire is worth more than what he says about the theft.
+      if (kept && !ash) npc.bark("steal");
     });
     c.on("reclaim", ({ enemy, card }) => {
       this.loop.hitStop(60);
@@ -993,7 +998,7 @@ export class Game {
       this.vfx.slash(at, yaw, { radius: 2.2, roll: 0.5, tone: "ink", life: 1.1, dry: true });
       this.vfx.spray(at, 16, "ink", 1.6);
       // What the master says over the dead boss is not to be talked over.
-      const farewell = this.encounter.stage === "aftermath" && this.barkLeft > 0;
+      const farewell = this.encounter.hushed || (this.encounter.stage === "aftermath" && this.barkLeft > 0);
       if (!farewell && !this.reached.has(card.id)) {
         this.reached.add(card.id);
         this.npc.bark("reach");
@@ -1064,7 +1069,7 @@ export class Game {
     const words = bossSays(moment, facts);
     this.speak(words, "boss");
     // Called by the voice he once obeyed, and dying with his name back, he sounds like a man again.
-    this.sound.say(words, { ...THROATS.boss, range: moment === "called" || moment === "dying" ? 1 : 0 });
+    this.sound.say(words, { ...THROATS.boss, range: moment === "called" || moment === "dying" ? 1 : 0 }, undefined, moment === "called" ? CALL : 0);
   }
 
   private speak(words: string, who: Voice): void {

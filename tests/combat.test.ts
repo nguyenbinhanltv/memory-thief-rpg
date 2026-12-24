@@ -1115,7 +1115,8 @@ describe("Story timing", () => {
         combat.events.on("enemyHit", ({ enemy, killed }) => killed && died.push({ kind: enemy.def.kind, at: encounter.time }));
         npc.events.on("line", (line) => {
           said.push({ id: line.id, at: encounter.time });
-          if (encounter.hushed) over.push(line.id);
+          // Being recognised, emptied or beaten while the pupil still falls is worth breaking it for.
+          if (encounter.hushed && !/^(known|hollow|defeated)/.test(line.id)) over.push(line.id);
         });
         // The natural finisher: the last blow is a memory in flames, and it turns to ash in the silence.
         combat.events.on("enemyHit", ({ enemy }) => {
@@ -1133,6 +1134,24 @@ describe("Story timing", () => {
     }
     // Nobody keeps silent for good, either.
     expect(spoken).toBeGreaterThanOrEqual(19);
+  });
+
+  it("does not lose the master's own last words when both fall in one blow", () => {
+    const run = createRun();
+    run.memory.purge("ten-su-phu");
+    run.encounter.startBoss();
+    const go = (seconds: number) => {
+      for (let t = 0; t < seconds; t += FIXED_STEP) {
+        run.combat.composure = 100;
+        run.encounter.update(FIXED_STEP);
+      }
+    };
+    go(14);
+    const said: string[] = [];
+    run.npc.events.on("line", (line) => said.push(line.id));
+    run.combat.enemies.forEach((e) => e.hit(1e6, 0, 0));
+    go(6);
+    expect(said.some((id) => id.startsWith("defeated"))).toBe(true);
   });
 
   it("lets every one of the master's lines be heard before the next", () => {

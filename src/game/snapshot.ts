@@ -68,6 +68,7 @@ export function createDebugApi(game: Game) {
         world: { ...pass.current, reflecting: game.arena?.reflecting ?? false },
         summary: ui.summary,
         sound: game.soundState,
+        speaking: game.someoneTalks,
         last: game.lastPage,
         burn: game.vfx?.burn ?? null,
         render: {

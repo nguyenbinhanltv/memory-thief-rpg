@@ -20,7 +20,7 @@ export interface CombatEvents {
   dodged: { enemy: EnemyAI };
   parry: { enemy: EnemyAI; move: MoveDef };
   /** `kept` is false when the enemy lost the move but the deck had no room for it. */
-  extract: { enemy: EnemyAI; move: MoveDef; skill: SkillId; kept: boolean };
+  extract: { enemy: EnemyAI; move: MoveDef; skill: SkillId; kept: boolean; /** Another memory burned to its end in the same moment. */ ash: boolean };
   extractFailed: { enemy: EnemyAI };
   /** The ronin is one hard blow from breaking, or has caught his breath again. */
   frayed: { on: boolean };
@@ -301,8 +301,10 @@ export class CombatSystem {
   }
 
   /** Whatever still glows is already spent: it turns to ash before the deck changes. Only a called name keeps its glow, so that he has time to answer. */
-  private burnOut(): void {
+  private burnOut(): boolean {
+    const before = this.memory.state.purges;
     for (const id of [...this.spent]) if (this.memory.find(id)?.skill !== "goi_ten") this.consume(id);
+    return this.memory.state.purges > before;
   }
 
   /** Use the memory in an active slot (0-4). */
@@ -388,14 +390,14 @@ export class CombatSystem {
       this.events.emit("extractFailed", { enemy: open.enemy });
       return false;
     }
-    this.burnOut();
+    const ash = this.burnOut();
     const seed = STOLEN_CARDS[taken.skill];
     const kept = seed !== undefined && this.memory.steal(seed) !== null;
     if (kept) {
       this.cooldowns.delete(taken.skill);
       if (seed.blade) this.player.blade = BLADES[seed.blade];
     }
-    this.events.emit("extract", { enemy: open.enemy, ...taken, kept });
+    this.events.emit("extract", { enemy: open.enemy, ...taken, kept, ash });
     return true;
   }
 
