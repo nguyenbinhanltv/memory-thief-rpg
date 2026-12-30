@@ -1,6 +1,6 @@
 Memory Thief: third-party notices
 
-The game's own code, models and texts: MIT, © 2026 An Nguyen, https://github.com/nguyenbinhanltv/memory-thief-rpg
+The game's own code, models and texts: Apache License 2.0, © 2026 An Nguyen, https://github.com/nguyenbinhanltv/memory-thief-rpg
 It is built with the work below, under these licences.
 
 ================================================================================
