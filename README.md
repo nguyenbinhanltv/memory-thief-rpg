@@ -224,7 +224,7 @@ m.hold(); m.step(60);         // stop the clock, then move it by exact ticks
 
 ## Licence
 
-[MIT](LICENSE). The models, the sounds and the voices come out of the scripts and the code of this repository, so
+[Apache License 2.0](LICENSE). The models, the sounds and the voices come out of the scripts and the code of this repository, so
 the licence covers them too. What the game is built with keeps its own licences: three.js and React (MIT), the
 fonts Be Vietnam Pro and Phudu (SIL Open Font License). Their notices ship with the game in
 [public/licenses.txt](public/licenses.txt).
